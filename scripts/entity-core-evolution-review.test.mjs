@@ -914,9 +914,9 @@ test("Evolution bounds large task evidence before every browser-model message", 
   }
   const userMessage = seen[0].messages.find((message) => message.role === "user");
   assert.ok(userMessage);
-  const jsonStart = userMessage.content.indexOf("JSON only:\\n");
+  const jsonStart = userMessage.content.indexOf("JSON only:\n");
   assert.ok(jsonStart >= 0);
-  const boundedSnapshot = JSON.parse(userMessage.content.slice(jsonStart + "JSON only:\\n".length));
+  const boundedSnapshot = JSON.parse(userMessage.content.slice(jsonStart + "JSON only:\n".length));
   assert.ok(boundedSnapshot.reviewContextCoverage);
   assert.ok(boundedSnapshot.reviewContextCoverage.traceEvents.truncated);
   assert.ok(boundedSnapshot.reviewContextCoverage.capabilityCheckpoints.truncated);
