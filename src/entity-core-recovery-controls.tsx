@@ -271,8 +271,10 @@ export function EntityCoreRecoveryControls() {
 
       <p className="entity-core-recovery-footnote">
         Recovery is account-bound and encrypted with AES-256-GCM; the passphrase is not stored by DarkFinMo.
-        Import merges records without overwriting existing identities. Tasks that were running in the backup are
-        restored as interrupted and are not re-executed. This first recovery layer includes account-bound tasks,
+        Before restoring, close other DarkFinMo tabs or windows and avoid starting new tasks until the import finishes.
+        The IndexedDB import is atomic, but a different open tab can later save stale in-memory state. Import merges
+        records without overwriting existing identities. Tasks that were running in the backup are restored as
+        interrupted and are not re-executed. This first recovery layer includes account-bound tasks,
         referenced evidence, private employee memories, checkpoints, workspaces, tool receipts, Risk verifications
         and owner claim dispositions. It does not include other users' or legacy unscoped data, shared Entity Core
         observations, role pause/resume controls, browser Model Centre invocation history, separate Quant benchmark
