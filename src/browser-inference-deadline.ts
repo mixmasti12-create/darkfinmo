@@ -11,8 +11,8 @@ export class BrowserModelInferenceDeadlineError extends Error {
 
 /**
  * Bound one local model invocation. The shared kernel serializes all requests,
- * so the engine-wide stop applies to the single inference currently held
- * by this operation. No network or hosted-model fallback is attempted.
+ * so the stop callback can safely terminate the only active local model worker.
+ * No network or hosted-model fallback is attempted.
  */
 export async function runWithBrowserModelInferenceDeadline<T>(
   operation: () => Promise<T>,
