@@ -12,7 +12,7 @@ import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissio
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
-import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
+import { inspectBrowserRuntime, isBrowserModelWithinDeviceRecommendation, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
@@ -947,6 +947,9 @@ export function MissionControl() {
       const modelId = selectedBrowserModelId || capability.recommendedModelId;
       const selectedModel = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
       if (!selectedModel) throw new Error("Choose a model from the approved local catalogue.");
+      if (!isBrowserModelWithinDeviceRecommendation(selectedModel.modelId, capability.recommendedModelId)) {
+        throw new Error("The selected model exceeds this device's conservative memory recommendation. Choose " + capability.recommendedModelId + " or a smaller model to reduce GPU memory pressure.");
+      }
       const missingFeatures = selectedModel.requiredFeatures.filter((feature) => feature === "shader-f16" && !capability.shaderF16Available);
       if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
       await modelKernel.load(selectedModel.modelId);
