@@ -216,7 +216,7 @@ test("malformed browser model response fails closed", async () => {
 
 
 test("browser-local model inference has a 120-second hard ceiling and stops the local model worker", async () => {
-  let interrupted = 0;
+  let stopped = 0;
   let started = 0;
   await assert.rejects(
     runWithBrowserModelInferenceDeadline(
@@ -224,25 +224,25 @@ test("browser-local model inference has a 120-second hard ceiling and stops the 
         started += 1;
         return await new Promise(() => {});
       },
-      () => { interrupted += 1; },
+      () => { stopped += 1; },
       10,
     ),
     error => error instanceof BrowserModelInferenceDeadlineError && error.code === "budget_exhausted",
   );
   assert.equal(started, 1);
-  assert.equal(interrupted, 1);
+  assert.equal(stopped, 1);
   assert.equal(MAX_BROWSER_MODEL_INFERENCE_MS, 120_000);
 });
 
 test("browser-local inference deadline preserves successful and failed provider outcomes", async () => {
-  let interrupted = 0;
-  const result = await runWithBrowserModelInferenceDeadline(async () => "local-result", () => { interrupted += 1; }, 100);
+  let stopped = 0;
+  const result = await runWithBrowserModelInferenceDeadline(async () => "local-result", () => { stopped += 1; }, 100);
   assert.equal(result, "local-result");
   await assert.rejects(
-    runWithBrowserModelInferenceDeadline(async () => { throw new Error("provider failed"); }, () => { interrupted += 1; }, 100),
+    runWithBrowserModelInferenceDeadline(async () => { throw new Error("provider failed"); }, () => { stopped += 1; }, 100),
     /provider failed/,
   );
-  assert.equal(interrupted, 0);
+  assert.equal(stopped, 0);
   await assert.rejects(
     runWithBrowserModelInferenceDeadline(async () => true, () => {}, MAX_BROWSER_MODEL_INFERENCE_MS + 1),
     /between 1 and 120,000 milliseconds/,
