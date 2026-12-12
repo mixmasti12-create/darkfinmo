@@ -28,3 +28,21 @@ export function filterEntityCoreAgentWorkspaces(workspaces, accountId) {
     && !Array.isArray(workspace)
     && normalizeEntityCoreAccountScope(workspace.accountId ?? null) === owner);
 }
+
+export function filterEntityCoreTasksByAccount(tasks, accountId) {
+  const owner = normalizeEntityCoreAccountScope(accountId);
+  if (owner === undefined || owner === "") return [];
+  if (!Array.isArray(tasks)) return [];
+  return tasks.filter((task) => task
+    && typeof task === "object"
+    && !Array.isArray(task)
+    && normalizeEntityCoreAccountScope(task.canonicalAccountId ?? null) === owner);
+}
+
+export function filterEntityCoreTaskTraceByAccount(trace, tasks, accountId) {
+  const visibleTasks = filterEntityCoreTasksByAccount(tasks, accountId);
+  if (!Array.isArray(trace) || visibleTasks.length === 0) return [];
+  const taskIds = new Set(visibleTasks.map((task) => task.taskId));
+  return trace.filter((event) => event && typeof event === "object"
+    && taskIds.has(event.taskId));
+}
