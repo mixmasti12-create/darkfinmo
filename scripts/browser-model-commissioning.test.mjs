@@ -6,9 +6,10 @@ import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 import { BrowserModelWorkerClient } from "../src/browser-model-worker-client.ts";
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
-  const [runtime, kernel, core, mission, catalogue] = await Promise.all([
+  const [runtime, kernel, worker, core, mission, catalogue] = await Promise.all([
     read("src/browser-agent-os/model-commissioning.ts"),
     read("src/browser-model-kernel.ts"),
+    read("src/browser-model-inference.worker.ts"),
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
     read("src/browser-model-kernel-status.ts"),
@@ -35,7 +36,7 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(runtime, /automaticExecution: false/);
   assert.match(runtime, /modelWeightTraining: false/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
-  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(worker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /runWithTimeout\(/);
   assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
   assert.match(kernel, /worker.addEventListener\("error"/);
@@ -335,7 +336,7 @@ test("a crash after model load resets the shared browser model client and report
   assert.match(failures[0].message, /worker stopped unexpectedly/);
   await assert.rejects(
     client.chat.completions.create({ messages: [{ role: "user", content: "retry" }], stream: false }),
-    /worker is no longer active/,
+    /Load the shared browser model in Model Centre first/,
   );
 });
 
