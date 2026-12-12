@@ -8292,10 +8292,24 @@ export function EntityCoreChat() {
       }
       let linkedMission: { snapshot: Record<string, unknown>; fingerprint: string } | null = null;
       if (linkedMissionTask) linkedMission = await loadLinkedMissionEvolutionSnapshot(task);
+      let sourceAccountId: string | null = null;
+      if (authConfigured && neonClient) {
+        const session = await neonClient.auth.getSession();
+        if (session.error) throw new Error("The current account could not be verified for this Evolution review.");
+        const resolvedAccountId = normalizeEntityCoreAccountScope(session.data?.user?.id ?? null);
+        if (resolvedAccountId === "") throw new Error("The signed-in account identity is invalid. Evolution review was not saved.");
+        sourceAccountId = resolvedAccountId;
+      }
+      if (task.canonicalAccountId
+        && normalizeEntityCoreAccountScope(task.canonicalAccountId) !== sourceAccountId) {
+        throw new Error("This Entity Core task belongs to a different signed-in account.");
+      }
       const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
         workspace.agentId === "evolution-agent"
         && workspace.taskId === task.taskId
-        && workspace.traceId === task.traceId)?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
+        && workspace.traceId === task.traceId
+        && normalizeEntityCoreAccountScope(workspace.accountId ?? null) === sourceAccountId
+      )?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
       if (existingReview) throw new Error("This task already has an Evolution review saved. The saved findings remain in its task workspace.");
       const modelStatus = await sharedEntityCoreModelCentre.getProviderStatus(BROWSER_WEBLLM_PROVIDER_ID);
       if (modelStatus.loaded !== true) {
@@ -8306,19 +8320,6 @@ export function EntityCoreChat() {
       const randomRunId = globalThis.crypto?.randomUUID?.();
       if (typeof randomRunId !== "string" || !randomRunId.trim()) {
         throw new Error("A secure Evolution review run identity could not be created.");
-      }
-      let sourceAccountId: string | undefined;
-      if (authConfigured && neonClient) {
-        try {
-          const session = await neonClient.auth.getSession();
-          const accountId = !session.error ? session.data?.user?.id : null;
-          if (typeof accountId === "string"
-            && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) {
-            sourceAccountId = accountId;
-          }
-        } catch {
-          sourceAccountId = undefined;
-        }
       }
       const review = await runEntityCoreEvolutionReview({
         task,
@@ -8364,10 +8365,20 @@ export function EntityCoreChat() {
           throw new Error("The linked Finance mission changed while the review was running. Review output was not saved.");
         }
       }
+      if (authConfigured && neonClient) {
+        const currentSession = await neonClient.auth.getSession();
+        const currentAccountId = currentSession.error
+          ? ""
+          : normalizeEntityCoreAccountScope(currentSession.data?.user?.id ?? null);
+        if (currentAccountId !== sourceAccountId) {
+          throw new Error("The signed-in account changed while Evolution was reviewing this task. Review output was not saved.");
+        }
+      }
       const alreadySaved = latestState.agentWorkspaces?.some((workspace) =>
         workspace.agentId === "evolution-agent"
         && workspace.taskId === task.taskId
         && workspace.traceId === task.traceId
+        && normalizeEntityCoreAccountScope(workspace.accountId ?? null) === sourceAccountId
         && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"));
       if (alreadySaved) throw new Error("An Evolution review for this task was saved in another tab. No duplicate was written.");
       const nextState = recordEntityAgentWorkspaceArtifacts(latestState, {
@@ -8376,6 +8387,7 @@ export function EntityCoreChat() {
         traceId: task.traceId,
         stepId: "evolution-review",
         entries: review.artifacts,
+        accountId: sourceAccountId,
       });
       const persisted = await persistSharedEntityState(nextState);
       setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(persisted.agentWorkspaces, activeEntityCoreAccountIdRef.current));
