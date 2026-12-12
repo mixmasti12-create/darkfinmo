@@ -4,6 +4,7 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-cor
 import { reviewFirstPartyExperience } from '../src/entity-core-experience-review.ts';
 import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
+import { summarizeFinanceSourceDomainGroups } from '../agent-os/finance-source-identity.mjs';
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
@@ -1910,6 +1911,7 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
         acceptedSourceCount: 1,
         rejectedSourceCount: 1,
         sourceClaimsIndependentlyVerified: false,
+        sourceDomainReview: summarizeFinanceSourceDomainGroups([{ url: 'https://example.org/research' }]),
         hiddenNote: 'unrecognized audit fields are not persisted',
       },
       secret: 'this field must be discarded',
@@ -1940,7 +1942,33 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
     acceptedSourceCount: 1,
     rejectedSourceCount: 1,
     sourceClaimsIndependentlyVerified: false,
-  }, 'bounded provenance metadata survives checkpoint sanitization without overstating verification');
+    sourceDomainReview: summarizeFinanceSourceDomainGroups([{ url: 'https://example.org/research' }]),
+  }, 'bounded provenance metadata and registry-only source grouping survive checkpoint sanitization without overstating verification');
+
+  const forgedSourceDomainReview = summarizeFinanceSourceDomainGroups([{ url: 'https://example.org/research' }]);
+  forgedSourceDomainReview.sourceIndependenceStatus = 'passed';
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'tampered-source-domain-review',
+    stageIndex: 11,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'risk-auditor',
+    executorId: 'public-source-risk-review',
+    summary: 'A forged independence claim must be discarded.',
+    output: {
+      sources: [{ title: 'One source', url: 'https://example.org/research', retrievedAt: '2026-12-05T12:00:02.000Z' }],
+      audit: {
+        reviewedSourceCount: 1,
+        acceptedSourceCount: 1,
+        rejectedSourceCount: 0,
+        sourceClaimsIndependentlyVerified: false,
+        sourceDomainReview: forgedSourceDomainReview,
+      },
+    },
+  });
+  const tampered = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'tampered-source-domain-review', inputFingerprint);
+  assert.equal(tampered.output.audit.sourceDomainReview, undefined,
+    'a source grouping that changes the non-assessment boundary must not survive sanitization');
   assert.equal(completed.output.secret, undefined, 'unrecognised output properties are not persisted');
   assert.equal(state.tasks[0].evidenceMemoryIds.includes('evidence-public-1'), true);
 
