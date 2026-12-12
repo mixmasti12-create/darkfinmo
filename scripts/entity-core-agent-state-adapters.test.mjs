@@ -1150,3 +1150,70 @@ test("verification adapter requires the unique six-check Finance Commander revie
   assert.equal(state.executionVerifications[0].reviewedToolInvocationId, commander.invocationId);
   assert.equal(state.executionVerifications[0].reviewerToolInvocationId, risk.invocationId);
 });
+
+
+test("private employee memories are isolated by the currently signed-in account", async () => {
+  const accountA = "11111111-1111-4111-8111-111111111111";
+  const accountB = "22222222-2222-4222-8222-222222222222";
+  let activeAccountId = accountA;
+  let state = createInitialEntityState();
+  state.agentMemories = {
+    "data-scout": [{
+      id: "legacy-unbound-memory",
+      kind: "reflection",
+      title: "Legacy memory",
+      content: "This record predates account binding.",
+      source: "agent-reflection",
+      sourceUrl: null,
+      confidence: 0.4,
+      verification: "internal-reflection",
+      recordedAt: "2026-12-05T03:40:00.000Z",
+      evidenceRefs: [],
+    }],
+  };
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb", message: "saved" };
+    },
+    getCurrentAccountId: async () => activeAccountId,
+    now: () => new Date("2026-12-12T08:00:00.000Z"),
+  });
+
+  assert.deepEqual(await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-a", objective: "legacy memory", limit: 4,
+  }), [], "unbound legacy memory must not be exposed inside an authenticated account context");
+
+  await adapters.memory.append({
+    agentId: "data-scout",
+    taskId: "task-a",
+    entries: [{ title: "Account A research rule", content: "Keep primary source provenance." }],
+  });
+  activeAccountId = accountB;
+  assert.deepEqual(await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-b", objective: "primary source provenance", limit: 4,
+  }), [], "Account B must not read Account A's memory");
+  await adapters.memory.append({
+    agentId: "data-scout",
+    taskId: "task-b",
+    entries: [{ title: "Account B research rule", content: "Keep separate owner context." }],
+  });
+
+  activeAccountId = accountA;
+  const a = await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-a", objective: "primary source provenance", limit: 4,
+  });
+  assert.equal(a.length, 1);
+  assert.equal(a[0].accountId, accountA);
+  activeAccountId = accountB;
+  const b = await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-b", objective: "separate owner context", limit: 4,
+  });
+  assert.equal(b.length, 1);
+  assert.equal(b[0].accountId, accountB);
+  assert.deepEqual(
+    state.agentMemories["data-scout"].filter((item) => item.accountId).map((item) => item.accountId),
+    [accountA, accountB],
+  );
+});
