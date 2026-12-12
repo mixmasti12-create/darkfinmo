@@ -220,7 +220,7 @@ export function EntityCoreRecoveryControls() {
           <input
             id="entity-core-recovery-file"
             type="file"
-            accept=".json,application/json"
+            accept="application/json,.json"
             disabled={busy !== null}
             onChange={(event) => {
               setSelectedFile(event.target.files?.[0] ?? null);
