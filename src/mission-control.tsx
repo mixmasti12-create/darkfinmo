@@ -2282,7 +2282,7 @@ export function MissionControl() {
                     onChange={(event) => setSelectedBrowserModelId(event.target.value)}
                   >
                     {BROWSER_MODEL_CATALOG.map((item) => (
-                      <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available)}>
+                      <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available) || !isBrowserModelWithinDeviceRecommendation(item.modelId, recommendedBrowserModelId)}>
                         {item.label} · ~{item.estimatedVramMb.toLocaleString()} MB VRAM
                       </option>
                     ))}
