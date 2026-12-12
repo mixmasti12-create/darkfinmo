@@ -115,7 +115,8 @@ export async function createEntityCoreVerifiedNewsConsumption({
     || verification.claimsIndependentlyVerified !== false
     || verification.reviewedToolInvocationId !== scoutReceipt.invocationId
     || verification.reviewedToolOutputHash !== scoutReceipt.outputHash
-    || verification.reviewerToolInvocationId !== riskReceipt.invocationId) {
+    || verification.reviewerToolInvocationId !== riskReceipt.invocationId
+    || verification.reviewerToolOutputHash !== riskReceipt.outputHash) {
     throw new Error("UX news consumption blocked: the persisted Risk receipt does not pass or does not bind both exact invocations.");
   }
 
