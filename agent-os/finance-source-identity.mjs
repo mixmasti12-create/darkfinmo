@@ -118,8 +118,11 @@ export function summarizeFinanceSourceDomainGroups(sources) {
     domains: [...group.domains].sort(),
     hostnames: [...group.hostnames].sort(),
     sourceCount: group.sourceCount,
-  })).sort((left, right) =>
-    (left.canonicalName ?? left.hostnames[0] ?? "").localeCompare(right.canonicalName ?? right.hostnames[0] ?? ""));
+  })).sort((left, right) => {
+    if (left.kind !== right.kind) return left.kind === "registered_identity" ? -1 : 1;
+    return (left.canonicalName ?? left.hostnames[0] ?? "")
+      .localeCompare(right.canonicalName ?? right.hostnames[0] ?? "");
+  });
 
   return {
     version: 1,
