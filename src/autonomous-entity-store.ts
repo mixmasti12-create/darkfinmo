@@ -964,16 +964,13 @@ export async function readEntityCoreRecoverySidecars(accountId: string): Promise
       for (const receipt of ownerReceipts) {
         const riskReview = receipt.riskReview && typeof receipt.riskReview === "object" && !Array.isArray(receipt.riskReview)
           ? receipt.riskReview as Record<string, unknown> : {};
-        const riskModelInvocation = riskReview.modelInvocation
-          && typeof riskReview.modelInvocation === "object" && !Array.isArray(riskReview.modelInvocation)
-          ? riskReview.modelInvocation as Record<string, unknown> : {};
         for (const result of Array.isArray(receipt.artifact.caseResults) ? receipt.artifact.caseResults : []) {
           if (typeof result?.modelInvocation?.invocationId === "string") {
             receiptInvocationIds.add(result.modelInvocation.invocationId);
           }
         }
-        if (typeof riskModelInvocation.invocationId === "string") {
-          receiptInvocationIds.add(riskModelInvocation.invocationId);
+        if (typeof riskReview.reviewerInvocationId === "string" && riskReview.reviewerInvocationId.trim()) {
+          receiptInvocationIds.add(riskReview.reviewerInvocationId);
         }
       }
       const recent = ownerInvocations.slice(-5_000);
@@ -986,13 +983,10 @@ export async function readEntityCoreRecoverySidecars(accountId: string): Promise
       const restorableReceipts = ownerReceipts.filter((receipt) => {
         const riskReview = receipt.riskReview && typeof receipt.riskReview === "object" && !Array.isArray(receipt.riskReview)
           ? receipt.riskReview as Record<string, unknown> : {};
-        const riskModelInvocation = riskReview.modelInvocation
-          && typeof riskReview.modelInvocation === "object" && !Array.isArray(riskReview.modelInvocation)
-          ? riskReview.modelInvocation as Record<string, unknown> : {};
         const required = [
           ...(Array.isArray(receipt.artifact.caseResults)
             ? receipt.artifact.caseResults.map((item) => item?.modelInvocation?.invocationId) : []),
-          riskModelInvocation.invocationId,
+          riskReview.reviewerInvocationId,
         ];
         return required.length === 6 && required.every((id) => typeof id === "string" && selectedReceiptIds.has(id));
       });
