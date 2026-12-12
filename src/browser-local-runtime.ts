@@ -132,6 +132,14 @@ async function withCapabilityTimeout<T>(operation: Promise<T>, timeoutMs: number
   }
 }
 
+export async function loadBrowserModelKernelModule() {
+  return withCapabilityTimeout(
+    import("./browser-model-kernel"),
+    20_000,
+    "Browser model runtime module import",
+  );
+}
+
 export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
   const nav = typeof navigator === "undefined" ? null : navigator as Navigator & {
     deviceMemory?: number;
@@ -179,7 +187,9 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
 
 export async function requestBrowserStoragePersistence(): Promise<boolean | null> {
   if (!navigator.storage?.persist) return null;
-  try { return await navigator.storage.persist(); } catch { return false; }
+  try {
+    return await withCapabilityTimeout(navigator.storage.persist(), 3_000, "Browser persistent-storage request");
+  } catch { return false; }
 }
 
 export function formatStorageSize(bytes: number | null): string {
@@ -282,12 +292,12 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   }
 
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
-    const { getBrowserModelKernel } = await import("./browser-model-kernel");
+    const { getBrowserModelKernel } = await loadBrowserModelKernelModule();
     await getBrowserModelKernel().load(modelId);
   }
 
   async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
-    const { getBrowserModelKernel } = await import("./browser-model-kernel");
+    const { getBrowserModelKernel } = await loadBrowserModelKernelModule();
     return getBrowserModelKernel().generate(messages, { ...options, system: "entity-core" });
   }
 
