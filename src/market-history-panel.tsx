@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { createTimedAbortController } from "./search-request-guard.mjs";
 import "./market-history-panel.css";
 import { IssuerFilingImporter } from "./issuer-filing-importer";
 import { StockPicker } from "./stock-picker";
@@ -422,6 +423,7 @@ export function MarketHistoryPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Search a stock, company, ETF, crypto asset or financial question.");
+  const activeResearchRequestRef = useRef<ReturnType<typeof createTimedAbortController> | null>(null);
   const secFundamentals = report?.fundamentals.data ?? null;
   const filteredReferenceRecords = useMemo(() => {
     if (!referenceCatalog) return [];
@@ -457,6 +459,13 @@ export function MarketHistoryPanel() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => () => {
+    const active = activeResearchRequestRef.current;
+    activeResearchRequestRef.current = null;
+    active?.dispose();
+    active?.controller.abort();
+  }, []);
+
   useEffect(() => {
     const onMarketSearch = (event: Event) => {
       const value = (event as CustomEvent<unknown>).detail;
@@ -477,6 +486,11 @@ export function MarketHistoryPanel() {
       setReport(null);
       return;
     }
+    const previousRequest = activeResearchRequestRef.current;
+    previousRequest?.dispose();
+    previousRequest?.controller.abort();
+    const request = createTimedAbortController(30_000);
+    activeResearchRequestRef.current = request;
     setBusy(true);
     setError("");
     setReport(null);
@@ -487,9 +501,10 @@ export function MarketHistoryPanel() {
       if (exchangeId) searchUrl.searchParams.set("exchange", exchangeId);
       const response = await fetch(
         searchUrl.pathname + searchUrl.search,
-        { cache: "no-store", headers: { accept: "application/json" } },
+        { cache: "no-store", headers: { accept: "application/json" }, signal: request.controller.signal },
       );
       const payload: unknown = await response.json();
+      if (request.controller.signal.aborted || activeResearchRequestRef.current !== request) return;
       if (!response.ok) {
         const message = payload && typeof payload === "object" && "message" in payload
           ? String((payload as { message: unknown }).message)
@@ -507,10 +522,11 @@ export function MarketHistoryPanel() {
             method: "POST",
             headers: { accept: "application/json", "content-type": "application/json" },
             cache: "no-store",
-            signal: AbortSignal.timeout(9_000),
+            signal: request.controller.signal,
             body: JSON.stringify({ url: source.url }),
           });
           const page = await pageResponse.json().catch(() => null) as Record<string, unknown> | null;
+          if (request.controller.signal.aborted) throw new DOMException("Search request was aborted.", "AbortError");
           const pageText = typeof page?.text === "string" ? page.text.trim() : "";
           const pageRetrievedAt = typeof page?.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
             ? new Date(page.retrievedAt).toISOString()
@@ -526,10 +542,12 @@ export function MarketHistoryPanel() {
             pageExcerpt: pageText.slice(0, 1_600),
             pageStatus: "retrieved-unverified" as const,
           };
-        } catch {
+        } catch (caught) {
+          if (request.controller.signal.aborted) throw caught;
           return { ...source, pageStatus: "search-snippet-only" as const };
         }
       }));
+      if (request.controller.signal.aborted || activeResearchRequestRef.current !== request) return;
       const enrichedReport: IntelligenceReport = {
         ...payload,
         research: { ...payload.research, results: enrichedRows },
@@ -538,10 +556,22 @@ export function MarketHistoryPanel() {
       document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: enrichedReport } }));
       setStatus("Research run completed. Review source coverage and limitations alongside the results. The Agent OS will check whether any returned sources qualify for follow-up.");
     } catch (caught) {
+      if (request.controller.signal.aborted) {
+        if (request.didTimeout() && activeResearchRequestRef.current === request) {
+          setError("This search exceeded its 30-second time limit. Try again or narrow the search terms.");
+          setStatus("The search was stopped safely; no partial report was accepted.");
+        }
+        return;
+      }
+      if (activeResearchRequestRef.current !== request) return;
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
       setStatus("No research report was returned. Your search has not generated a forecast.");
     } finally {
-      setBusy(false);
+      request.dispose();
+      if (activeResearchRequestRef.current === request) {
+        activeResearchRequestRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
