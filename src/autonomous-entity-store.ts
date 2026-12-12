@@ -29,8 +29,6 @@ function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
           ? { ...item, accountId: item.accountId.toLowerCase() }
           : item;
       })
-        ? { ...record, accountId: record.accountId.toLowerCase() }
-        : record)
       .slice(-80)])) as EntityState["agentMemories"];
 }
 function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["agentCheckpoints"]> {
