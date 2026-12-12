@@ -43,7 +43,8 @@ function displayCount(value: number) {
 }
 
 export function EntityCoreRecoveryControls() {
-  const [passphrase, setPassphrase] = useState("");
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [restorePassphrase, setRestorePassphrase] = useState("");
   const [confirmPassphrase, setConfirmPassphrase] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preparedSnapshot, setPreparedSnapshot] = useState<EntityCoreRecoverySnapshot | null>(null);
@@ -57,11 +58,11 @@ export function EntityCoreRecoveryControls() {
   const createBackup = async () => {
     if (busy) return;
     resetMessages();
-    if (passphrase.length < 12) {
+    if (backupPassphrase.length < 12) {
       setError("Use a recovery passphrase of at least 12 characters.");
       return;
     }
-    if (passphrase !== confirmPassphrase) {
+    if (backupPassphrase !== confirmPassphrase) {
       setError("The recovery passphrase and confirmation do not match.");
       return;
     }
@@ -74,7 +75,7 @@ export function EntityCoreRecoveryControls() {
       const state = await loadEntityState();
       if (!state) throw new Error("No persisted Entity Core state is available to back up.");
       const snapshot = createEntityCoreRecoverySnapshot(state, accountId);
-      const encrypted = await encryptEntityCoreRecoverySnapshot(snapshot, passphrase);
+      const encrypted = await encryptEntityCoreRecoverySnapshot(snapshot, backupPassphrase);
       const summary = summarizeEntityCoreRecoverySnapshot(snapshot);
       downloadBackup(encrypted);
       setNotice(
@@ -83,7 +84,8 @@ export function EntityCoreRecoveryControls() {
         + displayCount(summary.checkpointCount) + " checkpoints and "
         + displayCount(summary.workspaceCount) + " employee workspaces.",
       );
-      setPassphrase("");
+      setBackupPassphrase("");
+      setRestorePassphrase("");
       setConfirmPassphrase("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core backup could not be created.");
@@ -103,7 +105,7 @@ export function EntityCoreRecoveryControls() {
       setError("The selected backup file is empty or exceeds the supported 20 MB encrypted-payload limit.");
       return;
     }
-    if (passphrase.length < 12) {
+    if (restorePassphrase.length < 12) {
       setError("Enter the recovery passphrase used when the backup was created.");
       return;
     }
@@ -113,7 +115,7 @@ export function EntityCoreRecoveryControls() {
     try {
       const accountId = await getSignedInAccountId();
       const snapshot = await decryptEntityCoreRecoverySnapshot(
-        await selectedFile.arrayBuffer(), passphrase, accountId,
+        await selectedFile.arrayBuffer(), restorePassphrase, accountId,
       );
       const summary = summarizeEntityCoreRecoverySnapshot(snapshot);
       setPreparedSnapshot(snapshot);
@@ -148,7 +150,8 @@ export function EntityCoreRecoveryControls() {
       setPreparedSnapshot(null);
       setPreview(null);
       setSelectedFile(null);
-      setPassphrase("");
+      setBackupPassphrase("");
+      setRestorePassphrase("");
       setConfirmPassphrase("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core recovery could not be restored.");
@@ -177,8 +180,8 @@ export function EntityCoreRecoveryControls() {
             id="entity-core-recovery-passphrase"
             type="password"
             autoComplete="new-password"
-            value={passphrase}
-            onChange={(event) => { setPassphrase(event.target.value); resetMessages(); }}
+            value={backupPassphrase}
+            onChange={(event) => { setBackupPassphrase(event.target.value); resetMessages(); }}
             minLength={12}
             maxLength={256}
             placeholder="At least 12 characters"
@@ -223,8 +226,8 @@ export function EntityCoreRecoveryControls() {
             id="entity-core-recovery-restore-passphrase"
             type="password"
             autoComplete="current-password"
-            value={passphrase}
-            onChange={(event) => { setPassphrase(event.target.value); setPreparedSnapshot(null); setPreview(null); resetMessages(); }}
+            value={restorePassphrase}
+            onChange={(event) => { setRestorePassphrase(event.target.value); setPreparedSnapshot(null); setPreview(null); resetMessages(); }}
             minLength={12}
             maxLength={256}
             placeholder="Backup passphrase"
