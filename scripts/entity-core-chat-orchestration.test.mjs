@@ -1023,7 +1023,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     "./entity-core-connector-report-audit.mjs",
     "./entity-core-local-document-report-audit.mjs",
     "./entity-core-public-research-report-audit.mjs",
-    "././browser-agent-os/model-commissioning",
+    "./browser-agent-os/model-commissioning",
   ]) {
     assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
       modulePath + " must not be in Entity Core's initial static import graph");
