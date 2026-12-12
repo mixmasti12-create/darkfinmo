@@ -330,6 +330,7 @@ export interface EntityCapabilityCheckpointOutput {
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
+  acceptedSources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
