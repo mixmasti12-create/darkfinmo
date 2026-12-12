@@ -769,6 +769,64 @@ test("Finance Quant capability output carries a bounded exact commentary record 
   assert.deepEqual(result.quantitativeSynthesis, synthesis);
 });
 
+test("Data Scout Finance & News output preserves a bounded source manifest for exact Risk review", async () => {
+  const source = {
+    title: "Official filing",
+    url: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/aapl-20260926.htm",
+    publishedAt: "2026-10-30T16:00:00.000Z",
+    retrievedAt: "2026-12-12T21:00:00.000Z",
+    pageRetrievedAt: "2026-12-12T21:01:00.000Z",
+    pageStatus: "retrieved-unverified",
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout captured one public source.",
+      sources: [source],
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news"),
+    step: { stepId: "collect-finance-evidence", executorId: "entity-core-finance-news", agentId: "data-scout" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.sources, [{
+    title: source.title,
+    url: source.url,
+    publishedAt: source.publishedAt,
+    retrievedAt: source.retrievedAt,
+    pageRetrievedAt: source.pageRetrievedAt,
+    pageStatus: "retrieved-unverified",
+  }]);
+});
+
+test("Data Scout Finance & News output blocks unsafe or ambiguous source manifests", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Invalid source record.",
+      sources: [{
+        title: "Unsafe",
+        url: "http://example.com/source",
+        retrievedAt: "2026-12-12T21:00:00.000Z",
+      }],
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news"),
+    step: { stepId: "collect-finance-evidence", executorId: "entity-core-finance-news", agentId: "data-scout" },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /source manifest failed/);
+  assert.equal(Object.hasOwn(result, "sources"), false);
+});
+
 test("source-provenance Risk pass marker survives capability output normalization", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news-risk-audit",
