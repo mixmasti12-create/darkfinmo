@@ -358,6 +358,15 @@ export interface EntityCapabilityCheckpointOutput {
     sourceDiversity?: {
       version: 1;
       sourceCount: number;
+      retrievedPageCount?: number;
+      snippetOnlyCount?: number;
+      unclassifiedCount?: number;
+      captureCoverageStatus?:
+        | "no_sources"
+        | "all_pages_retrieved_unverified"
+        | "all_search_snippet_only"
+        | "mixed_retrieved_and_search_snippets"
+        | "unclassified_capture_status";
       uniqueHostCount: number;
       registeredIdentityCount: number;
       registeredPublisherCount: number;
@@ -1714,7 +1723,34 @@ function sanitizeCapabilityCheckpointOutput(
   const sourceDiversityExpectedStatus = !rawSourceDiversity || rawSourceDiversity.sourceCount === 0 ? "no_sources"
     : rawSourceDiversity.registeredIdentityCount >= 2 ? "multiple_registered_domain_labels"
       : rawSourceDiversity.uniqueHostCount >= 2 ? "multiple_hostnames" : "single_hostname";
+  const sourceDiversityCaptureFieldsPresent = Boolean(rawSourceDiversity) && [
+    "retrievedPageCount", "snippetOnlyCount", "unclassifiedCount", "captureCoverageStatus",
+  ].some((key) => Object.prototype.hasOwnProperty.call(rawSourceDiversity, key));
+  const rawRetrievedPageCount = rawSourceDiversity?.retrievedPageCount;
+  const rawSnippetOnlyCount = rawSourceDiversity?.snippetOnlyCount;
+  const rawUnclassifiedCount = rawSourceDiversity?.unclassifiedCount;
+  const expectedCaptureCoverageStatus = !rawSourceDiversity || rawSourceDiversity.sourceCount === 0
+    ? "no_sources"
+    : rawRetrievedPageCount === rawSourceDiversity.sourceCount
+      ? "all_pages_retrieved_unverified"
+      : rawSnippetOnlyCount === rawSourceDiversity.sourceCount
+        ? "all_search_snippet_only"
+        : typeof rawUnclassifiedCount === "number" && rawUnclassifiedCount > 0
+          ? "unclassified_capture_status"
+          : "mixed_retrieved_and_search_snippets";
+  const sourceDiversityCaptureMetadataValid = !sourceDiversityCaptureFieldsPresent
+    || (rawSourceDiversity !== null
+      && typeof rawSourceDiversity.sourceCount === "number"
+      && typeof rawRetrievedPageCount === "number" && Number.isInteger(rawRetrievedPageCount)
+      && rawRetrievedPageCount >= 0 && rawRetrievedPageCount <= rawSourceDiversity.sourceCount
+      && typeof rawSnippetOnlyCount === "number" && Number.isInteger(rawSnippetOnlyCount)
+      && rawSnippetOnlyCount >= 0 && rawSnippetOnlyCount <= rawSourceDiversity.sourceCount
+      && typeof rawUnclassifiedCount === "number" && Number.isInteger(rawUnclassifiedCount)
+      && rawUnclassifiedCount >= 0 && rawUnclassifiedCount <= rawSourceDiversity.sourceCount
+      && rawRetrievedPageCount + rawSnippetOnlyCount + rawUnclassifiedCount === rawSourceDiversity.sourceCount
+      && rawSourceDiversity.captureCoverageStatus === expectedCaptureCoverageStatus);
   const sourceDiversityValid = rawSourceDiversity
+    && sourceDiversityCaptureMetadataValid
     && rawSourceDiversity.version === 1
     && Number.isInteger(rawSourceDiversity.sourceCount) && rawSourceDiversity.sourceCount >= 0 && rawSourceDiversity.sourceCount <= 6
     && Number.isInteger(rawSourceDiversity.uniqueHostCount) && rawSourceDiversity.uniqueHostCount >= 0
@@ -1738,6 +1774,17 @@ function sanitizeCapabilityCheckpointOutput(
   const sourceDiversity = sourceDiversityValid ? {
     version: 1 as const,
     sourceCount: rawSourceDiversity.sourceCount as number,
+    ...(sourceDiversityCaptureFieldsPresent ? {
+      retrievedPageCount: rawRetrievedPageCount as number,
+      snippetOnlyCount: rawSnippetOnlyCount as number,
+      unclassifiedCount: rawUnclassifiedCount as number,
+      captureCoverageStatus: expectedCaptureCoverageStatus as
+        | "no_sources"
+        | "all_pages_retrieved_unverified"
+        | "all_search_snippet_only"
+        | "mixed_retrieved_and_search_snippets"
+        | "unclassified_capture_status",
+    } : {}),
     uniqueHostCount: rawSourceDiversity.uniqueHostCount as number,
     registeredIdentityCount: rawSourceDiversity.registeredIdentityCount as number,
     registeredPublisherCount: rawSourceDiversity.registeredPublisherCount as number,

@@ -6,6 +6,18 @@ export type EntityCoreSourceDiversityIdentity = {
 export type EntityCoreSourceDiversity = {
   version: 1;
   sourceCount: number;
+  /** Retrieved page content; retrieval does not establish truth or authenticity. */
+  retrievedPageCount: number;
+  /** Accepted URLs that remained at search-snippet-only status. */
+  snippetOnlyCount: number;
+  /** Accepted URLs whose capture status was absent or not recognized. */
+  unclassifiedCount: number;
+  captureCoverageStatus:
+    | "no_sources"
+    | "all_pages_retrieved_unverified"
+    | "all_search_snippet_only"
+    | "mixed_retrieved_and_search_snippets"
+    | "unclassified_capture_status";
   uniqueHostCount: number;
   registeredIdentityCount: number;
   registeredPublisherCount: number;

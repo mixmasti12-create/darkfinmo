@@ -3,6 +3,15 @@ import { getFinanceSourceIdentityForUrl } from "../agent-os/finance-source-ident
 const MAX_SOURCES = 6;
 const INTERPRETATION = "domain_registry_diversity_only_not_publisher_independence";
 
+function captureCoverageStatus(sourceCount, retrievedPageCount, snippetOnlyCount, unclassifiedCount) {
+  if (sourceCount === 0) return "no_sources";
+  if (retrievedPageCount === sourceCount) return "all_pages_retrieved_unverified";
+  if (snippetOnlyCount === sourceCount) return "all_search_snippet_only";
+  if (unclassifiedCount > 0) return "unclassified_capture_status";
+  return "mixed_retrieved_and_search_snippets";
+}
+
+
 function safeHttpsUrl(value) {
   if (typeof value !== "string") return null;
   try {
@@ -24,11 +33,17 @@ export function assessEntityCoreSourceDiversity(sources) {
   const hosts = new Set();
   const unregisteredHosts = new Set();
   const identities = new Map();
+  let retrievedPageCount = 0;
+  let snippetOnlyCount = 0;
+  let unclassifiedCount = 0;
 
   for (const source of Array.isArray(sources) ? sources.slice(0, MAX_SOURCES) : []) {
     const sourceUrl = safeHttpsUrl(source?.url);
     if (!sourceUrl || uniqueUrls.has(sourceUrl)) continue;
     uniqueUrls.add(sourceUrl);
+    if (source?.pageStatus === "retrieved-unverified") retrievedPageCount += 1;
+    else if (source?.pageStatus === "search-snippet-only") snippetOnlyCount += 1;
+    else unclassifiedCount += 1;
 
     const host = new URL(sourceUrl).hostname.toLowerCase().replace(/\.$/, "");
     hosts.add(host);
@@ -59,6 +74,10 @@ export function assessEntityCoreSourceDiversity(sources) {
   return {
     version: 1,
     sourceCount: uniqueUrls.size,
+    retrievedPageCount,
+    snippetOnlyCount,
+    unclassifiedCount,
+    captureCoverageStatus: captureCoverageStatus(uniqueUrls.size, retrievedPageCount, snippetOnlyCount, unclassifiedCount),
     uniqueHostCount,
     registeredIdentityCount,
     registeredPublisherCount,

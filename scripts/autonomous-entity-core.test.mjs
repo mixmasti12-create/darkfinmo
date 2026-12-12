@@ -2158,3 +2158,98 @@ test('capability checkpoint retention preserves final Finance & News owner-visib
       'The bounded task snapshot must retain final milestone ' + stageId + '.');
   }
 });
+
+
+test("Risk checkpoint preserves explicit source page-capture coverage and legacy compatibility", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "source-capture-coverage-task",
+    traceId: "source-capture-coverage-trace",
+    conversationId: "source-capture-coverage-conversation",
+    query: "Research a finance instrument and distinguish captured pages from snippets",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "user-action",
+      createdAt: "2026-12-13T11:00:00.000Z",
+      steps: [{ stepId: "audit-finance-evidence", instruction: "Review sources.", expectedOutcome: "Persist capture coverage." }],
+    },
+  });
+  const inputFingerprint = "a1b2c3d4";
+  const sourceDiversity = {
+    version: 1,
+    sourceCount: 4,
+    retrievedPageCount: 1,
+    snippetOnlyCount: 2,
+    unclassifiedCount: 1,
+    captureCoverageStatus: "unclassified_capture_status",
+    uniqueHostCount: 4,
+    registeredIdentityCount: 2,
+    registeredPublisherCount: 1,
+    registeredOfficialCount: 1,
+    unregisteredHostCount: 2,
+    registeredIdentities: [
+      { canonicalName: "Reuters", category: "publisher" },
+      { canonicalName: "U.S. Securities and Exchange Commission", category: "official" },
+    ],
+    status: "multiple_registered_domain_labels",
+    interpretation: "domain_registry_diversity_only_not_publisher_independence",
+    publisherAuthenticityStatus: "not_assessed",
+    documentAuthorshipStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    claimTruthStatus: "not_assessed",
+    contentReuseRightsStatus: "not_assessed",
+  };
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: "risk-review",
+    stageIndex: 50,
+    status: "completed",
+    inputFingerprint,
+    agentId: "risk-auditor",
+    executorId: "entity-core-finance-news-risk-audit",
+    summary: "Risk persisted bounded page-capture coverage.",
+    evidenceMemoryIds: [],
+    output: {
+      audit: {
+        reviewedSourceCount: 4,
+        acceptedSourceCount: 4,
+        rejectedSourceCount: 0,
+        sourceClaimsIndependentlyVerified: false,
+        sourceDiversity,
+      },
+    },
+  });
+  const checkpoint = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, "risk-review", inputFingerprint);
+  assert.deepEqual(checkpoint.output.audit.sourceDiversity, sourceDiversity);
+
+  const legacySourceDiversity = { ...sourceDiversity };
+  delete legacySourceDiversity.retrievedPageCount;
+  delete legacySourceDiversity.snippetOnlyCount;
+  delete legacySourceDiversity.unclassifiedCount;
+  delete legacySourceDiversity.captureCoverageStatus;
+  state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: "risk-review-legacy",
+    stageIndex: 50,
+    status: "completed",
+    inputFingerprint,
+    agentId: "risk-auditor",
+    executorId: "entity-core-finance-news-risk-audit",
+    summary: "Legacy source-diversity checkpoint remains readable.",
+    evidenceMemoryIds: [],
+    output: {
+      audit: {
+        reviewedSourceCount: 4,
+        acceptedSourceCount: 4,
+        rejectedSourceCount: 0,
+        sourceClaimsIndependentlyVerified: false,
+        sourceDiversity: legacySourceDiversity,
+      },
+    },
+  });
+  const legacy = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, "risk-review-legacy", inputFingerprint);
+  assert.equal(legacy.output.audit.sourceDiversity.sourceCount, 4);
+  assert.equal(legacy.output.audit.sourceDiversity.retrievedPageCount, undefined,
+    "Legacy checkpoints remain readable without inventing historical page-capture counts.");
+});
