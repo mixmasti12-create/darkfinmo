@@ -73,7 +73,7 @@ export function EntityCoreRecovery() {
       if (!state) throw new Error("No local Entity Core state is available in this browser profile.");
       const accountTasks = (state.tasks ?? []).filter((task) => task.canonicalAccountId === accountId);
       const taskIds = [...new Set(accountTasks.flatMap((task) => [task.taskId, task.canonicalTaskId])
-        .filter((value): value is string => typeof value === "string" && value.trim()))];
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0))];
       const modelInvocations = taskIds.length
         ? await listEntityModelInvocations({ taskIds, limit: 1000 })
         : [];
@@ -110,7 +110,7 @@ export function EntityCoreRecovery() {
       const currentState = await loadEntityState();
       const restoredState = restoreEntityCoreRecoverySnapshot(snapshot, currentState, { accountId, now: new Date() });
       const taskIds = [...new Set(restoredState.tasks?.flatMap((task) => [task.taskId, task.canonicalTaskId])
-        .filter((value): value is string => typeof value === "string" && value.trim()) ?? [])];
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0) ?? [])];
       const persistence = inspectEntityPersistence();
       if (!persistence.supported) throw new Error("Persistent browser storage is unavailable. Recovery import was stopped.");
       const finalAccountId = await getSignedInAccountId();
