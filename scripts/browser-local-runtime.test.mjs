@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import {
+  BrowserModelInferenceDeadlineError,
+  MAX_BROWSER_MODEL_INFERENCE_MS,
+  runWithBrowserModelInferenceDeadline,
+} from "../src/browser-inference-deadline.ts";
 import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
@@ -208,6 +213,47 @@ test("malformed browser model response fails closed", async () => {
   await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /JSON object/);
 });
 
+
+
+test("browser-local model inference has a 120-second hard ceiling and invokes WebLLM interruption", async () => {
+  let interrupted = 0;
+  let started = 0;
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(
+      async () => {
+        started += 1;
+        return await new Promise(() => {});
+      },
+      () => { interrupted += 1; },
+      10,
+    ),
+    error => error instanceof BrowserModelInferenceDeadlineError && error.code === "budget_exhausted",
+  );
+  assert.equal(started, 1);
+  assert.equal(interrupted, 1);
+  assert.equal(MAX_BROWSER_MODEL_INFERENCE_MS, 120_000);
+});
+
+test("browser-local inference deadline preserves successful and failed provider outcomes", async () => {
+  let interrupted = 0;
+  const result = await runWithBrowserModelInferenceDeadline(async () => "local-result", () => { interrupted += 1; }, 100);
+  assert.equal(result, "local-result");
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(async () => { throw new Error("provider failed"); }, () => { interrupted += 1; }, 100),
+    /provider failed/,
+  );
+  assert.equal(interrupted, 0);
+  assert.throws(
+    () => runWithBrowserModelInferenceDeadline(async () => true, () => {}, MAX_BROWSER_MODEL_INFERENCE_MS + 1),
+    /between 1 and 120,000 milliseconds/,
+  );
+});
+
+test("shared browser model kernel applies the deadline to both streaming and non-streaming inference", async () => {
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.equal((kernel.match(/runWithBrowserModelInferenceDeadline\(/g) ?? []).length, 2);
+  assert.equal((kernel.match(/engine\.interruptGenerate\?\.\(\)/g) ?? []).length, 2);
+});
 
 test("one shared WebLLM worker serves both systems", async () => {
   const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
