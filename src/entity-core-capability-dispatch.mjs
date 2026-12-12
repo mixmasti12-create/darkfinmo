@@ -812,6 +812,8 @@ function normalizeEntityCoreFinanceNewsSourceManifest(value) {
       publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
       retrievedAt: new Date(item.retrievedAt).toISOString(),
       pageRetrievedAt,
+      ...(typeof item.pageExcerptSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256)
+        ? { pageExcerptSha256: item.pageExcerptSha256 } : {}),
       pageStatus: item.pageStatus === "retrieved-unverified" || item.pageStatus === "search-snippet-only"
         ? item.pageStatus : "unknown",
     });
