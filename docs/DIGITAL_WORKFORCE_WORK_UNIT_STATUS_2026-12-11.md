@@ -1,8 +1,8 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
-**Checkpoint:** 12 December 2026 — after PR #603  
-**Verified implementation main commit:** `b80a49fc23bf423204cafe1713ce70090022518a`  
-**Production:** Render `dep-dce87k7b9u1s73catssg` is `live` on exact main commit `b80a49f`. Render ran all 1,907 tests successfully (zero failures), built the Vite client, recorded the exact release-manifest commit, and passed built-server smoke. Post-merge GitHub CI `48895592119`, Browser/account acceptance `48895592238`, GitLab backup mirror `48895592522`, CircleCI, and the isolated Function bundle job passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual/signed-in website acceptance remains unverified because the public origin could not be retrieved in this session.  
+**Checkpoint:** 12 December 2026 — after PR #605 merge and production deployment  
+**Verified implementation main commit:** `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`  
+**Production:** Render `dep-dce8vnvb9u1s73cbvchg` is `live` on exact main commit `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`. Render completed the configured typecheck, test suite, Vite production build and built-server smoke; the release manifest records the exact SHA and the service restarted on port 10000. Post-merge GitHub CI [48902705465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705465), Browser/Entity Core/Forecast/SEC/account-isolation acceptance [48902705573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705573), GitLab backup mirror [48902705410](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705410), CircleCI and isolated Function bundle/standalone-entry artifact job all passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual/signed-in website acceptance remains unverified in this session.  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -15,6 +15,21 @@ A BCL assignment means exactly one role is accountable for a runtime work unit. 
 - **Not commissioned:** identity/assignment exists, but the required L2 execution and independent outcome evidence have not been accepted.
 
 Synthetic fixtures, integrity receipts and deterministic tests are not represented as real-world factual accuracy or model-quality evidence.
+
+## PR #605 — Browser Agent OS all-path queued-inference authorization [MERGED AND LIVE]
+
+PR #605 is merged to `main` as `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9` and deployed to Render production as [dep-dce8vnvb9u1s73cbvchg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce8vnvb9u1s73cbvchg).
+
+- Queue-time reauthorization now covers Commander mission planning, both Round Table review rounds, Quant revision and Commander closeout, plus learning review by Commander, Risk Auditor and Evolution.
+- For non-task model calls, the Browser Agent OS refreshes the active role and checks the required existing permissions plus the exact loaded model. Ordinary roles must still have their matching active model assignment.
+- For specialist and Quant task calls, the guard also rechecks exact task ID, mission ID, assigned role, running execution run ID, BCL work-unit assignment and model identity before and after generation.
+- Evolution is deliberately separate: its queue check uses the existing `learning.review` permission and its `learning-review` BCL assignment, and does not read or require an ordinary model assignment. No task/tool execution permission or new permission is granted.
+- The shared Browser model callback runs inside the serialized queue immediately before provider inference and again after inference before accepting output. Node Agent OS and Entity Core remain unchanged and retain separate runtimes, permissions, private memories and evidence ledgers.
+- **Exact PR-head validation:** head `8ed23ce76569a8388bcea8452568a984d849168c` passed full DarkFinMo CI (typecheck, full tests, build, built-server/API smoke, full browser regression), Browser/Entity Core/Forecast/SEC/auth/account-isolation acceptance, CircleCI and isolated Function bundle/standalone-entry validation. The Function was an artifact only; no worker was activated.
+- **Post-merge validation:** GitHub main CI [48902705465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705465), Browser acceptance [48902705573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705573), GitLab mirror [48902705410](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705410), CircleCI and Function artifact publication all passed.
+- **Production:** Render deployment [dep-dce8vnvb9u1s73cbvchg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce8vnvb9u1s73cbvchg) is `live` on exact main commit `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`. Render completed the configured typecheck/test/Vite/build-server-smoke command and started the service on port 10000. Free / Singapore / one instance / checks-pass auto-deploy were retained.
+- PR #602 was closed as superseded and was not merged.
+- **Not implied:** no owner-run real Finance & News mission or separate Evolution terminal review has occurred; CI fixtures are not human mission acceptance or model-quality evidence. Five settled complex-Quant task outcomes per runtime/profile, cross-device/host-loss recovery, free-tier safeguards and public visual/signed-in verification remain open. No worker, recurring schedule or real/paper trading capability was enabled.
 
 ## PR #603 — Browser Agent OS queued-inference authorization [MERGED AND LIVE]
 
