@@ -638,7 +638,7 @@ test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domai
     domain: "finance-news",
     capabilityId: "finance-news.direct-research",
   };
-  assert.throws(() => createEntityTaskRecord(root.state, childDraft), /parent task must be running/);
+  assert.throws(() => createEntityTaskRecord(root.state, childDraft), /child task parent must be running/);
   const running = transitionEntityTaskRecord(root.state, root.task.taskId, "running");
   assert.throws(() => createEntityTaskRecord(running, { ...childDraft, parentTaskId: "missing-parent" }), /exactly one existing parent/);
   assert.throws(() => createEntityTaskRecord(running, { ...childDraft, conversationId: "conversation-b" }), /same conversation/);
