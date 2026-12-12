@@ -147,6 +147,22 @@ export class BrowserModelKernel {
     });
   }
 
+  private stopBrowserModelWorkerAfterLoadDeadline(worker: Worker): void {
+    const previous = this.status;
+    if (this.worker === worker) this.worker = null;
+    this.engine = null;
+    try { worker.terminate(); } catch { /* The timed-out worker is fenced from future requests. */ }
+    this.publish({
+      ...initialStatus(),
+      requestCount: previous.requestCount,
+      entityCoreCalls: previous.entityCoreCalls,
+      agentOsCalls: previous.agentOsCalls,
+      lastInferenceAt: previous.lastInferenceAt,
+      lastError: "budget_exhausted",
+      message: "Model loading exceeded its 15-minute safety limit. The worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage.",
+    });
+  }
+
   async load(modelId = STARTER_MODEL_ID): Promise<void> {
     if (!SUPPORTED_MODEL_IDS.has(modelId)) {
       throw new Error("Select one of the approved DarkFinMo browser-local models.");
