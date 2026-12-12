@@ -1,27 +1,10 @@
+import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
+export { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
+
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
 import { analyzeEntityOfficeDocument } from "./entity-office-parser.ts";
 import { analyzeEntityPdfDocument, type EntityPdfParserLimits, type EntityPdfProfile, type EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
-
-export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
-  maxFileBytes: 256 * 1024,
-  maxOfficeFileBytes: 5 * 1024 * 1024,
-  maxPdfFileBytes: 5 * 1024 * 1024,
-  maxPdfPages: 40,
-  maxPdfTextItemsPerPage: 5_000,
-  maxPdfPageChars: 3_000,
-  maxPdfTotalChars: 7_200,
-  maxPdfProcessingMs: 15_000,
-  maxContentChars: 7_200,
-  maxChunkChars: 900,
-  maxChunks: 8,
-  maxCsvRows: 1_000,
-  maxCsvColumns: 32,
-  maxCsvCells: 20_000,
-  maxJsonLinesRows: 1_000,
-  maxJsonLinesColumns: 32,
-  maxJsonLinesCells: 20_000,
-});
 
 export type EntityDocumentKind = "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet" | "pdf";
 export interface EntityDocumentChunk {
