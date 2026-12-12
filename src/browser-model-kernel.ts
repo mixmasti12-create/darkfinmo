@@ -1,7 +1,12 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
-import { BrowserModelInferenceDeadlineError, runWithBrowserModelInferenceDeadline } from "./browser-inference-deadline";
+import {
+  BrowserModelInferenceDeadlineError,
+  BrowserModelLoadDeadlineError,
+  runWithBrowserModelInferenceDeadline,
+  runWithBrowserModelLoadDeadline,
+} from "./browser-inference-deadline";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
@@ -150,13 +155,18 @@ export class BrowserModelKernel {
       throw new Error("This WebLLM package does not contain the selected model library. Update the pinned WebLLM package before enabling it.");
     }
     if (this.status.loaded && this.status.modelId === modelId) return;
-    if (this.loadPromise) return this.loadPromise;
+    if (this.loadPromise) {
+      if (this.status.loading && this.status.modelId === modelId) return this.loadPromise;
+      throw new Error("A different browser-local model is already loading. Wait for it to finish or fail before selecting another model.");
+    }
     this.loadPromise = this.serialize(async () => {
       if (this.status.loaded && this.status.modelId === modelId) return;
       this.publish({
         loading: true, loaded: false, modelId, modelAttestation: null, progress: 0,
         message: "Preparing the shared browser model…", lastError: null,
       });
+      let activeWorker: Worker | null = null;
+      let removeWorkerFailureListeners = () => undefined;
       try {
         if (this.engine) {
           await this.engine.unload().catch(() => undefined);
@@ -167,7 +177,22 @@ export class BrowserModelKernel {
           type: "module",
           name: "darkfinmo-shared-browser-model",
         });
+        activeWorker = worker;
         this.worker = worker;
+        const workerFailure = new Promise<never>((_resolve, reject) => {
+          const onError = (event: ErrorEvent) => {
+            event.preventDefault();
+            const detail = typeof event.message === "string" ? event.message.slice(0, 180) : "";
+            reject(new Error(detail ? "Browser model worker failed: " + detail : "Browser model worker failed during initialization."));
+          };
+          const onMessageError = () => reject(new Error("Browser model worker returned an unreadable initialization message."));
+          worker.addEventListener("error", onError);
+          worker.addEventListener("messageerror", onMessageError);
+          removeWorkerFailureListeners = () => {
+            worker.removeEventListener("error", onError);
+            worker.removeEventListener("messageerror", onMessageError);
+          };
+        });
         worker.addEventListener("message", (event: MessageEvent<unknown>) => {
           const message = event.data && typeof event.data === "object"
             ? event.data as Record<string, unknown>
@@ -188,27 +213,53 @@ export class BrowserModelKernel {
           cacheBackend: "cache" as const,
           model_list: pinBrowserModelRecords(prebuiltAppConfig.model_list),
         };
-        const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
-          appConfig,
-          initProgressCallback: (report: ProgressReport) => {
-            this.publish({
-              progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
-              message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
-            });
-          },
-        });
+        const engine = await runWithBrowserModelLoadDeadline(
+          () => Promise.race([
+            CreateWebWorkerMLCEngine(worker, modelId, {
+              appConfig,
+              initProgressCallback: (report: ProgressReport) => {
+                this.publish({
+                  progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
+                  message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
+                });
+              },
+            }),
+            workerFailure,
+          ]),
+          () => this.stopBrowserModelWorkerAfterLoadDeadline(worker),
+        );
         this.engine = engine as unknown as SharedEngine;
         this.publish({
           loaded: true, loading: false, modelId, progress: 1,
           message: "Shared browser model loaded and ready.", lastError: null,
         });
       } catch (error) {
-        this.worker?.terminate();
-        this.worker = null;
+        removeWorkerFailureListeners();
+        if (activeWorker) {
+          try { activeWorker.terminate(); } catch { /* The failing worker is discarded. */ }
+          if (this.worker === activeWorker) this.worker = null;
+        } else {
+          this.worker?.terminate();
+          this.worker = null;
+        }
         this.engine = null;
         const message = error instanceof Error ? error.message : "Browser model loading failed.";
-        this.publish({ loaded: false, loading: false, progress: null, message: "Browser model could not be loaded.", lastError: message });
+        const previous = this.status;
+        const timedOut = error instanceof BrowserModelLoadDeadlineError;
+        this.publish({
+          ...initialStatus(),
+          requestCount: previous.requestCount,
+          entityCoreCalls: previous.entityCoreCalls,
+          agentOsCalls: previous.agentOsCalls,
+          lastInferenceAt: previous.lastInferenceAt,
+          lastError: timedOut ? "budget_exhausted" : message,
+          message: timedOut
+            ? "Model loading exceeded its 15-minute safety limit. The worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage."
+            : "Browser model could not be loaded.",
+        });
         throw error instanceof Error ? error : new Error(message);
+      } finally {
+        removeWorkerFailureListeners();
       }
     }).finally(() => { this.loadPromise = null; });
     return this.loadPromise;
