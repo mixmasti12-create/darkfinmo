@@ -76,7 +76,9 @@ test("Knowledge & Memory and Skills & Models open the real shared Entity Core co
 test("Entity Core exposes real device and website diagnostics", async () => {
   const home = await read("src/entity-core-home.tsx");
   const component = await read("src/entity-core-diagnostics.tsx");
-  assert.match(home, /diagnosticsEnabled \? <EntityCoreDiagnostics \/> : null/);
+  assert.match(home, /const EntityCoreDiagnostics = lazy\(/);
+  assert.match(home, /diagnosticsEnabled \? \(/);
+  assert.match(home, /<EntityCorePanelErrorBoundary label="Diagnostics">[\s\S]*?<Suspense[\s\S]*?<EntityCoreDiagnostics \/>/);
   assert.match(home, /VITE_ENABLE_DEVICE_DIAGNOSTICS === "true"/);
   for (const feature of ["Run device check","/api/health","/api/v1/intelligence/search","createEntityChatConversation","saveEntityChatConversation","loadEntityChatConversation","deleteEntityChatConversation","user_entity_chat_conversations","speechRecognition","scrollWidth"]) assert.ok(component.includes(feature), "Diagnostics must exercise " + feature);
   assert.match(component, /cache:\s*"no-store"/);
@@ -106,4 +108,22 @@ test("lazy workspace chunks time out and recover through a visible error boundar
   assert.match(main, /Unable to load \{this\.props\.label\}/);
   assert.match(main, /window\.location\.reload\(\)/);
   assert.match(main, /<WorkspaceChunkErrorBoundary label=\{label\}>\s*<Suspense/);
+});
+
+
+test("Entity Core loads optional tools and disabled diagnostics only on demand with chunk recovery", async () => {
+  const home = await read("src/entity-core-home.tsx");
+  assert.doesNotMatch(home, /import \{ AutonomousEntityConsole \} from/);
+  assert.doesNotMatch(home, /import \{ EntityCoreDiagnostics \} from/);
+  assert.match(home, /const AutonomousEntityConsole = lazy\(/);
+  assert.match(home, /const EntityCoreDiagnostics = lazy\(/);
+  assert.match(home, /loadEntityCorePanel\("Entity Core tools"/);
+  assert.match(home, /loadEntityCorePanel\("Entity Core diagnostics"/);
+  assert.match(home, /ENTITY_CORE_PANEL_CHUNK_TIMEOUT_MS = 60_000/);
+  assert.match(home, /class EntityCorePanelErrorBoundary extends Component/);
+  assert.match(home, /static getDerivedStateFromError/);
+  assert.match(home, /role="alert"/);
+  assert.match(home, /Loading Entity Core tools/);
+  assert.match(home, /<EntityCorePanelErrorBoundary label="Knowledge and specialist tools">/);
+  assert.match(home, /showResearchTools \? \([\s\S]*?<Suspense[\s\S]*?<AutonomousEntityConsole \/>/);
 });
