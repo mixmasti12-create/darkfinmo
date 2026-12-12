@@ -156,6 +156,8 @@ test("all search surfaces bound requests, cancel stale queries and clean up on u
   assert.match(social, /searchRequest\?\.controller\.abort\(\)/);
   assert.match(social, /createTimedAbortController\(5_000\)/);
   assert.match(entityCore, /fetchEntityCoreResearchResponse/);
+  assert.match(entityCore, /createTimedAbortController\(20_000\)/);
+  assert.match(entityCore, /Browser model runtime module import exceeded its 20-second safety limit/);
   assert.match(entityCore, /createTimedAbortController\(timeoutMs\)/);
   assert.match(entityCore, /signal: request\.controller\.signal/);
   assert.match(entityCore, /\},\s*10_000,\s*\)/);
