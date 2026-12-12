@@ -103,6 +103,17 @@ await page.addInitScript(() => {
 const pageErrors = [];
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("console", (message) => {
+  if (message.type() === "error" && pageErrors.length < 20) {
+    pageErrors.push("console: " + message.text().slice(0, 300));
+  }
+});
+page.on("requestfailed", (request) => {
+  if (pageErrors.length < 20) {
+    pageErrors.push("requestfailed: " + new URL(request.url()).pathname + " · "
+      + (request.failure()?.errorText ?? "unknown"));
+  }
+});
 page.on("request", (request) => {
   const url = new URL(request.url());
   if (url.pathname === "/api/v1/research/search") calls.publicSearch += 1;
@@ -365,7 +376,22 @@ try {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const trace = page.locator('[aria-label="Task execution trace"]');
-  await trace.waitFor({ state: "visible" });
+  try {
+    await trace.waitFor({ state: "visible" });
+  } catch (error) {
+    const diagnostics = {
+      url: page.url(),
+      title: await page.title().catch(() => ""),
+      pageErrors,
+      calls,
+      composerValue: await page.getByRole("textbox", { name: "Message Entity Core" }).inputValue().catch(() => ""),
+      sendButton: await page.getByRole("button", { name: "Send ↑", exact: true }).isEnabled().catch(() => null),
+      bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-5_000),
+    };
+    await page.screenshot({ path: "/tmp/darkfinmo-real-source-page.png", fullPage: true }).catch(() => undefined);
+    throw new Error("Finance task trace did not appear. Pre-mission browser diagnostics: "
+      + JSON.stringify(diagnostics) + " · " + (error instanceof Error ? error.message : "unknown timeout"));
+  }
   const deadline = Date.now() + 90_000;
   let result = await readFinanceTask();
   while (!result || ["created", "running"].includes(result.task.status)) {
