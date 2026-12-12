@@ -497,8 +497,12 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
   ]);
 
   assert.doesNotMatch(missionControl, /from ["']\.\/browser-model-kernel["']/);
-  assert.match(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
+  assert.match(missionControl, /loadBrowserModelKernelModule\(\)/);
+  assert.doesNotMatch(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
   assert.match(missionControl, /subscribeBrowserModelKernelStatus/);
+  assert.match(runtime, /loadBrowserModelKernelModule/);
+  assert.match(runtime, /20_000/);
+  assert.match(runtime, /withCapabilityTimeout\(navigator\.storage\.persist\(\), 3_000/);
   assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(selectedModel\.modelId, capability\.recommendedModelId\)/);
   assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(item\.modelId, recommendedBrowserModelId\)/);
   assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
@@ -537,6 +541,7 @@ test("Entity Core quick-load checks device capability and selects a conservative
   assert.equal(isBrowserModelWithinDeviceRecommendation("unapproved-model", COMPATIBLE_BROWSER_MODEL_ID), false);
   assert.match(runtime, /deviceMemory\?: number/);
   assert.match(runtime, /nav\?\.deviceMemory/);
+  assert.match(runtime, /withCapabilityTimeout\(navigator\.storage\.persist\(\), 3_000/);
   assert.match(runtime, /withCapabilityTimeout\(nav\.gpu\.requestAdapter\(\), 8_000/);
   assert.match(kernel, /runWithBrowserModelLoadDeadline/);
   assert.match(kernel, /addEventListener\("error"/);
