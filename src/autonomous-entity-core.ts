@@ -696,7 +696,7 @@ export interface EntityModelInvocationRecord {
   modelIdentityStatus?: "verified" | "unattested";
   modelArtifactIdentity?: EntityModelArtifactIdentity | null;
   /** One-shot input proof. The store verifies it and never persists its file list here. */
-  modelAttestation?: Record<string, unknown> | null;
+  modelAttestation?: unknown;
   taskId?: string | null;
   stepId?: string | null;
   executionRunId?: string | null;
