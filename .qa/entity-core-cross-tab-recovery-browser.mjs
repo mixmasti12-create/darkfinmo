@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { chromium } from "playwright";
 
-const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\\/+$/, "");
+const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const ownerAccountId = "11111111-1111-4111-8111-111111111111";
 const fixtureTime = "2026-12-12T12:00:00.000Z";
 
