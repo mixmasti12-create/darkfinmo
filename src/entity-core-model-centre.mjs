@@ -303,16 +303,19 @@ export function createEntityCoreModelCentre(options = {}) {
       const generatedTokens = typeof result?.generatedTokens === "number" ? result.generatedTokens : usageSource.generatedTokens;
       const reportedDuration = typeof result?.inferenceTimeMs === "number" ? result.inferenceTimeMs : null;
       const elapsed = Math.max(0, (globalThis.performance?.now?.() ?? Date.now()) - startedAt);
-      const actualModelId = typeof result?.modelId === "string" && result.modelId.trim()
-        ? result.modelId.trim()
-        : typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
-          ? providerStatus.modelId.trim() : null;
-      // Never create an invocation with a placeholder model identity. A missing
-      // provider identity is a missing observation, not an invitation to infer one.
+      const resultModelId = typeof result?.modelId === "string" && result.modelId.trim()
+        ? result.modelId.trim() : null;
+      const failedModelId = status === "failed"
+        && typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
+        ? providerStatus.modelId.trim() : null;
+      // Successful inference must bring its own identity snapshot from inside
+      // the kernel's serialized inference lock. Post-call provider status can
+      // describe a different model after unload/reload and is never a success fallback.
+      const actualModelId = resultModelId ?? failedModelId;
       if (!actualModelId || actualModelId === "browser-model-not-reported") {
         return { invocationRecorded: false };
       }
-      const suppliedAttestation = result?.modelAttestation ?? providerStatus.modelAttestation ?? null;
+      const suppliedAttestation = status === "succeeded" ? result?.modelAttestation ?? null : null;
       // A present but invalid proof fails closed. A genuinely unavailable proof
       // remains explicit as "unattested" rather than manufacturing a digest.
       const verifiedAttestation = suppliedAttestation
