@@ -4710,7 +4710,8 @@ export function EntityCoreChat() {
         if (!child
           || child.taskId !== input.task.taskId
           || child.parentTaskId !== activeTask.taskId
-          || child.assignedAgentId !== (input.step.agentId === "data-scout" ? "data-scout" : "risk-auditor")
+          || child.assignedAgentId !== "data-scout"
+          || (input.step.agentId !== "data-scout" && input.step.agentId !== "risk-auditor")
           || child.taskType !== "finance_research"
           || child.capabilityId !== "finance-news.direct-research"
           || child.traceId !== input.task.traceId
@@ -4818,6 +4819,12 @@ export function EntityCoreChat() {
             || (typeof raw.pageExcerptSha256 === "string" ? raw.pageExcerptSha256 : null)
               !== (typeof manifestSource.pageExcerptSha256 === "string" ? manifestSource.pageExcerptSha256 : null)) {
             throw new Error("Risk Auditor child found that the raw source capture does not match the exact Data Scout invocation manifest.");
+          }
+          if (typeof raw.pageExcerpt === "string" && raw.pageExcerpt.length > 0) {
+            const excerptHash = await sha256EntityCoreSourceText(raw.pageExcerpt);
+            if (!excerptHash || excerptHash !== manifestSource.pageExcerptSha256) {
+              throw new Error("Risk Auditor child found a captured page excerpt whose digest no longer matches the Data Scout manifest.");
+            }
           }
         }
         const { acceptedSources, rejectedReasons, reviewedSourceCount } =
@@ -5573,6 +5580,14 @@ export function EntityCoreChat() {
           evidenceMemoryIds: [...evidenceMemoryIds],
           sourceDiversity: audit.sourceDiversity as EntityCoreSourceDiversity | undefined,
         };
+        for (const source of acceptedSources) {
+          if (typeof source.pageExcerpt === "string" && source.pageExcerpt.length > 0) {
+            const excerptHash = await sha256EntityCoreSourceText(source.pageExcerpt);
+            if (!excerptHash || excerptHash !== source.pageExcerptSha256) {
+              throw new Error("UX Intelligence recovery found a page excerpt whose digest does not match the saved Data Scout child manifest.");
+            }
+          }
+        }
         const consumption = await createEntityCoreVerifiedNewsConsumption({
           task: {
             taskId: childTask.taskId,
