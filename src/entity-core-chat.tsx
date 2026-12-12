@@ -119,6 +119,7 @@ import {
 import type { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import type { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import type { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
+import { createEntityCoreVerifiedNewsConsumption } from "./entity-core-verified-news-consumption.mjs";
 import type {
   EntityCoreConnectorEvidenceManifest,
   EntityCoreConnectorProvider,
@@ -3742,6 +3743,7 @@ export function EntityCoreChat() {
       let entityCoreQuantComplexBenchmarkRiskResult: Record<string, unknown> | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
+      let financeNewsConsumptionResult: Awaited<ReturnType<typeof createEntityCoreVerifiedNewsConsumption>> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
@@ -5215,9 +5217,8 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
-      const executeFinanceNewsUxReviewCapability = async (
-        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
-      ) => {
+      const executeFinanceNewsUxReviewCapability = async (input: UniversalEntityExecutorInput) => {
+        const priorOutputs = input.priorOutputs ?? [];
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
@@ -5225,6 +5226,31 @@ export function EntityCoreChat() {
             || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
             throw new Error("UX Intelligence requires a completed Commander draft and the Risk-reviewed finance evidence ledger.");
           }
+          const executorContext = input.context && typeof input.context === "object" && !Array.isArray(input.context)
+            ? input.context as Record<string, unknown>
+            : {};
+          financeNewsConsumptionResult = await createEntityCoreVerifiedNewsConsumption({
+            task: input.task,
+            accountId: typeof executorContext.entityCoreCanonicalAccountId === "string"
+              ? executorContext.entityCoreCanonicalAccountId
+              : null,
+            priorOutputs,
+            verifications: activeState.executionVerifications ?? [],
+            toolInvocations: activeState.executionToolInvocations ?? [],
+            acceptedSources: financeResearchResult.sources,
+            evidenceRefs: researchAuditResult.evidenceMemoryIds,
+          });
+          await recordCapabilityProgress(
+            "finance-news-ux-consumption",
+            "ux-intelligence",
+            activeCapabilityExecutorId,
+            "UX Intelligence consumed " + financeNewsConsumptionResult.sourceCount
+              + " Risk-reviewed source(s) after exact Data Scout/Risk invocation verification "
+              + financeNewsConsumptionResult.verificationId
+              + ". Source claims remain unverified; publisher authenticity, source independence and event dates were not inferred.",
+            financeNewsConsumptionResult.evidenceRefs,
+            "completed",
+          );
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport as
@@ -7444,7 +7470,7 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-ux-review": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsUxReviewCapability(input.priorOutputs);
+              return executeFinanceNewsUxReviewCapability(input);
             },
             "entity-core-finance-news-commander-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
