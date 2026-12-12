@@ -1735,7 +1735,7 @@ function sanitizeCapabilityCheckpointOutput(
       ? "all_pages_retrieved_unverified"
       : rawSnippetOnlyCount === rawSourceDiversity.sourceCount
         ? "all_search_snippet_only"
-        : rawUnclassifiedCount > 0
+        : typeof rawUnclassifiedCount === "number" && rawUnclassifiedCount > 0
           ? "unclassified_capture_status"
           : "mixed_retrieved_and_search_snippets";
   const sourceDiversityCaptureMetadataValid = !sourceDiversityCaptureFieldsPresent
