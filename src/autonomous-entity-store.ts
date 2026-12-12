@@ -15,7 +15,16 @@ function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value)
     .filter(([agentId, records]) => ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && Array.isArray(records))
-    .map(([agentId, records]) => [agentId, records.slice(-80)])) as EntityState["agentMemories"];
+    .map(([agentId, records]) => [agentId, records
+      .filter((record) => {
+        if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+        if (record.accountId === undefined) return true; // legacy memory is isolated to the unscoped session
+        return typeof record.accountId === "string" && ACCOUNT_UUID.test(record.accountId);
+      })
+      .map((record) => record.accountId
+        ? { ...record, accountId: record.accountId.toLowerCase() }
+        : record)
+      .slice(-80)])) as EntityState["agentMemories"];
 }
 function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["agentCheckpoints"]> {
   if (!Array.isArray(value)) return [];
