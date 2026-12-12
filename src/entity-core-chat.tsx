@@ -4698,6 +4698,198 @@ export function EntityCoreChat() {
         }
       };
 
+      const requireFinanceNewsChildTask = (input: UniversalEntityExecutorInput): EntityTaskRecord => {
+        const context = input.context && typeof input.context === "object" && !Array.isArray(input.context)
+          ? input.context as Record<string, unknown>
+          : {};
+        if (context.entityCoreFinanceNewsChildTask !== true) {
+          throw new Error("Finance & News child executor requires the explicit child-task execution context.");
+        }
+        const child = activeState.tasks?.find((item) => item.taskId === input.task.taskId);
+        if (!child
+          || child.parentTaskId !== activeTask.taskId
+          || child.parentTaskId !== input.task.taskId && child.taskId === activeTask.taskId
+          || child.assignedAgentId !== (input.step.agentId === "data-scout" ? "data-scout" : "risk-auditor")
+          || child.taskType !== "finance_research"
+          || child.capabilityId !== "finance-news.direct-research"
+          || child.traceId !== input.task.traceId
+          || child.executionRunId !== input.task.executionRunId
+          || child.status !== "running") {
+          throw new Error("Finance & News child executor refused a task outside the running UX-owned Data Scout child.");
+        }
+        return child;
+      };
+
+      const executeFinanceNewsChildDataScoutCapability = async (input: UniversalEntityExecutorInput) => {
+        const childTask = requireFinanceNewsChildTask(input);
+        if (input.step.stepId !== "collect-finance-evidence" || input.step.agentId !== "data-scout") {
+          throw new Error("Data Scout child received a step outside its immutable collection binding.");
+        }
+        let research: ResearchResponse = { sources: [], warning: null, analysis: null };
+        try {
+          if (shouldResearch) {
+            research = await runPublicResearch(userText);
+          }
+          if (isInstrumentResearchQuery(userText)) {
+            const instrument = await runStockIntelligenceResearch(userText);
+            research = {
+              sources: [...instrument.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+              analysis: instrument.analysis ?? research.analysis,
+              quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            };
+          }
+          if (isWorldBankMacroQuery(userText)) {
+            const macro = await runWorldBankResearch(userText);
+            research = {
+              sources: [...macro.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, macro.warning].filter(Boolean).join(" ") || null,
+              analysis: research.analysis ?? macro.analysis,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+            };
+          }
+          const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources, childTask);
+          research = { ...research, dataScoutSynthesis };
+          const summary = "Data Scout child collected " + research.sources.length
+            + " timestamped Finance & News source lead(s)"
+            + (research.warning ? " with provider limitations." : ".");
+          await recordCapabilityProgress(
+            "data-scout-agent-output",
+            "data-scout",
+            "entity-core-finance-news",
+            summary,
+            [],
+            "completed",
+            {
+              sources: research.sources,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+              dataScoutSynthesis,
+            },
+            childTask,
+          );
+          financeNewsChildOutcomes.set(childTask.taskId + ":" + input.step.stepId, {
+            status: "completed",
+            summary,
+            evidenceMemoryIds: [],
+            sources: research.sources,
+            quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+            dataScoutSynthesis,
+            ...(dataScoutSynthesis.modelInvocation ? { modelInvocation: dataScoutSynthesis.modelInvocation } : {}),
+          });
+          return;
+        } catch (error) {
+          financeNewsChildOutcomes.set(childTask.taskId + ":" + input.step.stepId, {
+            status: "failed",
+            summary: error instanceof Error ? error.message : "Data Scout child collection failed.",
+          });
+          throw error;
+        }
+      };
+
+      const executeFinanceNewsChildRiskAuditCapability = async (input: UniversalEntityExecutorInput) => {
+        const childTask = requireFinanceNewsChildTask(input);
+        if (input.step.stepId !== "audit-finance-evidence" || input.step.agentId !== "risk-auditor") {
+          throw new Error("Risk Auditor child received a step outside its immutable source-provenance binding.");
+        }
+        const scout = (input.priorOutputs ?? []).find((item) =>
+          item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+        if (!scout || !scout.output || !Array.isArray(scout.output.sources)) {
+          throw new Error("Risk Auditor child requires the exact Data Scout child source manifest.");
+        }
+        const { acceptedSources, rejectedReasons, reviewedSourceCount } =
+          normalizeFinanceNewsSources(scout.output.sources as EntityChatSource[]);
+        if (!acceptedSources.length) {
+          throw new Error("Risk Auditor child rejected the Data Scout manifest because no source passed HTTPS, timestamp and duplicate checks.");
+        }
+        const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+        const { assessEntityCoreQuantSourceCandidates } = await import("./entity-core-quant-source-candidates.mjs");
+        const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
+        const { assessEntityCoreSourceDiversity } = await import("./entity-core-source-diversity.mjs");
+        const sourceDiversity = assessEntityCoreSourceDiversity(acceptedSources);
+        const summary = [
+          "Risk Auditor reviewed the separate Data Scout child task source manifest.",
+          acceptedSources.length + " source(s) passed HTTPS URL, retrieval timestamp and duplicate checks.",
+          rejectedSourceCount + " source lead(s) were excluded.",
+          "Page-capture coverage: " + sourceDiversity.retrievedPageCount + " retrieved-unverified, "
+            + sourceDiversity.snippetOnlyCount + " snippet-only, and " + sourceDiversity.unclassifiedCount + " unclassified.",
+          "These checks validate provenance metadata only; source claims, publisher authenticity and editorial independence remain unverified.",
+          quantSourceCandidateReview.summary,
+          ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
+        ].join(" ");
+        const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
+        activeState = await persistSharedEntityState(evidence.state);
+        const evidenceMemoryIds = evidence.memoryIds;
+        if (!evidenceMemoryIds.length) {
+          throw new Error("Risk Auditor child could not persist source-linked evidence references.");
+        }
+        financeResearchResult = {
+          sources: acceptedSources,
+          warning: rejectedSourceCount
+            ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
+            : null,
+          analysis: scout.output.analysis ?? null,
+          quantitativeReviewMaterial: scout.output.quantitativeReviewMaterial ?? null,
+          dataScoutSynthesis: scout.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis,
+          quantSourceCandidateReview,
+          sourceDiversity,
+        };
+        researchAuditResult = {
+          summary,
+          reviewedSourceCount,
+          acceptedSourceCount: acceptedSources.length,
+          rejectedSourceCount,
+          evidenceMemoryIds,
+          sourceDiversity,
+        };
+        await recordCapabilityProgress(
+          "risk-review",
+          "risk-auditor",
+          "entity-core-finance-news-risk-audit",
+          summary,
+          [],
+          "completed",
+          {
+            audit: {
+              reviewedSourceCount,
+              acceptedSourceCount: acceptedSources.length,
+              rejectedSourceCount,
+              sourceClaimsIndependentlyVerified: false,
+              sourceDiversity,
+            },
+            acceptedSources,
+            quantSourceCandidateReview,
+          },
+          childTask,
+        );
+        await recordCapabilityProgress(
+          "evidence-ledger",
+          "risk-auditor",
+          "entity-evidence-ledger",
+          "Risk Auditor persisted " + evidenceMemoryIds.length + " source-linked evidence item(s) under the Data Scout child task.",
+          evidenceMemoryIds,
+          "completed",
+          {
+            audit: {
+              reviewedSourceCount,
+              acceptedSourceCount: acceptedSources.length,
+              rejectedSourceCount,
+              sourceClaimsIndependentlyVerified: false,
+              sourceDiversity,
+            },
+            evidenceMemoryIds,
+            acceptedSources,
+          },
+          childTask,
+        );
+        financeNewsChildOutcomes.set(childTask.taskId + ":" + input.step.stepId, {
+          status: "completed",
+          summary,
+          evidenceMemoryIds,
+          sourceProvenanceStatus: "passed",
+        });
+        taskState = activeState;
+      };
+
       const executeFinanceNewsQuantCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
