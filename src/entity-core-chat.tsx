@@ -22,6 +22,7 @@ import {
 } from "./autonomous-entity-store";
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
+import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
@@ -2831,6 +2832,17 @@ export function EntityCoreChat() {
       if (next?.schemaVersion === 1) applyEntityState(next);
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
+    const unsubscribeRecoveryInvalidation = subscribeEntityCoreStateInvalidation(() => {
+      // A different tab completed an account-bound recovery restore. Reload the
+      // authoritative snapshot instead of leaving this tab's React refs stale.
+      void loadEntityState().then((state) => {
+        if (!mounted) return;
+        applyEntityState(state);
+        setTaskStorageNotice("Entity Core state was refreshed after recovery in another tab.");
+      }).catch(() => {
+        if (mounted) setTaskStorageNotice("Entity Core recovery completed in another tab, but this tab could not refresh local state. Reload before continuing.");
+      });
+    });
     let markEntityStateReady!: () => void;
     const entityStateReady = new Promise<void>((resolve) => { markEntityStateReady = resolve; });
     void (async () => {
@@ -2929,6 +2941,7 @@ export function EntityCoreChat() {
     return () => {
       mounted = false;
       unsubscribe();
+      unsubscribeRecoveryInvalidation();
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     };
   }, [executionSessionId, persist, persistSharedEntityState, refreshEntityOutcomeReport, setCurrent, synchronizeAcceptedFinanceHandoffs]);
