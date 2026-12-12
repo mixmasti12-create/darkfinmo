@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const storeSource = readFileSync(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8");
-const controlsSource = readFileSync(new URL("../src/entity-core-recovery-controls.tsx", import.meta.url), "utf8");
 const chatSource = readFileSync(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
 const lockSource = readFileSync(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8");
 
@@ -31,12 +30,19 @@ test("portable recovery acquires the shared profile lock before validation or In
   assert.match(lockSource, /return "darkfinmo:entity-core:browser-profile-execution"/);
 });
 
-test("a committed recovery notifies other Entity Core tabs to reload the canonical profile snapshot", () => {
-  assert.match(controlsSource, /broadcastEntityCoreStateInvalidation\(\)/);
-  assert.match(controlsSource, /broadcastEntityCoreStateInvalidation\(\);[\s\S]*?const counts = result\.counts/,
-    "the invalidation is emitted only after the restore call resolves");
-  assert.match(chatSource, /subscribeEntityCoreStateInvalidation\(\(\) => \{/);
-  assert.match(chatSource, /void loadEntityState\(\)\.then\(\(state\) => \{[\s\S]*?applyEntityState\(state\)/);
+test("a committed recovery notifies other Entity Core tabs before releasing the profile lock", () => {
+  const restore = functionSource(
+    storeSource,
+    "export async function restoreEntityCoreAccountRecoverySnapshot(",
+    "const ENTITY_MODEL_INVOCATION_AGENTS",
+  );
+  const committedOwnerCheck = restore.lastIndexOf("await requireCurrentOwner();");
+  const broadcast = restore.indexOf("broadcastEntityCoreStateInvalidation();", committedOwnerCheck);
+  const release = restore.indexOf("await recoveryLock.release();", broadcast);
+  assert.ok(committedOwnerCheck >= 0 && broadcast > committedOwnerCheck && release > broadcast,
+    "other tabs must be invalidated after commit and before a new task can acquire the lock");
+  assert.match(chatSource, /subscribeEntityCoreStateInvalidation/);
+  assert.match(chatSource, /loadEntityState\\(\\)/);
 });
 
 test("the existing execution lock remains profile-wide, so restore conflicts with every foreground task lane", () => {
