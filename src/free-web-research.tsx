@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import {
   listRecoveredResearchPages,
   removeRecoveredResearchPage,
@@ -159,12 +160,21 @@ export function FreeWebResearch() {
     try {
       const params = new URLSearchParams({ q: cleanQuery });
       if (timeRange) params.set("time_range", timeRange);
-      const response = await fetch("/api/v1/research/search?" + params.toString(), {
-        method: "GET",
-        cache: "no-store",
-        headers: { accept: "application/json" },
+      const controller = new AbortController();
+      const { response, body } = await runWithTimeout(async () => {
+        const response = await fetch("/api/v1/research/search?" + params.toString(), {
+          method: "GET",
+          cache: "no-store",
+          headers: { accept: "application/json" },
+          signal: controller.signal,
+        });
+        const body = await response.json() as Partial<FreeSearchResponse> & { message?: string };
+        return { response, body };
+      }, {
+        timeoutMs: 25_000,
+        errorMessage: "Public web search timed out after 25 seconds. Retry or use one of the direct search engines below.",
+        onTimeout: () => controller.abort(),
       });
-      const body = await response.json() as Partial<FreeSearchResponse> & { message?: string };
       if (!response.ok) throw new Error(body.message || "Free public HTML search is unavailable.");
       if (!Array.isArray(body.results) || typeof body.retrievedAt !== "string") {
         throw new Error("The HTML search response did not match the expected result format.");
@@ -193,13 +203,22 @@ export function FreeWebResearch() {
     setImportNotice("Opening the selected public page and extracting readable text…");
     setActivePage(null);
     try {
-      const response = await fetch("/api/v1/research/page", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ url: item.url }),
+      const controller = new AbortController();
+      const { response, body } = await runWithTimeout(async () => {
+        const response = await fetch("/api/v1/research/page", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ url: item.url }),
+          signal: controller.signal,
+        });
+        const body = await response.json() as Partial<RecoveredResponse> & { message?: string };
+        return { response, body };
+      }, {
+        timeoutMs: 30_000,
+        errorMessage: "Public page recovery timed out after 30 seconds. Check the link and retry.",
+        onTimeout: () => controller.abort(),
       });
-      const body = await response.json() as Partial<RecoveredResponse> & { message?: string };
       if (!response.ok) throw new Error(body.message || "The selected page could not be recovered.");
       if (body.status !== "extracted_unverified_public_page" || typeof body.text !== "string" || typeof body.retrievedAt !== "string") {
         throw new Error("The page reader returned no verified extraction record.");

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { listResearchEvidence, saveResearchEvidence, type ResearchEvidenceRecord } from "./workspace-store";
 import { FreeWebResearch } from "./free-web-research";
 import { SocialResearch } from "./social-research";
@@ -78,7 +79,11 @@ export function ResearchDesk() {
       setSavedMessage("Signed out. Sign in again to load your saved research sources.");
     };
     document.addEventListener("darkfinmo:account-signed-out", clearAccountData);
-    return () => document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
   }, []);
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -97,13 +102,20 @@ export function ResearchDesk() {
     setHasSearched(true);
     try {
       const params = new URLSearchParams({ q: cleanQuery, rows: "10" });
-      const response = await fetch("/api/v1/research/scholarly?" + params.toString(), {
-        method: "GET",
-        cache: "no-store",
-        headers: { accept: "application/json" },
-        signal: controller.signal
+      const { response, body } = await runWithTimeout(async () => {
+        const response = await fetch("/api/v1/research/scholarly?" + params.toString(), {
+          method: "GET",
+          cache: "no-store",
+          headers: { accept: "application/json" },
+          signal: controller.signal,
+        });
+        const body = await response.json() as Partial<ResearchResponse> & { error?: string; message?: string };
+        return { response, body };
+      }, {
+        timeoutMs: 30_000,
+        errorMessage: "Scholarly search timed out after 30 seconds. Retry the search.",
+        onTimeout: () => controller.abort(),
       });
-      const body = await response.json() as Partial<ResearchResponse> & { error?: string; message?: string };
       if (!response.ok) {
         throw new Error(typeof body.message === "string" ? body.message : "Scholarly metadata search is unavailable.");
       }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation, loadEntityChatConversation, saveEntityChatConversation } from "./entity-chat-store";
 import { authConfigured, neonClient } from "./auth-client";
 import { assertAuthenticatedUserId, readAuthenticatedUserId } from "./account-session-guard.mjs";
@@ -56,17 +57,27 @@ export function EntityCoreDiagnostics() {
 
       let health:Record<string,any>|null=null;
       try{
-        const response=await fetch("/api/health?deviceDiagnostic="+encodeURIComponent(startedAt),{cache:"no-store",headers:{accept:"application/json"},credentials:"same-origin"});
+        const controller=new AbortController();
+        const {response,payload}=await runWithTimeout(async()=>{
+          const response=await fetch("/api/health?deviceDiagnostic="+encodeURIComponent(startedAt),{cache:"no-store",headers:{accept:"application/json"},credentials:"same-origin",signal:controller.signal});
+          const payload=await response.json() as Record<string,any>;
+          return {response,payload};
+        },{timeoutMs:12_000,errorMessage:"Health check timed out after 12 seconds.",onTimeout:()=>controller.abort()});
         if(!response.ok)throw new Error("Health endpoint returned HTTP "+response.status+".");
-        health=await response.json() as Record<string,any>;
+        health=payload;
         add("backend-health","Application health",assessBackendHealth(health));
         if(typeof health.release?.commit==="string")release=health.release.commit;
       }catch(cause){addError("backend-health","Application health",cause);}
 
       try{
-        const response=await fetch("/api/v1/intelligence/search?q=RBI%20repo%20rate&deviceDiagnostic="+encodeURIComponent(startedAt),{cache:"no-store",headers:{accept:"application/json"},credentials:"same-origin"});
+        const controller=new AbortController();
+        const {response,payload}=await runWithTimeout(async()=>{
+          const response=await fetch("/api/v1/intelligence/search?q=RBI%20repo%20rate&deviceDiagnostic="+encodeURIComponent(startedAt),{cache:"no-store",headers:{accept:"application/json"},credentials:"same-origin",signal:controller.signal});
+          const payload=await response.json();
+          return {response,payload};
+        },{timeoutMs:45_000,errorMessage:"Public research diagnostic timed out after 45 seconds.",onTimeout:()=>controller.abort()});
         if(!response.ok)throw new Error("Public research endpoint returned HTTP "+response.status+".");
-        add("public-research","Finance & News research",assessResearchResponse(await response.json()));
+        add("public-research","Finance & News research",assessResearchResponse(payload));
       }catch(cause){addError("public-research","Finance & News research",cause);}
 
       if(!health){

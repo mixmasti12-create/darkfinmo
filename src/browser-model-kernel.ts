@@ -3,6 +3,7 @@ import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModel
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 
@@ -78,6 +79,7 @@ function extractPartialJsonString(raw: string, key: string): string | null {
 
 
 const STARTER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
+const MODEL_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
 const PREBUILT_MODEL_IDS = new Set(
   (prebuiltAppConfig.model_list as Array<{ model_id: string }>).map((model) => model.model_id),
@@ -150,6 +152,15 @@ export class BrowserModelKernel {
           name: "darkfinmo-shared-browser-model",
         });
         this.worker = worker;
+        let rejectWorkerLoad: ((reason?: unknown) => void) | null = null;
+        const workerLoadFailure = new Promise<never>((_resolve, reject) => {
+          rejectWorkerLoad = reject;
+        });
+        const failWorkerLoad = () => {
+          rejectWorkerLoad?.(new Error("The browser model worker stopped unexpectedly during loading. Reload the page and retry."));
+        };
+        worker.addEventListener("error", failWorkerLoad, { once: true });
+        worker.addEventListener("messageerror", failWorkerLoad, { once: true });
         worker.addEventListener("message", (event: MessageEvent<unknown>) => {
           const message = event.data && typeof event.data === "object"
             ? event.data as Record<string, unknown>
@@ -170,15 +181,32 @@ export class BrowserModelKernel {
           cacheBackend: "cache" as const,
           model_list: pinBrowserModelRecords(prebuiltAppConfig.model_list),
         };
-        const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
-          appConfig,
-          initProgressCallback: (report: ProgressReport) => {
-            this.publish({
-              progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
-              message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
-            });
-          },
-        });
+        let engine: Awaited<ReturnType<typeof CreateWebWorkerMLCEngine>>;
+        try {
+          engine = await runWithTimeout(
+            () => Promise.race([
+              CreateWebWorkerMLCEngine(worker, modelId, {
+                appConfig,
+                initProgressCallback: (report: ProgressReport) => {
+                  this.publish({
+                    progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
+                    message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
+                  });
+                },
+              }),
+              workerLoadFailure,
+            ]),
+            {
+              timeoutMs: MODEL_LOAD_TIMEOUT_MS,
+              errorMessage: "Browser model loading timed out after 10 minutes. Check your connection, available device memory and browser support, then retry.",
+              onTimeout: () => worker.terminate(),
+            },
+          );
+        } finally {
+          worker.removeEventListener("error", failWorkerLoad);
+          worker.removeEventListener("messageerror", failWorkerLoad);
+          rejectWorkerLoad = null;
+        }
         this.engine = engine as unknown as SharedEngine;
         this.publish({
           loaded: true, loading: false, modelId, progress: 1,

@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import "./social-research.css";
 
 type SocialPost = {
@@ -73,17 +74,31 @@ export function SocialResearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("Collect a bounded sample of public social posts. Posts are leads and opinions, not verified evidence.");
+  const activeSearchRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/v1/research/social/status", { cache: "no-store", headers: { accept: "application/json" } })
-      .then(async (response) => {
-        const body = await response.json() as CapabilityStatus;
-        if (!response.ok) throw new Error("Social collector capability status is unavailable.");
-        if (active) setCapabilities(body);
-      })
-      .catch(() => { if (active) setCapabilities(null); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    void runWithTimeout(async () => {
+      const response = await fetch("/api/v1/research/social/status", {
+        cache: "no-store",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      });
+      const body = await response.json() as CapabilityStatus;
+      if (!response.ok) throw new Error("Social collector capability status is unavailable.");
+      if (active) setCapabilities(body);
+    }, {
+      timeoutMs: 12_000,
+      errorMessage: "Social source status check timed out.",
+      onTimeout: () => controller.abort(),
+    }).catch(() => { if (active) setCapabilities(null); });
+    return () => {
+      active = false;
+      controller.abort();
+      activeSearchRef.current?.abort();
+      activeSearchRef.current = null;
+    };
   }, []);
 
   async function collect(event: FormEvent<HTMLFormElement>) {
@@ -93,6 +108,9 @@ export function SocialResearch() {
       setError("Enter at least two characters for the topic.");
       return;
     }
+    activeSearchRef.current?.abort();
+    const controller = new AbortController();
+    activeSearchRef.current = controller;
     setLoading(true);
     setError("");
     setResult(null);
@@ -100,10 +118,20 @@ export function SocialResearch() {
     try {
       const params = new URLSearchParams({ q: topic, limit: "15" });
       if (hashtags.trim()) params.set("hashtags", hashtags.trim());
-      const response = await fetch("/api/v1/research/social/search?" + params.toString(), {
-        method: "GET", cache: "no-store", headers: { accept: "application/json" },
+      const { response, body } = await runWithTimeout(async () => {
+        const response = await fetch("/api/v1/research/social/search?" + params.toString(), {
+          method: "GET",
+          cache: "no-store",
+          headers: { accept: "application/json" },
+          signal: controller.signal,
+        });
+        const body = await response.json() as SocialResponse & { message?: string };
+        return { response, body };
+      }, {
+        timeoutMs: 35_000,
+        errorMessage: "Public social collection timed out after 35 seconds. Retry the collection.",
+        onTimeout: () => controller.abort(),
       });
-      const body = await response.json() as SocialResponse & { message?: string };
       if (!response.ok) throw new Error(body.message || "Social information collection is unavailable.");
       if (!Array.isArray(body.results) || !Array.isArray(body.sourceStatuses) || typeof body.retrievedAt !== "string") {
         throw new Error("Unexpected collector response. No posts were displayed.");
@@ -115,10 +143,14 @@ export function SocialResearch() {
           ? "Collection completed with an unavailable source. Review source status before drawing conclusions."
           : "Collection completed. Open the original posts and independently verify factual claims.");
     } catch (caught) {
+      if (controller.signal.aborted && caught instanceof DOMException && caught.name === "AbortError") return;
       setError(caught instanceof Error ? caught.message : "Social collection could not be completed.");
       setNotice("No social result was displayed because the collection request failed.");
     } finally {
-      setLoading(false);
+      if (activeSearchRef.current === controller) {
+        activeSearchRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
