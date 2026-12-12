@@ -29,7 +29,7 @@ import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invali
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
-import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
+import type { EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -51,7 +51,7 @@ import {
   runEntityRenderReadOnly,
   type EntityConnectorReadResult,
 } from "./entity-chat-connectors";
-import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+
 import {
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
@@ -68,10 +68,10 @@ import {
   correlateBrowserAgentMissionReceipts,
   createEntityCoreMissionTerminalReceipt,
 } from "./entity-core-handoff-receipt-correlation.mjs";
-import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
-import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { isEntityCoreInstrumentResearchRequest } from "./entity-core-instrument-request.mjs";
+
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
   createBrowserWebLLMProvider,
@@ -79,7 +79,7 @@ import {
   createLocalAgentOSModelProvider,
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
-import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
+
 import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
@@ -94,7 +94,7 @@ import {
 } from "./entity-core-task-ledger.ts";
 import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
-import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
+
 import type { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import {
   ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
@@ -114,7 +114,7 @@ import {
   createQuantStrategistSynthesisRequest,
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
-import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import type { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import type { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import type { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
 import type {
@@ -764,6 +764,7 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     textValueForResearch(research.warning, 220),
     rows.length && !retrievedAt ? "Instrument search results were omitted because the provider did not return a valid retrieval timestamp." : "",
   ].filter(Boolean);
+  const { summarizeInstrumentIntelligence } = await import("./entity-core-finance-summary");
   return {
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
@@ -2112,6 +2113,7 @@ export function EntityCoreChat() {
         setUnavailable("signed_in_account_required");
         return;
       }
+      const { createEntityCoreOutcomeReport } = await import("./entity-core-outcome-report.mjs");
       setEntityOutcomeReport(createEntityCoreOutcomeReport({
         state,
         accountId,
@@ -3246,6 +3248,7 @@ export function EntityCoreChat() {
       connectorQuery = priorRecord!.query + "\nUser clarification: " + userText;
     }
     const attachmentsForPrompt = [...files];
+    const { planEntityCoreRequest } = await import("./entity-core-planner.mjs");
     const executionPlan = planEntityCoreRequest({
       query: userText,
       connectorIntent,
@@ -3374,6 +3377,7 @@ export function EntityCoreChat() {
         );
         trackedTask = taskState.tasks?.find((task) => task.taskId === pendingTask.taskId) ?? trackedTask;
       } else {
+        const { createUniversalEntityTask } = await import("./entity-core-orchestrator.mjs");
         const universalTask = createUniversalEntityTask({
           query: userText,
           conversationId: conversationId,
@@ -4308,7 +4312,8 @@ export function EntityCoreChat() {
             return;
           }
           try {
-            const review = reviewFirstPartyExperience(observation);
+            const { reviewFirstPartyExperience: reviewExperience } = await import("./entity-core-experience-review");
+            const review = reviewExperience(observation);
             uxReviewResultRef.current = { observation, review };
             await recordCapabilityProgress(
               "ux-review",
@@ -7227,6 +7232,11 @@ export function EntityCoreChat() {
       // Each route has an explicit executor identity and lead role.
       // UX review, task history, public research, local documents, general and coding
       // assistance, Finance & News, GitHub and Render have dedicated handlers; remaining routes use the transitional completion pipeline.
+      const {
+        createEntityCoreCapabilityDispatchPlan,
+        createEntityCoreCapabilityExecutors,
+        getEntityCoreToolContracts,
+      } = await import("./entity-core-capability-dispatch.mjs");
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
@@ -7681,6 +7691,7 @@ export function EntityCoreChat() {
             return currentTask;
           },
         });
+      const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
         executionPlan: dispatcherPlan,
         capabilityExecutors,
@@ -7799,6 +7810,7 @@ export function EntityCoreChat() {
           return getEntityAgentOperationalStatus(operationalState, agentId);
         },
       });
+      const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: agentDispatch.executors,
@@ -8433,6 +8445,7 @@ export function EntityCoreChat() {
       if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
         throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
       }
+      const { resolveBusinessCapabilityTaskAssignment } = await import("../shared/business-capability-contract.mjs");
       const evolutionAssignment = resolveBusinessCapabilityTaskAssignment({
         runtime: "entity-core",
         workUnitType: "entity-core-evolution-review",
