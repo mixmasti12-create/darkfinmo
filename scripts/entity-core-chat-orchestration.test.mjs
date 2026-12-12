@@ -994,7 +994,7 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
 
 test("Entity Core defers document, source-analysis, benchmark, Evolution and report-audit modules until capability use", async () => {
   const [chat, documentParser, documentContract, standardBenchmark, complexBenchmark, quantContract,
-    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome] = await Promise.all([
+    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome, agentDispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
@@ -1007,6 +1007,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     readFile(new URL("../src/entity-core-evolution-presentation.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/main.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
   ]);
 
   const staticImports = chat.match(/^import[\s\S]*?;[ \t]*$/gm) ?? [];
@@ -1049,4 +1050,14 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
   assert.ok(evolutionPresentation.includes("export function buildEntityCoreEvolutionResearchPrompt"));
   assert.match(main, /const EntityCoreHome = lazy/);
   assert.match(entityHome, /const AutonomousEntityConsole = lazy/);
+  for (const modulePath of [
+    "./entity-core-quant-standard-benchmark-runtime.mjs",
+    "./entity-core-quant-complex-benchmark-runtime.mjs",
+    "./entity-core-quantitative-review.mjs",
+  ]) {
+    assert.equal(agentDispatch.includes('from "' + modulePath + '"'), false,
+      modulePath + " must not be statically imported by the generic agent dispatcher");
+    assert.ok(agentDispatch.includes('import("' + modulePath + '")'),
+      modulePath + " must load only in its matching review step");
+  }
 });
