@@ -69,7 +69,7 @@ async function openProfile(name) {
   await page.route(url, (route) => route.fulfill({
     status: 200,
     contentType: "text/html; charset=utf-8",
-    body: "<!doctype html><html><head><meta charset=\\"utf-8\\"></head><body><main></main></body></html>",
+    body: '<!doctype html><html><head><meta charset="utf-8"></head><body><main></main></body></html>',
   }));
   assert.equal((await page.goto(url, { waitUntil: "domcontentloaded" }))?.status(), 200);
   await page.addScriptTag({ content: runtimeSource, type: "module" });
