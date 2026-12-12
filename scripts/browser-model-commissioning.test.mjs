@@ -200,7 +200,7 @@ test("loaded browser model generation is deadline-bound and interrupts WebLLM", 
 
 class FakeBrowserModelWorker extends EventTarget {
   messages = [];
-  nonStreamingResponse = { choices: [{ message: { content: "{\\"answer\\":\\"ok\\"}" } }] };
+  nonStreamingResponse = { choices: [{ message: { content: '{"answer":"ok"}' } }] };
   streamResponses = [];
   failLoad = false;
 
