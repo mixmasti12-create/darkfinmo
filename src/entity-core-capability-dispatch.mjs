@@ -577,20 +577,28 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
         : isFinanceNews
         ? [
             {
-              stepId: "plan-finance-news-research",
-              instruction: "UX Intelligence owns the Finance & News research parent task, creates a separate bounded Data Scout child task in Entity Core's task ledger, and consumes its evidence only after that exact child run passes invocation-bound Risk Auditor source-provenance review.",
-              expectedOutcome: "A completed UX-owned parent task with a direct Data Scout child, distinct task/trace/run identities, a persisted passing Risk receipt, and a bounded source/evidence manifest; otherwise remain blocked.",
-              agentId: "ux-intelligence",
-              executorId: "entity-core-finance-news-ux-review",
+              stepId: "collect-finance-evidence",
+              instruction: "Data Scout collects timestamped public finance/news leads and any relevant structured public macroeconomic records.",
+              expectedOutcome: "A bounded finance evidence set with source dates, retrieval timestamps and explicit provider warnings.",
+              agentId: "data-scout",
+              executorId,
               dependsOn: [],
+            },
+            {
+              stepId: "audit-finance-evidence",
+              instruction: "Risk Auditor checks Data Scout finance source URL safety, retrieval timestamp integrity and duplicate records before Quant receives any source-dependent inputs.",
+              expectedOutcome: "A source-provenance verification bound to the exact Data Scout output and Risk invocation; rejected leads are excluded before Quant execution.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-risk-audit",
+              dependsOn: ["collect-finance-evidence"],
             },
             ...(isFinanceInstrumentQuery ? [{
               stepId: "analyze-finance-instrument",
-              instruction: "Quant Strategist runs only after UX Intelligence confirms the separate Data Scout child task passed its exact Risk Auditor source-provenance review.",
+              instruction: "Quant Strategist runs only after the Data Scout source-provenance review passes, using the Risk-accepted research evidence and explicit source limitations.",
               expectedOutcome: "Issuer-aware research and available quantitative status, or an explicit provider limitation without invented metrics.",
               agentId: "quant-strategist",
               executorId: "entity-core-finance-news-quant",
-              dependsOn: ["plan-finance-news-research"],
+              dependsOn: ["audit-finance-evidence"],
             }, {
               stepId: "audit-finance-quantitative-output",
               instruction: "Risk Auditor independently validates Quant's deterministic review material and exact output invocation before Commander synthesis.",
@@ -601,11 +609,11 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
             }] : []),
             {
               stepId: "synthesize-finance-report",
-              instruction: "Commander composes the Finance & News report only from the UX Intelligence-consumed, child-task Risk-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
+              instruction: "Commander composes the Finance & News report from Risk Auditor-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
               expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
               agentId: "commander",
               executorId: "entity-core-finance-news-synthesis",
-              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "plan-finance-news-research"],
+              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
             ...(!isFinanceCommanderHandoff ? [
               {
@@ -781,7 +789,37 @@ function normalizeQuantitativeReview(value) {
   };
 }
 
-function capabilityOutput(outcome) {
+function normalizeEntityCoreFinanceNewsSourceManifest(value) {
+  if (!Array.isArray(value) || value.length > 24) return null;
+  const sources = [];
+  // Match the Finance & News Risk intake: at most the first six leads are reviewed.
+  for (const item of value.slice(0, 6)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
+      || typeof item.url !== "string" || item.url.length > 2_048
+      || typeof item.retrievedAt !== "string" || !Number.isFinite(Date.parse(item.retrievedAt))) return null;
+    let url;
+    try {
+      url = new URL(item.url);
+      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    } catch { return null; }
+    const pageRetrievedAt = typeof item.pageRetrievedAt === "string"
+      && Number.isFinite(Date.parse(item.pageRetrievedAt))
+      ? new Date(item.pageRetrievedAt).toISOString() : null;
+    sources.push({
+      title: item.title.trim(),
+      url: url.href,
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: new Date(item.retrievedAt).toISOString(),
+      pageRetrievedAt,
+      pageStatus: item.pageStatus === "retrieved-unverified" || item.pageStatus === "search-snippet-only"
+        ? item.pageStatus : "unknown",
+    });
+  }
+  return sources;
+}
+
+function capabilityOutput(outcome, executorId) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
       taskDisposition: "blocked",
@@ -810,6 +848,10 @@ function capabilityOutput(outcome) {
     })()
     ? rawReviewMaterial : null;
   const sourceProvenanceStatus = outcome.sourceProvenanceStatus === "passed" ? "passed" : null;
+  const sourceManifest = executorId === "entity-core-finance-news" && Array.isArray(outcome.sources)
+    ? normalizeEntityCoreFinanceNewsSourceManifest(outcome.sources) : null;
+  const sourceManifestBlocked = executorId === "entity-core-finance-news" && Array.isArray(outcome.sources)
+    && sourceManifest === null;
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
@@ -1149,13 +1191,15 @@ function capabilityOutput(outcome) {
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
-      || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
+      || sourceManifestBlocked || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
-      : quantSynthesisBlocked
-        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
+      : sourceManifestBlocked
+        ? "Data Scout source manifest failed the bounded HTTPS, UTC timestamp, uniqueness or size contract; dependent work is blocked."
+        : quantSynthesisBlocked
+          ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
           ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
           : quantStandardBenchmarkBlocked
@@ -1169,6 +1213,7 @@ function capabilityOutput(outcome) {
                   : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(sourceManifest ? { sources: sourceManifest } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
       quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
       quantStandardBenchmarkArtifactHash,
@@ -1267,7 +1312,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome(input));
+    return capabilityOutput(await readOutcome(input), id);
   };
 }
 
