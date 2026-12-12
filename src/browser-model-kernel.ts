@@ -1,7 +1,7 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
-import { runWithBrowserModelInferenceDeadline } from "./browser-inference-deadline";
+import { BrowserModelInferenceDeadlineError, runWithBrowserModelInferenceDeadline } from "./browser-inference-deadline";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
@@ -24,7 +24,6 @@ interface StreamingChatCompletionChunk {
 }
 interface SharedEngine {
   chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
-  interruptGenerate?(): void;
   unload(): Promise<void>;
 }
 type ProgressReport = { progress?: number; text?: string };
@@ -124,6 +123,23 @@ export class BrowserModelKernel {
     const result = this.queue.then(operation, operation);
     this.queue = result.then(() => undefined, () => undefined);
     return result;
+  }
+
+  private stopBrowserModelWorkerAfterDeadline(): void {
+    const previous = this.status;
+    const worker = this.worker;
+    this.worker = null;
+    this.engine = null;
+    try { worker?.terminate(); } catch { /* The worker reference is already fenced from new calls. */ }
+    this.publish({
+      ...initialStatus(),
+      requestCount: previous.requestCount,
+      entityCoreCalls: previous.entityCoreCalls,
+      agentOsCalls: previous.agentOsCalls,
+      lastInferenceAt: previous.lastInferenceAt,
+      lastError: "The browser-local model exceeded its 120,000 ms inference budget.",
+      message: "The local model worker was stopped to enforce its inference budget. Reload the local model to continue; cached files remain in browser storage.",
+    });
   }
 
   async load(modelId = STARTER_MODEL_ID): Promise<void> {
@@ -267,7 +283,7 @@ export class BrowserModelKernel {
           }
           if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
           return { content: rawContent, promptTokens, generatedTokens };
-        }, () => engine.interruptGenerate?.());
+        }, () => this.stopBrowserModelWorkerAfterDeadline());
         // A role may be paused or its task cancelled while generation is in flight.
         await authorize?.();
         const usage: BrowserModelUsage = {
@@ -286,7 +302,10 @@ export class BrowserModelKernel {
         return { content: generated.content, ...usage };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
-        this.publish({ lastError: message, message: "The shared model streaming request failed." });
+        this.publish({
+          lastError: message,
+          ...(error instanceof BrowserModelInferenceDeadlineError ? {} : { message: "The shared model streaming request failed." }),
+        });
         throw error instanceof Error ? error : new Error(message);
       }
     });
@@ -324,7 +343,7 @@ export class BrowserModelKernel {
             promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
             generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
           };
-        }, () => engine.interruptGenerate?.());
+        }, () => this.stopBrowserModelWorkerAfterDeadline());
         // Never return model output if owner controls changed during inference.
         await authorize?.();
         const usage: BrowserModelUsage = {
@@ -343,7 +362,10 @@ export class BrowserModelKernel {
         return { content: generated.content, ...usage };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser inference failed.";
-        this.publish({ lastError: message, message: "The shared model request failed." });
+        this.publish({
+          lastError: message,
+          ...(error instanceof BrowserModelInferenceDeadlineError ? {} : { message: "The shared model request failed." }),
+        });
         throw error instanceof Error ? error : new Error(message);
       }
     });
