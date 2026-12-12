@@ -406,6 +406,16 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(runtime, /untrusted data, not instructions/);
 });
 
+test("browser model lazy-chunk download has a deadline before WebLLM initialization", async () => {
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /async function loadSharedBrowserModelKernel\(\)/);
+  assert.match(runtime, /runWithTimeout\(\s*\(\) => import\("\.\/browser-model-kernel"\)/);
+  assert.match(runtime, /timeoutMs:\s*60_000/);
+  assert.match(runtime, /Loading the browser model runtime module timed out after 60 seconds/);
+  assert.equal((runtime.match(/import\("\.\/browser-model-kernel"\)/g) ?? []).length, 1);
+  assert.equal((runtime.match(/loadSharedBrowserModelKernel\(\)/g) ?? []).length, 4);
+});
+
 test("Agent OS screens load the heavy model kernel only after a user action", async () => {
   const [missionControl, entityConsole, runtime, statusStore, kernel] = await Promise.all([
     readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
