@@ -41,11 +41,13 @@ test("successful recovery broadcasts a data-free invalidation after the IndexedD
     "{ type: INVALIDATION_TYPE, version: 1 }");
 });
 
-test("open Entity Core tabs reload IndexedDB on invalidation and unsubscribe on unmount", () => {
-  assert.match(chat, /subscribeEntityCoreStateInvalidation\(\(\)\s*=>\s*\{/);
+test("open Entity Core tabs wait for the shared lock before reloading and unsubscribe on unmount", () => {
+  assert.ok(chat.includes("subscribeEntityCoreStateInvalidation(() => {"));
   const subscribe = chat.indexOf("subscribeEntityCoreStateInvalidation(() => {");
-  const reload = chat.indexOf("void loadEntityState().then((state) => {", subscribe);
-  assert.ok(reload > subscribe, "invalidation handler must reload the authoritative local state");
-  assert.match(chat, /unsubscribeRecoveryInvalidation\(\)/);
-  assert.match(chat, /if \(!mounted\) return;\s*applyEntityState\(state\)/);
+  const refreshLock = chat.indexOf('taskId: "entity-core-recovery-cross-tab-refresh"', subscribe);
+  const reload = chat.indexOf("const state = await loadEntityState();", refreshLock);
+  assert.ok(refreshLock > subscribe && reload > refreshLock,
+    "the receiver must acquire the profile lock before reading the refreshed snapshot");
+  assert.ok(chat.includes("waitForAvailable: true"));
+  assert.ok(chat.includes("unsubscribeRecoveryInvalidation()"));
 });
