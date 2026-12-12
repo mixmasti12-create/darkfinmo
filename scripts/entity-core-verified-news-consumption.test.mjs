@@ -154,6 +154,10 @@ test("UX news consumption blocks mismatched task, run, account, invocation and r
   wrongInvocation.verifications[0].reviewedToolInvocationId = "another-invocation";
   await assert.rejects(createEntityCoreVerifiedNewsConsumption(wrongInvocation), /does not bind both exact invocations/);
 
+  const wrongRiskHash = await fixture();
+  wrongRiskHash.verifications[0].reviewerToolOutputHash = "sha256:" + "c".repeat(64);
+  await assert.rejects(createEntityCoreVerifiedNewsConsumption(wrongRiskHash), /does not bind both exact invocations/);
+
   const alteredOutput = await fixture();
   alteredOutput.priorOutputs[0].output.summary = "Tampered after Risk review";
   await assert.rejects(createEntityCoreVerifiedNewsConsumption(alteredOutput), /no longer matches the exact output/);
