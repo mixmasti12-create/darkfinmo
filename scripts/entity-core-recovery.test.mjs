@@ -207,3 +207,87 @@ test("backup validation rejects cross-account task injection and malformed owner
   assert.throws(() => validateEntityCoreRecoverySnapshot(crossAccount, OWNER), /belongs to another account/);
   assert.throws(() => createEntityCoreRecoverySnapshot(fixtureState(), "not-an-account"), /signed-in account UUID/);
 });
+
+
+test("recovery merge never evicts existing bounded private memory, checkpoint or workspace data", () => {
+  const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
+  const extraTask = task("task-owned-b", OWNER);
+  snapshot.state.tasks.push(extraTask);
+  snapshot.state.agentWorkspaces.push({
+    agentId: "risk-auditor",
+    taskId: extraTask.taskId,
+    traceId: extraTask.traceId,
+    updatedAt: NOW,
+    artifacts: [{ id: "artifact-new-workspace", stepId: "review", title: "New review", content: "New review artifact", evidenceRefs: [], recordedAt: NOW }],
+  });
+  const existingPrivate = Array.from({ length: 80 }, (_, index) => ({
+    ...sourceMemory("current-private-" + index, "Existing private item " + index),
+    evidenceRefs: [],
+    accountId: OWNER,
+  }));
+  const existingCheckpoints = Array.from({ length: 480 }, (_, index) => ({
+    checkpointId: "current-checkpoint-" + index,
+    agentId: "data-scout",
+    taskId: "task-owned-a",
+    traceId: "trace-task-owned-a",
+    stepId: "existing-" + index,
+    phase: "completed",
+    attempt: 1,
+    recordedAt: NOW,
+    state: {},
+  }));
+  const existingWorkspaces = Array.from({ length: 60 }, (_, index) => ({
+    agentId: index === 0 ? "data-scout" : "risk-auditor",
+    taskId: index === 0 ? "task-owned-a" : "existing-task-" + index,
+    traceId: index === 0 ? "trace-task-owned-a" : "trace-existing-" + index,
+    updatedAt: NOW,
+    artifacts: index === 0
+      ? Array.from({ length: 80 }, (_, artifactIndex) => ({
+          id: "current-artifact-" + artifactIndex,
+          stepId: "existing",
+          title: "Existing artifact " + artifactIndex,
+          content: "Existing content",
+          evidenceRefs: [],
+          recordedAt: NOW,
+        }))
+      : [],
+  }));
+  const current = {
+    tasks: [],
+    taskTrace: [],
+    memories: [],
+    agentMemories: { "data-scout": existingPrivate },
+    agentCheckpoints: existingCheckpoints,
+    agentWorkspaces: existingWorkspaces,
+    executionToolInvocations: [],
+    executionVerifications: [],
+    executionClaimDispositions: [],
+  };
+  const merged = mergeEntityCoreRecoverySnapshot(current, snapshot, NOW);
+  assert.equal(merged.state.agentMemories["data-scout"].length, 80);
+  assert.equal(merged.state.agentMemories["data-scout"][0].id, "current-private-0");
+  assert.equal(merged.counts.importedPrivateMemories, 0);
+  assert.equal(merged.counts.skippedPrivateMemoriesForCapacity, 1);
+  assert.equal(merged.state.agentCheckpoints.length, 480);
+  assert.equal(merged.state.agentCheckpoints[0].checkpointId, "current-checkpoint-0");
+  assert.equal(merged.counts.importedCheckpoints, 0);
+  assert.equal(merged.counts.skippedCheckpointsForCapacity, 1);
+  assert.equal(merged.state.agentWorkspaces.length, 60);
+  assert.equal(merged.state.agentWorkspaces[0].artifacts[0].id, "current-artifact-0");
+  assert.equal(merged.counts.importedWorkspaceArtifacts, 0);
+  assert.equal(merged.counts.skippedWorkspacesForCapacity, 1);
+  assert.equal(merged.counts.skippedWorkspaceArtifactsForCapacity, 2);
+});
+
+test("recovery rejects task-scoped artifacts with a mismatched trace identity", () => {
+  const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
+  const invalidCheckpoint = structuredClone(snapshot);
+  invalidCheckpoint.state.agentCheckpoints[0].traceId = "trace-for-another-task";
+  assert.throws(() => validateEntityCoreRecoverySnapshot(invalidCheckpoint, OWNER), /checkpoint is malformed or unlinked/);
+  const invalidWorkspace = structuredClone(snapshot);
+  invalidWorkspace.state.agentWorkspaces[0].traceId = "trace-for-another-task";
+  assert.throws(() => validateEntityCoreRecoverySnapshot(invalidWorkspace, OWNER), /workspace is malformed or unlinked/);
+  const invalidToolReceipt = structuredClone(snapshot);
+  invalidToolReceipt.state.executionToolInvocations[0].traceId = "trace-for-another-task";
+  assert.throws(() => validateEntityCoreRecoverySnapshot(invalidToolReceipt, OWNER), /unowned, unlinked or duplicated/);
+});
