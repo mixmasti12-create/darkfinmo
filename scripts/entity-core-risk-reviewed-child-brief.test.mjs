@@ -261,6 +261,27 @@ test("child brief excludes unreviewed, unsafe, duplicate and stale sources", asy
   }
 });
 
+test("Risk child cannot rewrite source metadata or duplicate an accepted URL", async (t) => {
+  const cases = [
+    ["publication date", (x) => { x.riskOutput.acceptedSources[0].publishedAt = "2026-12-01"; }],
+    ["retrieval timestamp", (x) => { x.riskOutput.acceptedSources[0].retrievedAt = "2026-12-11T03:00:00.000Z"; }],
+    ["page retrieval status", (x) => { x.riskOutput.acceptedSources[0].pageStatus = "search-snippet-only"; }],
+    ["duplicate accepted URL", (x) => { x.riskOutput.acceptedSources.push({ ...x.riskOutput.acceptedSources[0] }); }],
+  ];
+  for (const [label, mutate] of cases) {
+    await t.test(label, async () => {
+      const input = fixture();
+      mutate(input);
+      const persistedRisk = structuredClone(input.riskOutput);
+      delete persistedRisk.entityCoreToolInvocation;
+      delete persistedRisk.sourceProvenanceStatus;
+      input.riskTask.capabilityCheckpoints[0].output = persistedRisk;
+      await prepareValidHashes(input);
+      await assert.rejects(() => createEntityCoreRiskReviewedChildBrief(input), /Risk-reviewed child brief blocked/);
+    });
+  }
+});
+
 test("a Risk-passing child brief never upgrades claims, publisher identity, source independence or event dates", async () => {
   const input = await prepareValidHashes(fixture());
   const brief = await createEntityCoreRiskReviewedChildBrief(input);

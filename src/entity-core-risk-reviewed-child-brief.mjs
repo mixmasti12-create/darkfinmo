@@ -283,11 +283,21 @@ export async function createEntityCoreRiskReviewedChildBrief({
     }
     scoutByUrl.set(url, source);
   }
+  const acceptedUrls = new Set();
   const sources = riskOutput.acceptedSources.map((source) => {
     const url = safeSourceUrl(source?.url);
     const original = url ? scoutByUrl.get(url) : null;
     if (!url || !original) {
       throw new Error("Risk-reviewed child brief blocked: a Risk-accepted source is absent from the exact Data Scout child manifest.");
+    }
+    if (acceptedUrls.has(url)) {
+      throw new Error("Risk-reviewed child brief blocked: Risk accepted the same source URL more than once.");
+    }
+    acceptedUrls.add(url);
+    for (const field of ["title", "publishedAt", "retrievedAt", "pageRetrievedAt", "pageStatus"]) {
+      if ((source[field] ?? null) !== (original[field] ?? null)) {
+        throw new Error("Risk-reviewed child brief blocked: Risk altered Data Scout source metadata (" + field + ").");
+      }
     }
     const retrievedAt = typeof source.retrievedAt === "string" ? source.retrievedAt : "";
     if (!retrievedAt.endsWith("Z") || !Number.isFinite(Date.parse(retrievedAt))) {
