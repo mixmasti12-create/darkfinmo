@@ -9,15 +9,11 @@ const [controls, chat, lock, channel] = await Promise.all([
   readFile(new URL("../src/entity-core-state-invalidation.mjs", import.meta.url), "utf8"),
 ]);
 
-test("portable Entity Core restore acquires the same exclusive browser-profile lock as task execution", () => {
-  assert.match(controls, /import\s*\{\s*acquireEntityTaskExecutionLock\s*\}\s*from\s*["']\.\/entity-core-execution-lock\.mjs["']/);
-  const lockAcquire = controls.indexOf("await acquireEntityTaskExecutionLock({");
-  const restore = controls.indexOf("await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot");
-  assert.ok(lockAcquire >= 0, "restore path must acquire the shared execution lock");
-  assert.ok(restore > lockAcquire, "restore must not enter IndexedDB before the lock is acquired");
-  assert.match(controls.slice(lockAcquire, restore), /taskId:\s*["']entity-core-recovery-restore["']/);
+test("portable Entity Core restore delegates to the store's single shared-lock boundary", () => {
+  assert.match(controls, /restoreEntityCoreAccountRecoverySnapshot\\(preparedSnapshot/);
+  assert.doesNotMatch(controls, /taskId:\\s*["']entity-core-recovery-restore["']/,
+    "the UI must not acquire a second exclusive lock around the store-level restore lock");
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
-  assert.match(controls.slice(lockAcquire, restore), /acquireEntityTaskExecutionLock/);
 });
 
 test("portable Entity Core backup holds the profile lock while reading state and sidecar ledgers", () => {
