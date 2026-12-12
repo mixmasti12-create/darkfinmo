@@ -69,11 +69,18 @@ export function EntityCoreRecoveryControls() {
       return;
     }
     setBusy("export");
+    let backupLock: { release: () => Promise<void> } | null = null;
     try {
       if (!inspectEntityPersistence().supported) {
         throw new Error("IndexedDB is unavailable. A durable Entity Core backup cannot be created from this browser.");
       }
       const accountId = await getSignedInAccountId();
+      // Keep the task state and its separate evidence stores at one stable
+      // profile point while the encrypted backup snapshot is assembled.
+      backupLock = await acquireEntityTaskExecutionLock({
+        taskId: "entity-core-recovery-backup",
+        traceId: "entity-core-recovery-backup-" + new Date().toISOString(),
+      });
       const [state, sidecars] = await Promise.all([
         loadEntityState(),
         readEntityCoreRecoverySidecars(accountId),
@@ -101,6 +108,11 @@ export function EntityCoreRecoveryControls() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core backup could not be created.");
     } finally {
+      if (backupLock) {
+        try { await backupLock.release(); } catch {
+          setError("Backup was created, but the browser profile lock could not be released cleanly. Reload this tab before continuing.");
+        }
+      }
       setBusy(null);
     }
   };
@@ -298,9 +310,10 @@ export function EntityCoreRecoveryControls() {
 
       <p className="entity-core-recovery-footnote">
         Recovery is account-bound and encrypted with AES-256-GCM; the passphrase is not stored by DarkFinMo.
-        Restore uses the same browser-profile lock as task execution and is refused while another tab is running
-        a task. After a successful import, other open tabs are notified to reload the authoritative IndexedDB state.
-        Keep other tabs open but idle until their state refreshes. Import merges records without overwriting existing identities. Tasks that were running in the backup are restored as
+        Export and restore use the same browser-profile lock as foreground task execution, so they are refused
+        while another tab is mutating Entity Core. Export reads task state and model/Quant evidence under one stable
+        profile lock. A successful restore notifies other tabs to reload the committed IndexedDB state. Import merges
+        records without overwriting existing identities. Tasks that were running in the backup are restored as
         interrupted and are not re-executed. The recovery file includes account-bound tasks, referenced evidence,
         private employee memories, checkpoints, workspaces, tool receipts, task Risk verifications, owner claim
         dispositions, task-bound Entity Core model invocation history and independently Risk-qualified standard/
