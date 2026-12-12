@@ -78,6 +78,12 @@ async function readFinanceTask() {
         verifications,
         invocations,
         events,
+        evolutionArtifacts: (state?.agentWorkspaces ?? [])
+          .filter((workspace) => workspace.agentId === "evolution-agent"
+            && workspace.taskId === task.taskId
+            && workspace.traceId === task.traceId)
+          .flatMap((workspace) => workspace.artifacts ?? [])
+          .filter((artifact) => artifact.stepId === "evolution-review"),
       };
     } finally {
       db.close();
@@ -237,6 +243,21 @@ try {
   assert.equal(await ownerReviewPanel.locator(".entity-core-owner-review-claim").count(), 0,
     "No source claim may be dispositioned from a guest-only or incomplete owner-review context.");
 
+  // Evolution is a separate owner-triggered terminal review, not part of the
+  // Finance & News task dispatch. With no browser-local model loaded, the
+  // completed task must expose the next action but keep it disabled.
+  const recentTask = page.locator(".entity-chat-recent-tasks > div").filter({ hasText: request });
+  await recentTask.waitFor({ state: "visible" });
+  const evolutionAction = recentTask.getByRole("button", { name: "Load local model to review", exact: true });
+  await evolutionAction.waitFor({ state: "visible" });
+  assert.equal(await evolutionAction.isDisabled(), true,
+    "Evolution review must not run until the owner explicitly loads the browser-local model.");
+  assert.equal(await evolutionAction.getAttribute("title"), "Load the browser-local model first");
+  assert.deepEqual(currentFinanceTask.evolutionArtifacts, [],
+    "A terminal Finance & News task must not receive an automatic Evolution review or doctrine artifact.");
+  assert.doesNotMatch(await page.locator(".entity-chat-recent-tasks").innerText(), /Evolution review running|Evolution review saved/,
+    "No synthetic UI status may imply that Evolution already reviewed this task.");
+
   await page.waitForFunction(async () => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("darkfinmo-entity-memory", 4);
@@ -371,6 +392,12 @@ try {
   assert.equal(afterReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.sensitivity?.resultHash, beforeReload.sensitivity.resultHash);
   assert.equal(afterReload.riskReview?.verificationStatus, "passed");
+  assert.deepEqual(afterReload.evolutionArtifacts, [],
+    "Reload must preserve the fact that the separate Evolution review has not yet been owner-triggered.");
+  const restoredRecentTask = page.locator(".entity-chat-recent-tasks > div").filter({ hasText: request });
+  const restoredEvolutionAction = restoredRecentTask.getByRole("button", { name: "Load local model to review", exact: true });
+  assert.equal(await restoredEvolutionAction.isDisabled(), true,
+    "The owner-only Evolution action remains gated after restoring the completed task.");
   const restoredSourceRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
   assert.equal(restoredSourceRisk?.reviewedToolInvocationId, dataScoutInvocation.invocationId);
   assert.equal(restoredSourceRisk?.reviewedToolOutputHash, dataScoutInvocation.outputHash);
