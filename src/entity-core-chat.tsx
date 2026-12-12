@@ -4764,6 +4764,8 @@ export function EntityCoreChat() {
             "completed",
             {
               sources: research.sources,
+              warning: research.warning ?? null,
+              analysis: research.analysis ?? null,
               quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
               dataScoutSynthesis,
             },
