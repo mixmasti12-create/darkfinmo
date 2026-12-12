@@ -399,7 +399,11 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
         });
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId ?? model.getStatus().modelId,
+          modelAttestation: result.modelAttestation ?? model.getStatus().modelAttestation,
+        };
       },
       generateStreaming: async (messages, options, onPartialText) => {
         const model = await loadEntityBrowserModelKernel();
@@ -408,7 +412,11 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
         }, onPartialText);
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId ?? model.getStatus().modelId,
+          modelAttestation: result.modelAttestation ?? model.getStatus().modelAttestation,
+        };
       },
     }),
     createLocalAgentOSModelProvider({
