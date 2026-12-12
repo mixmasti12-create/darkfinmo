@@ -340,9 +340,11 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
 });
 
 
-test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 without shader-f16", () => {
-  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
-  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+test("browser model selector requires reported memory headroom before recommending Llama 3.2 1B", () => {
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
   assert.equal(DEFAULT_BROWSER_MODEL_ID, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
