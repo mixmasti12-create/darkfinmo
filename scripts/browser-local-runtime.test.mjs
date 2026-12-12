@@ -315,7 +315,9 @@ test("Entity Core checks the shared provider contract before inference and keeps
   assert.ok(entityConsole.includes("proposeHypothesesWithBrowserModel"));
   assert.ok(entityConsole.includes("deterministic-fallback"));
   assert.doesNotMatch(entityConsole + entityRuntime, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
-  assert.ok(entityCore.includes("await import(\"./browser-model-kernel\")"));
+  assert.ok(entityCore.includes('import("./browser-model-kernel")'));
+  assert.ok(entityCore.includes("createTimedAbortController(20_000)"));
+  assert.ok(entityCore.includes("Browser model runtime module import exceeded its 20-second safety limit"));
   assert.ok(entityCore.includes("const kernel = await loadEntityBrowserModelKernel();"));
   assert.ok(entityCore.includes("await kernel.load(runtime.recommendedModelId)"));
   const generalHandlerStart = entityCore.indexOf("const executeGeneralAssistanceCapability = async");
