@@ -35,9 +35,10 @@ test("every new Entity Core chat task is planned through the universal envelope 
 });
 
 test("local documents execute Data Scout intake, Commander draft, Risk review and gated publication", async () => {
-  const [chat, dispatch] = await Promise.all([
+  const [chat, dispatch, sourceIdentityCoverage] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-identity-coverage.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(dispatch, /stepId: "collect-local-document-context"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
   assert.match(dispatch, /stepId: "synthesize-local-document-analysis"[\s\S]*?agentId: "commander"[\s\S]*?executorId: "entity-core-local-documents-synthesis"[\s\S]*?dependsOn: \["collect-local-document-context"\]/);
@@ -304,7 +305,7 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "Commander must render identity coverage from the persisted report source set after reload.");
   assert.match(chat, /sourceIdentityCoverage\.summary/,
     "The coverage note must persist in the Risk summary and report warning.");
-  assert.ok(chat.includes("do not prove distinct ownership, editorial independence"),
+  assert.ok(sourceIdentityCoverage.includes("do not prove distinct ownership, editorial independence"),
     "Hostname labels must not be promoted to publisher authenticity or source-independence claims.");
   assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
     "The canonical Data Scout Risk step output must expose its passed provenance result.");
