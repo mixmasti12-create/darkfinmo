@@ -1,9 +1,9 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #603 merge  
+**Last verified:** 12 December 2026 — after PR #605 merge and production deployment  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `b80a49fc23bf423204cafe1713ce70090022518a`  
+**Verified implementation main commit:** `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -12,13 +12,30 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Last verified live deploy: `dep-dce87k7b9u1s73catssg`, status `live`, completed 12 December 2026 23:15:57 UTC.
-- Last verified deployed commit: `b80a49fc23bf423204cafe1713ce70090022518a` (PR #603). This adds Browser Agent OS queue-boundary authorization rechecks and output-discard behavior; it does not expand role authority.
-- Render service settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment began automatically after checks passed; no manual deploy or gate override was used.
-- Render's configured build command (`npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`) completed successfully for exact main commit `b80a49f`. Render logs report `tests 1907`, `pass 1907`, `fail 0`; the production Vite build completed, the release manifest recorded the exact commit, and built-server smoke checks passed.
-- Post-merge GitHub main CI [48895592119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48895592119), Browser/Forecast/SEC/Entity Core/account isolation [48895592238](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48895592238), GitLab mirror [48895592522](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48895592522), CircleCI, and the isolated Function bundle/standalone-entry artifact job passed. The artifact was published to its dedicated build-artifact branch only; no worker was activated.
-- Direct public visual/signed-in page inspection was unavailable in this session. Render's exact deployed commit, live status, build/test logs and built-server smoke are verified; do not claim public visual or signed-in production acceptance.
+- Last verified live deploy: `dep-dce8vnvb9u1s73cbvchg`, [Render deployment record](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce8vnvb9u1s73cbvchg), status `live`, completed 12 December 2026 00:07:21 UTC.
+- Last verified deployed commit: `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9` (PR #605). The release manifest records this exact commit.
+- Render's configured build command (`npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`) completed successfully on the exact commit. The Vite build and built-server smoke passed; the service restarted and reported the DarkFinMo web/API listening on port 10000.
+- Post-merge GitHub main CI [48902705465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705465), Browser/Entity Core/Forecast/SEC/account-isolation acceptance [48902705573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705573), GitLab backup mirror [48902705410](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705410), CircleCI, and the isolated Function bundle/standalone-entry artifact job passed. The Function was published as a build artifact only; no worker was activated.
+- Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment began automatically after all checks passed; no manual deploy or gate override was used.
+- Direct public visual/signed-in page inspection was unavailable in this session. Render's exact deployed commit, live status, production build and built-server smoke are verified; do not claim public visual or signed-in production acceptance.
 - No hosted worker, recurring task, always-on worker or scheduled department is commissioned.
+
+## Latest continuation update — PR #605 (12 December 2026)
+
+**Current GitHub main:** `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9` (squash merge of [PR #605](https://github.com/mixmasti12-create/darkfinmo/pull/605)). The superseded older PR #602 was closed without merging.
+
+**Implementation:** Browser Agent OS now reauthorizes all relevant role-level model calls at the shared serialized inference queue boundary, not just specialist task execution. Commander mission planning, both Round Table reviewer rounds, Quant revision and Commander closeout recheck active role status, required existing permissions and the exact assigned/loaded Browser model. Learning review rechecks Commander, Risk Auditor and Evolution before and after inference. Task-bound specialist and Quant calls also revalidate exact task, mission, running run identity, BCL work-unit assignment and model identity.
+
+- **Evolution boundary:** Evolution is checked using its existing `learning.review` permission and its `learning-review` BCL assignment. It does not receive an ordinary model assignment, task-execution permission, tool-execution permission or a new permission. It remains a separate owner-triggered advisory review; doctrine activation still requires owner approval.
+- **Runtime separation:** these changes are Browser Agent OS only. Node Agent OS and Entity Core retain their own runtimes, identities, permission checks, private memory and evidence stores. Their calls are not routed through Browser Agent OS authorization.
+- **Queue behavior:** the kernel callback is awaited after queue acquisition immediately before provider inference and again after inference before output is accepted. A changed/paused role, revoked permission, changed model assignment or stale/replaced task run rejects the call or discards the response.
+- **Regression coverage:** tests exercise exact run/task/model identity, reject replaced runs and changed models, reject revoked Commander permissions or paused roles, and verify Evolution uses only its existing learning permission without reading an ordinary assignment. Source-contract tests pin the guarded callsites for all Round Table and learning-review model paths.
+- **Exact PR-head validation:** PR #605 head `8ed23ce76569a8388bcea8452568a984d849168c` passed full DarkFinMo CI (typecheck, complete Node tests, production build, built-server/API smoke and full browser regression), Browser/Entity Core/Forecast/SEC/auth/account-isolation acceptance, CircleCI and the isolated Agent OS Function bundle/standalone-entry artifact job. The artifact job published a build artifact only; it did not activate a worker.
+- **Post-merge validation:** main commit `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9` passed DarkFinMo CI [48902705465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705465), Browser acceptance [48902705573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705573), GitLab backup mirror [48902705410](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705410), CircleCI and isolated Function bundle/artifact publication. Render independently completed its configured production typecheck/test/build/built-server-smoke command.
+- **Production:** Render deployment [dep-dce8vnvb9u1s73cbvchg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce8vnvb9u1s73cbvchg) is `live` on exact main commit `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`. The release manifest captured the exact SHA; the server started and Render reported the service live. The service remains Free / Singapore / one instance / `checksPass` auto-deploy.
+- **Scope boundary:** no new permission, tool, provider, store, migration, secret, worker, recurring schedule or trading capability was added. No real-money trading and no paper trading. No worker or schedule was enabled.
+- **Still open:** the real owner-run Entity Core Finance & News mission using the actual browser profile, a loaded/attested local model and permitted source retrieval is not completed by CI. The separate owner-triggered Evolution terminal review remains open. Five distinct settled complex-Quant outcomes per exact runtime/profile, cross-device/host-loss recovery, free-tier operational budget/safety/stop/pause acceptance and L3/L4 gates remain unaccepted.
+- **Public website:** deployment identity and production smoke are verified; direct public visual/signed-in inspection was not available and is not claimed.
 
 ## Latest continuation update — PR #603 (12 December 2026)
 
