@@ -1,4 +1,6 @@
-import { createInitialEntityAgentOperationalState, createInitialEntityModelUsage, normalizeEntityAgentWorkspaces, setEntityAgentOperationalStatus } from "./autonomous-entity-core";
+import { createInitialEntityAgentOperationalState, createInitialEntityModelUsage, createInitialEntityState, normalizeEntityAgentWorkspaces, setEntityAgentOperationalStatus } from "./autonomous-entity-core";
+import { mergeEntityCoreRecoverySnapshot, validateEntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
+import type { EntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
 import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-os/task-benchmark-receipt-contract.mjs";
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
@@ -295,6 +297,56 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
   }
   return result;
 }
+
+/**
+ * Restore an encrypted, pre-validated Entity Core account snapshot into this
+ * browser profile. The resolver is checked before reading, immediately before
+ * persistence, and after persistence. Existing records win on identity
+ * collisions; restored running tasks become interrupted and are never resumed.
+ */
+export async function restoreEntityCoreAccountRecoverySnapshot(
+  snapshot: EntityCoreRecoverySnapshot,
+  options: { getCurrentAccountId: () => Promise<string | null> },
+): Promise<{
+  supported: true;
+  counts: ReturnType<typeof mergeEntityCoreRecoverySnapshot>["counts"];
+  message: string;
+}> {
+  if (!options || typeof options.getCurrentAccountId !== "function") {
+    throw new Error("Entity Core recovery requires a live authenticated-session account resolver.");
+  }
+  const accountId = typeof snapshot?.accountId === "string" ? snapshot.accountId.toLowerCase() : "";
+  const requireCurrentOwner = async () => {
+    let activeAccountId: string | null = null;
+    try { activeAccountId = await options.getCurrentAccountId(); } catch {
+      throw new Error("The current signed-in account could not be verified for Entity Core recovery.");
+    }
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)
+      || activeAccountId.toLowerCase() !== accountId) {
+      throw new Error("Entity Core recovery is restricted to the account that created this backup.");
+    }
+  };
+  await requireCurrentOwner();
+  const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
+  if (!inspectEntityPersistence().supported) {
+    throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
+  }
+  const current = await loadEntityState() ?? createInitialEntityState();
+  await requireCurrentOwner();
+  const merged = mergeEntityCoreRecoverySnapshot(current, validated);
+  await requireCurrentOwner();
+  const persistence = await saveEntityState(merged.state as EntityState);
+  if (!persistence.supported) {
+    throw new Error("Entity Core recovery was not durably saved: " + persistence.message);
+  }
+  await requireCurrentOwner();
+  return {
+    supported: true,
+    counts: merged.counts,
+    message: "Account-bound Entity Core records were restored into this browser profile. Existing records were preserved.",
+  };
+}
+
 const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
