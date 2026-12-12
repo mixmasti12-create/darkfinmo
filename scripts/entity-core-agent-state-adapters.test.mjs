@@ -1401,12 +1401,13 @@ test("cross-task source Risk verification binds exact sibling Data Scout and Ris
         canonicalAccountId: accountId, parentTaskId: "finance-parent", childTaskIds: [] },
     ],
   };
+  let generatedId = 0;
   const adapters = createEntityCoreAgentStateAdapters({
     loadState: async () => state,
     saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
     getCurrentAccountId: async () => accountId,
     now: () => new Date("2026-12-13T04:00:00.000Z"),
-    makeId: (prefix) => prefix + "-cross-task",
+    makeId: (prefix) => prefix + "-cross-task-" + (++generatedId),
   });
   async function invocation(task, stepId, agentId, toolId, output) {
     const started = await adapters.toolInvocations.start({
