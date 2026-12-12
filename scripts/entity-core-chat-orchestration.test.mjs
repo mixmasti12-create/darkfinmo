@@ -656,11 +656,20 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.ok(staleWatcher >= 0 && staleLock > staleWatcher && staleInterrupt > staleLock,
     "The periodic stale-task watcher must acquire the profile lock before interrupting stale leases.");
 
+  const missionSyncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const missionInboxRead = chat.indexOf('"/messages?system=entity-core&limit=150"', missionSyncStart);
+  const missionAgentRead = chat.indexOf("await agentClient.health()", missionSyncStart);
+  const missionLock = chat.indexOf("syncLock = await acquireEntityTaskExecutionLock", missionSyncStart);
+  const missionReload = chat.indexOf("const currentState = await loadEntityState() ?? loadedState;", missionSyncStart);
+  assert.ok(missionSyncStart >= 0 && missionInboxRead > missionSyncStart && missionAgentRead > missionInboxRead
+    && missionLock > missionAgentRead && missionReload > missionLock,
+    "Finance mission reconciliation must fetch remote state before taking the profile lock, then reload local state under the lock before writing.");
   const missionRefresh = chat.indexOf("const refreshMissionProgress =");
-  const missionLock = chat.indexOf("refreshLock = await acquireEntityTaskExecutionLock({", missionRefresh);
-  const missionSync = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionLock);
-  assert.ok(missionRefresh >= 0 && missionLock > missionRefresh && missionSync > missionLock,
-    "Finance mission reconciliation must acquire the profile lock before writing shared task state.");
+  const missionRefreshCall = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionRefresh);
+  const missionRefreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", missionRefresh);
+  assert.ok(missionRefresh >= 0 && missionRefreshCall > missionRefresh && missionRefreshEnd > missionRefreshCall);
+  assert.doesNotMatch(chat.slice(missionRefresh, missionRefreshEnd), /acquireEntityTaskExecutionLock/,
+    "The refresh callback must not hold the profile lock across the synchronizer's network reads.");
 
   const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
   const evolutionLock = chat.indexOf("reviewLock = await acquireEntityTaskExecutionLock({", evolutionStart);
@@ -717,10 +726,12 @@ test("startup recovery, stale-task repair, mission sync and Evolution reviews sh
   );
   const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
   const startupInterrupt = startup.indexOf("interruptUnfinishedEntityTasks(");
-  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(");
-  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupMissionSync > startupLock,
-    "Startup must claim the profile lock before interruption recovery and handoff reconciliation.");
-  assert.match(startup, /already_running[\s\S]*?applyEntityState\(state\)/);
+  const startupRelease = startup.indexOf("await recoveryLock.release()");
+  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(recovered)");
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupRelease > startupInterrupt
+    && startupMissionSync > startupRelease,
+    "Startup must lock local recovery writes, release that lock, and only then start optional cross-runtime handoff reads.");
+  assert.match(startup, /already_running[\s\S]*?applyEntityState\(recovered\)/);
   assert.match(startup, /setLoadingEntityState\(false\)/);
 
   const staleStart = chat.indexOf("const checkStaleExecutionLeases =");
@@ -733,8 +744,13 @@ test("startup recovery, stale-task repair, mission sync and Evolution reviews sh
   const refreshStart = chat.indexOf("const refreshMissionProgress =");
   const refreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", refreshStart);
   const missionRefresh = chat.slice(refreshStart, refreshEnd);
-  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") >= 0);
-  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") < missionRefresh.indexOf("synchronizeAcceptedFinanceHandoffs()"));
+  assert.doesNotMatch(missionRefresh, /await acquireEntityTaskExecutionLock/,
+    "The refresh callback must not hold a profile lock while waiting on remote services.");
+  const synchronizerStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const synchronizerEnd = chat.indexOf("\n\n  const persist =", synchronizerStart);
+  const synchronizer = chat.slice(synchronizerStart, synchronizerEnd);
+  assert.ok(synchronizer.indexOf("await agentClient.health()") < synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock"));
+  assert.ok(synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock") < synchronizer.indexOf("persistSharedEntityState(next)"));
 
   const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
   const evolutionEnd = chat.indexOf("const onDrop =", evolutionStart);
