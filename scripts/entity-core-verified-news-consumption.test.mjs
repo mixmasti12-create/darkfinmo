@@ -99,7 +99,7 @@ async function fixture() {
   return {
     task,
     accountId,
-    acceptedSources: [source],
+    acceptedSources: [{ ...source }],
     evidenceRefs,
     priorOutputs: [
       { stepId: "collect-finance-evidence", agentId: "data-scout", output: scoutOutput },
