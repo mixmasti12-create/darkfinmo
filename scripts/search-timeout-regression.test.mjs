@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("all user-facing research search forms use deadlines and abort stalled requests", async () => {
-  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics] = await Promise.all([
+  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics, entityTools] = await Promise.all([
     read("src/free-web-research.tsx"),
     read("src/market-history-panel.tsx"),
     read("src/research-desk.tsx"),
@@ -13,6 +13,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
     read("src/stock-picker.tsx"),
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-diagnostics.tsx"),
+    read("src/autonomous-entity-console.tsx"),
   ]);
   assert.match(freeWeb, /runWithTimeout\(/);
   assert.match(freeWeb, /timeoutMs:\s*25_000/);
@@ -46,4 +47,8 @@ test("all user-facing research search forms use deadlines and abort stalled requ
   assert.match(diagnostics, /runWithTimeout\(/);
   assert.match(diagnostics, /timeoutMs:12_000/);
   assert.match(diagnostics, /timeoutMs:45_000/);
+
+  assert.match(entityTools, /timeoutMs:\s*15_000/);
+  assert.match(entityTools, /timeoutMs:\s*20_000/);
+  assert.match(entityTools, /activeController\?\.abort\(\)/);
 });
