@@ -698,6 +698,44 @@ function normalizeConnectorEvidenceManifest(value) {
   };
 }
 
+function normalizeFinanceNewsSourceManifest(value) {
+  if (!Array.isArray(value) || value.length > 6) return null;
+  const output = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
+      || typeof item.url !== "string" || item.url.length > 500
+      || typeof item.retrievedAt !== "string" || !Number.isFinite(Date.parse(item.retrievedAt))) return null;
+    let url;
+    try { url = new URL(item.url); } catch { return null; }
+    if (url.protocol !== "https:" || url.username || url.password || url.href.length > 500) return null;
+    output.push({
+      title: item.title.trim(),
+      url: url.toString(),
+      snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: new Date(item.retrievedAt).toISOString(),
+      pageTitle: typeof item.pageTitle === "string" ? item.pageTitle.trim().slice(0, 220) : null,
+      pagePublishedAt: typeof item.pagePublishedAt === "string" ? item.pagePublishedAt.slice(0, 100) : null,
+      pageRetrievedAt: typeof item.pageRetrievedAt === "string" && Number.isFinite(Date.parse(item.pageRetrievedAt))
+        ? new Date(item.pageRetrievedAt).toISOString() : null,
+      pageFinalUrl: typeof item.pageFinalUrl === "string" ? item.pageFinalUrl.trim().slice(0, 500) : null,
+      pageFinalUrlStatus: ["reported_unverified", "invalid"].includes(item.pageFinalUrlStatus)
+        ? item.pageFinalUrlStatus : "not_reported",
+      pageCanonicalUrl: typeof item.pageCanonicalUrl === "string" ? item.pageCanonicalUrl.trim().slice(0, 500) : null,
+      pageCanonicalUrlStatus: ["declared_unverified", "declared_unusable", "invalid"].includes(item.pageCanonicalUrlStatus)
+        ? item.pageCanonicalUrlStatus : "not_reported",
+      pageExcerpt: typeof item.pageExcerpt === "string" ? item.pageExcerpt.trim().slice(0, 2200) : null,
+      pageExcerptSha256: typeof item.pageExcerptSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256)
+        ? item.pageExcerptSha256 : null,
+      entityContextHint: typeof item.entityContextHint === "string" && item.entityContextHint.trim()
+        ? item.entityContextHint.trim().slice(0, 120) : null,
+      pageStatus: item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only",
+    });
+  }
+  return output;
+}
+
 const QUANT_SYNTHESIS_ADVICE = /\b(?:buy|sell|hold|bullish|bearish|outperform|underperform|price target|target price|trade|trading|order|entry point|exit point|upside|downside|price prediction|price forecast)\b/i;
 const QUANT_SYNTHESIS_NUMERIC = /[0-9%$₹€£]/;
 
@@ -805,6 +843,10 @@ function capabilityOutput(outcome) {
   const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
     ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
     : [];
+  const sources = normalizeFinanceNewsSourceManifest(outcome.sources);
+  const acceptedSources = normalizeFinanceNewsSourceManifest(outcome.acceptedSources);
+  const sourceManifestBlocked = (outcome.sources !== undefined && sources === null)
+    || (outcome.acceptedSources !== undefined && acceptedSources === null);
   const rawReviewMaterial = outcome.quantitativeReviewMaterial;
   const reviewMaterial = rawReviewMaterial && typeof rawReviewMaterial === "object"
     && !Array.isArray(rawReviewMaterial)
@@ -1155,13 +1197,16 @@ function capabilityOutput(outcome) {
   const quantComplexBenchmarkRiskBlocked = outcome.quantComplexBenchmarkRiskReview !== undefined
     && (!quantComplexBenchmarkRiskReview || quantComplexBenchmarkRiskReview.status !== "passed");
   const output = {
-    taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
+    taskDisposition: sourceManifestBlocked
+      || (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
       || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
-    summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
-      ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
+    summary: sourceManifestBlocked
+      ? "The Finance & News source manifest failed its bounded HTTPS and retrieval-metadata contract; dependent work is blocked."
+      : dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
+        ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : quantSynthesisBlocked
         ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
@@ -1176,6 +1221,8 @@ function capabilityOutput(outcome) {
                   ? "Risk Auditor did not pass the independent Entity Core complex Quant benchmark review."
                   : summary,
     evidenceRefs,
+    ...(sources !== null ? { sources } : {}),
+    ...(acceptedSources !== null ? { acceptedSources } : {}),
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
       quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,

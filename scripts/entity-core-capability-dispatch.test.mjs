@@ -899,3 +899,77 @@ test("complex Quant capability normalization blocks malformed or mismatched suit
   assert.equal(result.taskDisposition, "blocked");
   assert.match(result.summary, /complex Quant benchmark artifact failed/i);
 });
+
+
+test("Finance & News capability output preserves bounded source manifests", async () => {
+  const source = {
+    title: "Official filing",
+    url: "https://www.example.gov/filing",
+    snippet: "A bounded source summary.",
+    publishedAt: "2026-12-12",
+    retrievedAt: "2026-12-13T03:00:00.000Z",
+    pageTitle: "Official filing page",
+    pagePublishedAt: "2026-12-12",
+    pageRetrievedAt: "2026-12-13T03:01:00.000Z",
+    pageFinalUrl: "https://www.example.gov/filing",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://www.example.gov/filing",
+    pageCanonicalUrlStatus: "declared_unverified",
+    pageExcerpt: "A small captured excerpt.",
+    pageExcerptSha256: "sha256:" + "d".repeat(64),
+    entityContextHint: "Issuer filing",
+    pageStatus: "retrieved-unverified",
+  };
+  for (const [field, executorId] of [
+    ["sources", "entity-core-finance-news"],
+    ["acceptedSources", "entity-core-finance-news-risk-audit"],
+  ]) {
+    const executor = createEntityCoreCapabilityExecutor({
+      executorId, capabilityId: "finance-news.direct-research",
+      executeCapability: async () => undefined,
+      readOutcome: () => ({ status: "completed", summary: "Source manifest ready.", [field]: [source] }),
+    });
+    const result = await executor(invocation("finance-news.direct-research", executorId));
+    assert.equal(result.taskDisposition, "completed");
+    assert.deepEqual(result[field], [{ ...source, url: "https://www.example.gov/filing" }]);
+  }
+});
+
+test("Finance & News capability output blocks unsafe and unbounded source manifests", async (t) => {
+  const valid = {
+    title: "Official filing",
+    url: "https://www.example.gov/filing",
+    snippet: "A bounded source summary.",
+    publishedAt: "2026-12-12",
+    retrievedAt: "2026-12-13T03:00:00.000Z",
+    pageTitle: "Official filing page",
+    pagePublishedAt: "2026-12-12",
+    pageRetrievedAt: "2026-12-13T03:01:00.000Z",
+    pageFinalUrl: "https://www.example.gov/filing",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://www.example.gov/filing",
+    pageCanonicalUrlStatus: "declared_unverified",
+    pageExcerpt: "A small captured excerpt.",
+    pageExcerptSha256: "sha256:" + "d".repeat(64),
+    entityContextHint: "Issuer filing",
+    pageStatus: "retrieved-unverified",
+  };
+  const cases = [
+    ["non-HTTPS source", "sources", [{ ...valid, url: "http://www.example.gov/filing" }]],
+    ["URL credentials", "acceptedSources", [{ ...valid, url: "https://user:pass@www.example.gov/filing" }]],
+    ["missing retrieval time", "sources", [{ ...valid, retrievedAt: "" }]],
+    ["more than six records", "acceptedSources", Array.from({ length: 7 }, (_, i) => ({ ...valid, url: "https://www.example.gov/filing-" + i }))],
+  ];
+  for (const [label, field, value] of cases) await t.test(label, async () => {
+    const executorId = field === "sources" ? "entity-core-finance-news" : "entity-core-finance-news-risk-audit";
+    const executor = createEntityCoreCapabilityExecutor({
+      executorId, capabilityId: "finance-news.direct-research",
+      executeCapability: async () => undefined,
+      readOutcome: () => ({ status: "completed", summary: "Source manifest ready.", [field]: value }),
+    });
+    const result = await executor(invocation("finance-news.direct-research", executorId));
+    assert.equal(result.taskDisposition, "blocked");
+    assert.equal(Object.hasOwn(result, "sources"), false);
+    assert.equal(Object.hasOwn(result, "acceptedSources"), false);
+  });
+});
