@@ -113,6 +113,27 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     return accountId;
   }
 
+  async function resolvePrivateMemoryAccount(inputAccountId) {
+    if (inputAccountId !== undefined && inputAccountId !== null) {
+      if (!getCurrentAccountId) {
+        const accountId = requiredText(inputAccountId, "Account ID", 80).toLowerCase();
+        if (!ACCOUNT_UUID.test(accountId)) throw new TypeError("Private memory account ID must be a canonical UUID.");
+        return accountId;
+      }
+      return requireSignedInAccount(inputAccountId);
+    }
+    if (!getCurrentAccountId) return null;
+    let activeAccountId = null;
+    try { activeAccountId = await getCurrentAccountId(); } catch {
+      throw new Error("The current authenticated account could not be verified for private employee memory.");
+    }
+    if (activeAccountId === null || activeAccountId === undefined) return null;
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)) {
+      throw new Error("The active account identity is invalid; private employee memory is unavailable.");
+    }
+    return activeAccountId.toLowerCase();
+  }
+
   async function projectClaimCandidatesFromState(state, input, accountId) {
     const taskId = requiredText(input.taskId, "Task ID");
     const traceId = requiredText(input.traceId, "Trace ID");
@@ -342,21 +363,24 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
 
   return Object.freeze({
     memory: Object.freeze({
-      async read({ agentId, taskId, objective, limit = 6 }) {
+      async read({ agentId, taskId, objective, limit = 6, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        return retrieveEntityAgentMemories(state, agentId, objective ?? taskId, limit, now())
+        return retrieveEntityAgentMemories(state, agentId, objective ?? taskId, limit, now(), ownerAccountId)
           .map((item) => JSON.parse(JSON.stringify(item.memory)));
       },
-      async append({ agentId, taskId, entries }) {
+      async append({ agentId, taskId, entries, accountId }) {
         if (!Array.isArray(entries) || entries.length > 6) {
           throw new Error("Entity agent memory adapter accepts no more than six records per write.");
         }
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         return updateState((state) => appendEntityAgentMemories(
           state,
           agentId,
           entries,
           now().toISOString(),
           makeId,
+          ownerAccountId,
         ));
       },
     }),
