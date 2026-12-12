@@ -147,13 +147,19 @@ export function EntityCoreRecoveryControls() {
         },
       });
       const counts = result.counts;
+      const skippedForCapacity = counts.skippedPrivateMemoriesForCapacity
+        + counts.skippedCheckpointsForCapacity
+        + counts.skippedWorkspacesForCapacity
+        + counts.skippedWorkspaceArtifactsForCapacity;
       setNotice(
         result.message + " Added " + displayCount(counts.importedTasks) + " tasks, "
         + displayCount(counts.importedPrivateMemories) + " private memories, "
         + displayCount(counts.importedCheckpoints) + " checkpoints, "
         + displayCount(counts.importedWorkspaceArtifacts) + " workspace artifacts and "
         + displayCount(counts.importedRiskVerifications) + " Risk receipts. "
-        + displayCount(counts.interruptedTasks) + " previously running tasks were marked interrupted.",
+        + displayCount(counts.interruptedTasks) + " previously running tasks were marked interrupted."
+        + (skippedForCapacity ? " " + displayCount(skippedForCapacity)
+          + " older backup records were not added because this profile's bounded stores are full; existing local records were preserved." : ""),
       );
       setPreparedSnapshot(null);
       setPreview(null);
