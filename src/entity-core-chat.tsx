@@ -344,7 +344,12 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "task-history": 60,
   "ux-review": 60,
   "model-synthesis": 70,
-  "chat-result-saved": 80,
+  // Reserve the final Finance & News milestones beyond generic stage-90 work so
+  // the 32-checkpoint cap cannot evict the owner's published deliverable receipt.
+  "finance-report-ux-review": 100,
+  "commander-report-risk-review": 110,
+  "finance-report-published": 120,
+  "chat-result-saved": 130,
 };
 
 function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocumentAnalysis[]): string {
@@ -2632,7 +2637,11 @@ export function EntityCoreChat() {
   }, [persistSharedEntityState]);
 
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
+    let syncLock: { release: () => Promise<void> } | null = null;
     try {
+      // Perform cross-runtime reads before taking the Entity Core profile lock.
+      // These network calls are optional and may be slow; they must never block
+      // a foreground owner action from entering the single-writer lane.
       const [loadedState, inbox] = await Promise.all([
         stateOverride === undefined ? loadEntityState() : Promise.resolve(stateOverride),
         getBrowserCoordinationBusClient().request<{ messages: Array<{
@@ -2648,7 +2657,107 @@ export function EntityCoreChat() {
         }> }>("/messages?system=entity-core&limit=150"),
       ]);
       if (!loadedState) return null;
-      let next = loadedState;
+
+      const hasLinkedMission = (loadedState.tasks ?? []).some((task) =>
+        task.status === "delegated" && typeof task.linkedMissionId === "string" && task.linkedMissionId,
+      );
+      const hasAcceptedMissionHandoff = (inbox.messages ?? []).some((message) =>
+        message.senderSystem === "entity-core"
+        && message.recipientSystem === "agent-os"
+        && message.recipientId === "commander"
+        && message.messageType === "handoff"
+        && message.status === "completed"
+        && typeof message.entityTaskRef === "string"
+        && Boolean(message.entityTaskRef)
+        && typeof message.missionRef === "string"
+        && Boolean(message.missionRef),
+      );
+      let missionData: {
+        missions: Array<{
+          missionId: string;
+          scope?: string;
+          sourceEntityTaskId?: string | null;
+          sourceCoordinationMessageId?: string | null;
+          status?: string;
+          updatedAt?: string;
+          tasks?: Array<{
+            taskId: string;
+            status: string;
+            summary?: string | null;
+            createdAt?: string;
+            updatedAt?: string;
+            completedAt?: string | null;
+          }>;
+        }>;
+      } | null = null;
+      let handoffProjection: Record<string, unknown> | null = null;
+      if (hasLinkedMission || hasAcceptedMissionHandoff) {
+        try {
+          const agentClient = getBrowserAgentOSClient();
+          await agentClient.health();
+          missionData = await agentClient.request<{
+            missions: Array<{
+              missionId: string;
+              scope?: string;
+              sourceEntityTaskId?: string | null;
+              sourceCoordinationMessageId?: string | null;
+              status?: string;
+              updatedAt?: string;
+              tasks?: Array<{
+                taskId: string;
+                status: string;
+                summary?: string | null;
+                createdAt?: string;
+                updatedAt?: string;
+                completedAt?: string | null;
+              }>;
+            }>;
+          }>("/missions?limit=200");
+          try {
+            handoffProjection = await agentClient.request<Record<string, unknown>>(
+              "/handoffs?limit=250&taskLimit=1000",
+            );
+          } catch {
+            // Mission counts remain useful when the optional read-only receipt projection is unavailable.
+          }
+        } catch {
+          // Agent OS may be unavailable; inbox acceptance can still be reconciled safely.
+          missionData = null;
+        }
+      }
+
+      const hasInboxTransition = (loadedState.tasks ?? []).some((task) =>
+        task.status === "waiting-for-approval" && (inbox.messages ?? []).some((message) =>
+          message.entityTaskRef === task.taskId
+          && message.senderSystem === "entity-core"
+          && message.recipientSystem === "agent-os"
+          && message.recipientId === "commander"
+          && message.messageType === "handoff"
+          && (message.status === "rejected" || message.status === "expired"
+            || (message.status === "completed" && Boolean(message.missionRef))),
+        ),
+      );
+      const hasMissionProgressToApply = (loadedState.tasks ?? []).some((task) =>
+        task.status === "delegated"
+        && typeof task.linkedMissionId === "string"
+        && missionData?.missions.some((mission) => mission.missionId === task.linkedMissionId),
+      );
+      if (!hasInboxTransition && !hasMissionProgressToApply) {
+        // Most ordinary Entity Core chats have no linked Agent OS mission.
+        // Return the latest read-only snapshot without taking the write lock.
+        return await loadEntityState() ?? loadedState;
+      }
+
+      // Rejoin the profile-wide single-writer lane only after network reads have
+      // completed. Reload the authoritative local snapshot under the lock so a
+      // foreground task that ran during those reads cannot be overwritten.
+      syncLock = await acquireEntityTaskExecutionLock(
+        { taskId: "entity-core-finance-handoff-sync", traceId: "entity-core-finance-handoff-sync" },
+        undefined,
+        { waitForAvailable: true },
+      );
+      const currentState = await loadEntityState() ?? loadedState;
+      let next = currentState;
       let hasUnsavedChanges = false;
       for (const message of inbox.messages ?? []) {
         if (message.senderSystem !== "entity-core"
@@ -2678,140 +2787,108 @@ export function EntityCoreChat() {
           });
         }
       }
-      hasUnsavedChanges = next !== loadedState;
-      if (hasUnsavedChanges) {
-        next = await persistSharedEntityState(next);
-        hasUnsavedChanges = false;
-      }
+      hasUnsavedChanges = next !== currentState;
 
-      // Read-only bridge: mirror mission progress into the originating Entity Core
-      // task, without claiming that the delegated investigation is complete.
+      // Apply the remote mission snapshot only to still-linked tasks in the
+      // freshly loaded Entity Core state. The runtime stores remain separate.
       const linkedTasks = (next.tasks ?? []).filter((task) =>
         task.status === "delegated" && typeof task.linkedMissionId === "string" && task.linkedMissionId,
       );
-      if (linkedTasks.length) {
-        try {
-          const agentClient = getBrowserAgentOSClient();
-          await agentClient.health();
-          const missionData = await agentClient.request<{ missions: Array<{
-            missionId: string;
-            scope?: string;
-            sourceEntityTaskId?: string | null;
-            sourceCoordinationMessageId?: string | null;
-            status?: string;
-            updatedAt?: string;
-            tasks?: Array<{
-              taskId: string;
-              status: string;
-              summary?: string | null;
-              createdAt?: string;
-              updatedAt?: string;
-              completedAt?: string | null;
-            }>;
-          }> }>("/missions?limit=200");
-          let handoffProjection: Record<string, unknown> | null = null;
-          try {
-            handoffProjection = await agentClient.request<Record<string, unknown>>(
-              "/handoffs?limit=250&taskLimit=1000",
-            );
-          } catch {
-            // Mission counts remain useful when the optional read-only receipt projection is unavailable.
+      if (linkedTasks.length && missionData) {
+        for (const entityTask of linkedTasks) {
+          const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
+          if (!mission) continue;
+          const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+          const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(
+            mission as unknown as Record<string, unknown> & {
+              missionId: string;
+              tasks: readonly Record<string, unknown>[];
+            },
+            "browser-agent-os",
+          );
+          const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
+          const failedTasks = failureDiagnostics.failedTaskCount;
+          const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);
+          const latestTask = missionTasks
+            .filter((item) => typeof item.summary === "string" && item.summary.trim())
+            .slice()
+            .sort((a, b) => String(b.updatedAt ?? b.completedAt ?? b.createdAt ?? "")
+              .localeCompare(String(a.updatedAt ?? a.completedAt ?? a.createdAt ?? "")))[0];
+          const timestamps = [
+            mission.updatedAt,
+            ...missionTasks.flatMap((item) => [item.updatedAt, item.completedAt, item.createdAt]),
+          ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
+          const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+            ?? new Date().toISOString();
+          const acceptedMessage = (inbox.messages ?? []).find((item) =>
+            item.messageId === entityTask.coordinationMessageId,
+          );
+          let receiptSummary: ReturnType<typeof correlateBrowserAgentMissionReceipts> | null = null;
+          if (acceptedMessage && handoffProjection) {
+            try {
+              receiptSummary = correlateBrowserAgentMissionReceipts({
+                sourceTask: entityTask as unknown as Record<string, unknown>,
+                message: acceptedMessage as unknown as Record<string, unknown>,
+                mission: mission as unknown as Record<string, unknown>,
+                handoffProjection,
+              });
+            } catch {
+              // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
+            }
           }
-          for (const entityTask of linkedTasks) {
-            const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
-            if (!mission) continue;
-            const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-            const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(
-              mission as unknown as Record<string, unknown> & {
-                missionId: string;
-                tasks: readonly Record<string, unknown>[];
-              },
-              "browser-agent-os",
-            );
-            const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
-            const failedTasks = failureDiagnostics.failedTaskCount;
-            const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);
-            const latestTask = missionTasks
-              .filter((item) => typeof item.summary === "string" && item.summary.trim())
-              .slice()
-              .sort((a, b) => String(b.updatedAt ?? b.completedAt ?? b.createdAt ?? "")
-                .localeCompare(String(a.updatedAt ?? a.completedAt ?? a.createdAt ?? "")))[0];
-            const timestamps = [
-              mission.updatedAt,
-              ...missionTasks.flatMap((item) => [item.updatedAt, item.completedAt, item.createdAt]),
-            ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
-            const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
-              ?? new Date().toISOString();
-            const acceptedMessage = (inbox.messages ?? []).find((item) =>
-              item.messageId === entityTask.coordinationMessageId,
-            );
-            let receiptSummary: ReturnType<typeof correlateBrowserAgentMissionReceipts> | null = null;
-            if (acceptedMessage && handoffProjection) {
-              try {
-                receiptSummary = correlateBrowserAgentMissionReceipts({
-                  sourceTask: entityTask as unknown as Record<string, unknown>,
-                  message: acceptedMessage as unknown as Record<string, unknown>,
-                  mission: mission as unknown as Record<string, unknown>,
-                  handoffProjection,
-                });
-              } catch {
-                // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
-              }
+          let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
+          if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
+            try {
+              terminalReceipt = await createEntityCoreMissionTerminalReceipt({
+                sourceTaskId: entityTask.taskId,
+                coordinationMessageId: acceptedMessage.messageId,
+                missionId: mission.missionId,
+                receiptSummary,
+                recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
+                  ?? new Date().toISOString(),
+              });
+            } catch {
+              // Hashing or any incomplete closeout must leave the source task delegated.
             }
-            let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
-            if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
-              try {
-                terminalReceipt = await createEntityCoreMissionTerminalReceipt({
-                  sourceTaskId: entityTask.taskId,
-                  coordinationMessageId: acceptedMessage.messageId,
-                  missionId: mission.missionId,
-                  receiptSummary,
-                  recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
-                    ?? new Date().toISOString(),
-                });
-              } catch {
-                // Hashing or any incomplete closeout must leave the source task delegated.
-              }
-            }
-            const beforeProgress = next;
-            next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
-              missionStatus: typeof mission.status === "string" ? mission.status : "queued",
-              totalTasks: missionTasks.length,
-              completedTasks,
-              failedTasks,
-              activeTasks,
-              failureDiagnostics,
-              latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
-              ...(receiptSummary ? { receiptSummary } : {}),
-              ...(terminalReceipt ? { terminalReceipt } : {}),
-              updatedAt,
-            });
-            if (terminalReceipt) {
-              const updatedEntityTask = (next.tasks ?? []).find((item) => item.taskId === entityTask.taskId);
-              if (updatedEntityTask?.status === "delegated") {
-                next = transitionEntityTaskRecord(next, entityTask.taskId, "completed", {
-                  summary: "Finance & News mission " + mission.missionId
-                    + " completed with " + terminalReceipt.receiptCount
-                    + " terminal execution receipts and independent Risk Auditor verification. "
-                    + "Entity Core terminal receipt " + terminalReceipt.receiptId + ".",
-                  evidenceMemoryIds: entityTask.evidenceMemoryIds,
-                  coordinationMessageId: entityTask.coordinationMessageId,
-                  linkedMissionId: mission.missionId,
-                });
-              }
-            }
-            if (next !== beforeProgress) hasUnsavedChanges = true;
           }
-        } catch {
-          // Agent OS may be unavailable in this browser session. Keep the accepted
-          // handoff and any previously persisted progress snapshot intact.
+          const beforeProgress = next;
+          next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
+            missionStatus: typeof mission.status === "string" ? mission.status : "queued",
+            totalTasks: missionTasks.length,
+            completedTasks,
+            failedTasks,
+            activeTasks,
+            failureDiagnostics,
+            latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
+            ...(receiptSummary ? { receiptSummary } : {}),
+            ...(terminalReceipt ? { terminalReceipt } : {}),
+            updatedAt,
+          });
+          if (terminalReceipt) {
+            const updatedEntityTask = (next.tasks ?? []).find((item) => item.taskId === entityTask.taskId);
+            if (updatedEntityTask?.status === "delegated") {
+              next = transitionEntityTaskRecord(next, entityTask.taskId, "completed", {
+                summary: "Finance & News mission " + mission.missionId
+                  + " completed with " + terminalReceipt.receiptCount
+                  + " terminal execution receipts and independent Risk Auditor verification. "
+                  + "Entity Core terminal receipt " + terminalReceipt.receiptId + ".",
+                evidenceMemoryIds: entityTask.evidenceMemoryIds,
+                coordinationMessageId: entityTask.coordinationMessageId,
+                linkedMissionId: mission.missionId,
+              });
+            }
+          }
+          if (next !== beforeProgress) hasUnsavedChanges = true;
         }
       }
       return hasUnsavedChanges ? await persistSharedEntityState(next) : next;
     } catch {
-      // The coordination and Agent OS stores remain independent; bridge failures
-      // must not block ordinary chat or rewrite either side's records.
+      // Coordination failures must not block chat or rewrite either runtime's ledger.
       return stateOverride ?? await loadEntityState();
+    } finally {
+      if (syncLock) {
+        try { await syncLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
     }
   }, [persistSharedEntityState]);
 
@@ -2889,6 +2966,7 @@ export function EntityCoreChat() {
     const entityStateReady = new Promise<void>((resolve) => { markEntityStateReady = resolve; });
     void (async () => {
       let recoveryLock: { release: () => Promise<void> } | null = null;
+      let recovered: EntityState | null = null;
       try {
         // Read-only hydration can render while another tab is active. Reload
         // under the profile lock before any recovery or reconciliation write.
@@ -2904,36 +2982,44 @@ export function EntityCoreChat() {
         );
         const state = await loadEntityState();
         entityStateRef.current = state;
-        let recovered = state;
+        recovered = state;
         if (state) {
           const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true);
           if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
         }
-        // Surface the durable browser snapshot before optional cross-runtime handoff reconciliation.
+        // Surface the durable browser snapshot before optional cross-runtime reconciliation.
         applyEntityState(recovered);
-        // Conversation selection can use the recovered local snapshot now; do not
-        // make it wait for the optional cross-runtime handoff reconciliation read.
-        markEntityStateReady();
-        const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
-        const current = synchronized ?? recovered;
-        applyEntityState(current);
-        setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
       } catch (caught) {
         if (caught instanceof EntityTaskExecutionLockError && caught.code === "already_running") {
           // Read-only hydration is safe while another tab owns the profile lock.
-          const state = await loadEntityState().catch(() => null);
-          applyEntityState(state);
+          recovered = await loadEntityState().catch(() => null);
+          applyEntityState(recovered);
           setTaskStorageNotice("Another tab is currently working in this browser profile. Shared task recovery and updates are paused until it finishes.");
         } else {
           setTaskStorageNotice("Shared task history is temporarily unavailable: "
             + (caught instanceof Error ? caught.message.slice(0, 140) : "local storage unavailable"));
         }
       } finally {
+        // Release the local snapshot lock before optional coordination-bus or
+        // Browser Agent OS reads. Those network requests have their own failure
+        // boundaries and must not hold up owner-initiated foreground work.
         if (recoveryLock) {
           try { await recoveryLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
         }
         if (mounted) setLoadingEntityState(false);
         markEntityStateReady();
+      }
+      if (!mounted) return;
+      try {
+        const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
+        const current = synchronized ?? recovered;
+        applyEntityState(current);
+        setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
+      } catch (caught) {
+        if (mounted) {
+          setTaskStorageNotice("Shared task history is available locally; cross-runtime handoff refresh is paused: "
+            + (caught instanceof Error ? caught.message.slice(0, 120) : "coordination unavailable"));
+        }
       }
     })();
     void listEntityChatConversations().then(async (initialRows) => {
@@ -3041,12 +3127,9 @@ export function EntityCoreChat() {
       if (!mounted || refreshing || document.visibilityState !== "visible") return;
       refreshing = true;
       void (async () => {
-        let refreshLock: { release: () => Promise<void> } | null = null;
         try {
-          refreshLock = await acquireEntityTaskExecutionLock({
-            taskId: "entity-core-finance-mission-refresh",
-            traceId: executionSessionId,
-          });
+          // The synchronizer fetches remote mission state before taking the
+          // profile lock and commits only after reloading the latest local state.
           const state = await synchronizeAcceptedFinanceHandoffs();
           if (mounted && state) {
             entityStateRef.current = state;
@@ -3055,15 +3138,10 @@ export function EntityCoreChat() {
             setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state.taskTrace, state.tasks, ownerAccountId));
           }
         } catch (caught) {
-          if (!(caught instanceof EntityTaskExecutionLockError && caught.code === "already_running")) {
-            setTaskStorageNotice(caught instanceof Error
-              ? "Finance mission refresh is paused: " + caught.message.slice(0, 120)
-              : "Finance mission refresh is paused.");
-          }
+          setTaskStorageNotice(caught instanceof Error
+            ? "Finance mission refresh is paused: " + caught.message.slice(0, 120)
+            : "Finance mission refresh is paused.");
         } finally {
-          if (refreshLock) {
-            try { await refreshLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
-          }
           refreshing = false;
         }
       })();

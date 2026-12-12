@@ -2099,3 +2099,62 @@ test('capability checkpoints retry failed stages with a new attempt and reject m
   }), /schema validation/);
   assert.equal(getEntityTaskCapabilityCheckpoint(state, 'another-task', 'public-search', 'a1b2c3d4'), null);
 });
+
+
+test('capability checkpoint retention preserves final Finance & News owner-visible milestones', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'finance-checkpoint-retention-task',
+    traceId: 'finance-checkpoint-retention-trace',
+    conversationId: 'finance-checkpoint-retention-conversation',
+    query: 'Research a public finance instrument with source evidence',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: {
+      version: 1,
+      route: 'finance-news',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      steps: [{ stepId: 'finance-news-direct-research', instruction: 'Research.', expectedOutcome: 'A published report.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  let state = created.state;
+  let at = Date.parse('2026-12-13T10:00:01.000Z');
+  for (let index = 0; index < 40; index += 1) {
+    state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+      stageId: 'generic-stage-' + index,
+      stageIndex: 90,
+      status: 'completed',
+      inputFingerprint,
+      agentId: 'data-scout',
+      executorId: 'generic-stage',
+      summary: 'Generic bounded intermediate stage ' + index,
+      evidenceMemoryIds: [],
+    }, new Date(at + index * 1000));
+  }
+  const milestones = [
+    ['finance-report-ux-review', 100, 'ux-intelligence'],
+    ['commander-report-risk-review', 110, 'risk-auditor'],
+    ['finance-report-published', 120, 'commander'],
+    ['chat-result-saved', 130, 'commander'],
+  ];
+  for (const [stageId, stageIndex, agentId] of milestones) {
+    state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+      stageId,
+      stageIndex,
+      status: 'completed',
+      inputFingerprint,
+      agentId,
+      executorId: stageId,
+      summary: 'Final milestone ' + stageId,
+      evidenceMemoryIds: ['evidence-finance-final'],
+    }, new Date(at + 50_000 + stageIndex * 1000));
+  }
+  const retained = state.tasks[0].capabilityCheckpoints;
+  assert.equal(retained.length, 32);
+  for (const [stageId] of milestones) {
+    assert.ok(retained.some((checkpoint) => checkpoint.stageId === stageId),
+      'The bounded task snapshot must retain final milestone ' + stageId + '.');
+  }
+});
