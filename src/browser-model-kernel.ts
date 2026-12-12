@@ -25,6 +25,7 @@ interface SharedEngine {
   chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
   unload(): Promise<void>;
   interruptGenerate(): void;
+  dispose?(reason?: Error): void;
 }
 type Listener = (status: BrowserModelKernelStatus) => void;
 
@@ -136,6 +137,7 @@ export class BrowserModelKernel {
         loading: true, loaded: false, modelId, modelAttestation: null, progress: 0,
         message: "Preparing the shared browser model…", lastError: null,
       });
+      let workerClient: BrowserModelWorkerClient | null = null;
       try {
         if (this.engine) {
           await this.engine.unload().catch(() => undefined);
@@ -177,6 +179,7 @@ export class BrowserModelKernel {
             message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
           });
         });
+        workerClient = engine;
         try {
           await runWithTimeout(
             () => Promise.race([engine.load(modelId), workerLoadFailure]),
@@ -200,10 +203,10 @@ export class BrowserModelKernel {
           message: "Shared browser model loaded and ready.", lastError: null,
         });
       } catch (error) {
+        workerClient?.dispose(error instanceof Error ? error : new Error("Browser model loading failed."));
         this.engine = null;
         this.worker?.terminate();
         this.worker = null;
-        this.engine = null;
         const message = error instanceof Error ? error.message : "Browser model loading failed.";
         this.publish({ loaded: false, loading: false, progress: null, message: "Browser model could not be loaded.", lastError: message });
         throw error instanceof Error ? error : new Error(message);
@@ -237,6 +240,7 @@ export class BrowserModelKernel {
     try { engine.interruptGenerate(); } catch {
       // Worker termination below is the hard stop if the interrupt message cannot be delivered.
     }
+    engine.dispose?.(new Error(MODEL_INFERENCE_TIMEOUT_MESSAGE));
     const worker = this.worker;
     this.worker = null;
     this.engine = null;
