@@ -2,16 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [controls, chat, lock, channel] = await Promise.all([
+const [controls, chat, lock, channel, store] = await Promise.all([
   readFile(new URL("../src/entity-core-recovery-controls.tsx", import.meta.url), "utf8"),
   readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
   readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
   readFile(new URL("../src/entity-core-state-invalidation.mjs", import.meta.url), "utf8"),
+  readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
 ]);
 
 test("portable Entity Core restore delegates to the store's single shared-lock boundary", () => {
-  assert.match(controls, /restoreEntityCoreAccountRecoverySnapshot\\(preparedSnapshot/);
-  assert.doesNotMatch(controls, /taskId:\\s*["']entity-core-recovery-restore["']/,
+  assert.ok(controls.includes("restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot"));
+  assert.equal(controls.includes('taskId: "entity-core-recovery-restore"'), false,
     "the UI must not acquire a second exclusive lock around the store-level restore lock");
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
 });
@@ -27,14 +28,14 @@ test("portable Entity Core backup holds the profile lock while reading state and
 });
 
 test("successful recovery broadcasts a data-free invalidation after the IndexedDB restore commits", () => {
-  assert.match(controls, /broadcastEntityCoreStateInvalidation/);
-  const restore = controls.indexOf("await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot");
-  const broadcast = controls.indexOf("broadcastEntityCoreStateInvalidation();", restore);
-  const counts = controls.indexOf("const counts = result.counts;", restore);
-  assert.ok(broadcast > restore, "invalidation must occur after restore returns");
-  assert.ok(counts > broadcast, "the successful restore path must broadcast before presenting completion");
-  assert.match(channel, /postMessage\(\{ type: INVALIDATION_TYPE, version: 1 \}\)/);
-  assert.doesNotMatch(channel, /postMessage\(\{[^}]*accountId|postMessage\(\{[^}]*taskId|postMessage\(\{[^}]*workspace/i);
+  const restoreStart = store.indexOf("export async function restoreEntityCoreAccountRecoverySnapshot(");
+  const committedOwnerCheck = store.lastIndexOf("await requireCurrentOwner();");
+  const broadcast = store.indexOf("broadcastEntityCoreStateInvalidation();", committedOwnerCheck);
+  const release = store.indexOf("await recoveryLock.release();", broadcast);
+  assert.ok(restoreStart >= 0 && broadcast > committedOwnerCheck && release > broadcast,
+    "invalidation must be sent after the transaction commits and before the lock is released");
+  assert.match(channel, /postMessage\\(\\{ type: INVALIDATION_TYPE, version: 1 \\}\\)/);
+  assert.doesNotMatch(channel, /postMessage\\(\\{[^}]*accountId|postMessage\\(\\{[^}]*taskId|postMessage\\(\\{[^}]*workspace/i);
 });
 
 test("open Entity Core tabs reload IndexedDB on invalidation and unsubscribe on unmount", () => {
