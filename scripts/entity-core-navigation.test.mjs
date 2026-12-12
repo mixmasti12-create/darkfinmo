@@ -107,3 +107,21 @@ test("lazy workspace chunks time out and recover through a visible error boundar
   assert.match(main, /window\.location\.reload\(\)/);
   assert.match(main, /<WorkspaceChunkErrorBoundary label=\{label\}>\s*<Suspense/);
 });
+
+
+test("Entity Core loads optional tools and disabled diagnostics only on demand with chunk recovery", async () => {
+  const home = await read("src/entity-core-home.tsx");
+  assert.doesNotMatch(home, /import \{ AutonomousEntityConsole \} from/);
+  assert.doesNotMatch(home, /import \{ EntityCoreDiagnostics \} from/);
+  assert.match(home, /const AutonomousEntityConsole = lazy\(/);
+  assert.match(home, /const EntityCoreDiagnostics = lazy\(/);
+  assert.match(home, /loadEntityCorePanel\("Entity Core tools"/);
+  assert.match(home, /loadEntityCorePanel\("Entity Core diagnostics"/);
+  assert.match(home, /ENTITY_CORE_PANEL_CHUNK_TIMEOUT_MS = 60_000/);
+  assert.match(home, /class EntityCorePanelErrorBoundary extends Component/);
+  assert.match(home, /static getDerivedStateFromError/);
+  assert.match(home, /role="alert"/);
+  assert.match(home, /Loading Entity Core tools/);
+  assert.match(home, /<EntityCorePanelErrorBoundary label="Knowledge and specialist tools">/);
+  assert.match(home, /showResearchTools \? \([\s\S]*?<Suspense[\s\S]*?<AutonomousEntityConsole \/>/);
+});
