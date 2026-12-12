@@ -1018,6 +1018,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     "./entity-core-quant-standard-benchmark-runtime.mjs",
     "./entity-core-quant-complex-benchmark-runtime.mjs",
     "./entity-core-quant-source-candidates.mjs",
+    "./entity-core-source-diversity.mjs",
     "./entity-core-quantitative-review.mjs",
     "./entity-core-evolution-review.mjs",
     "./entity-core-finance-report-audit.mjs",
@@ -1073,4 +1074,28 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     assert.ok(agentDispatch.includes('import("' + modulePath + '")'),
       modulePath + " must load only in its matching review step");
   }
+});
+
+
+test("Entity Core Finance & News Risk persists metadata-only source diversity without implying independence", async () => {
+  const [chat, checkpointCore, sourceDiversity] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-diversity.mjs", import.meta.url), "utf8"),
+  ]);
+  const financeRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const financeQuantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async", financeRiskStart);
+  assert.ok(financeRiskStart >= 0 && financeQuantRiskStart > financeRiskStart);
+  const riskHandler = chat.slice(financeRiskStart, financeQuantRiskStart);
+  assert.match(riskHandler, /await import\("\.\/entity-core-source-diversity\.mjs"\)/);
+  assert.match(riskHandler, /assessEntityCoreSourceDiversity\(acceptedSources\)/);
+  assert.match(riskHandler, /sourceDiversitySummary/);
+  assert.match(riskHandler, /sourceDiversity,/);
+  assert.match(riskHandler, /Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed/);
+  assert.match(checkpointCore, /sourceDiversity\?: \{/);
+  assert.match(checkpointCore, /rawSourceDiversity\.sourceIndependenceStatus === "not_assessed"/);
+  assert.match(sourceDiversity, /getFinanceSourceIdentityForUrl/);
+  assert.match(sourceDiversity, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /claimTruthStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /contentReuseRightsStatus: "not_assessed"/);
 });
