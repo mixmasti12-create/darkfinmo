@@ -824,15 +824,24 @@ export function createPersistentAgentOSWorker({
       let resultArtifact;
       const taskController = new AbortController();
       const taskTimeoutTimer = setTimeout(() => taskController.abort(), taskTimeoutMs);
-      taskTimeoutTimer.unref?.();
       const taskSignal = taskController.signal;
+      let removeTaskDeadlineListener = () => {};
+      const taskDeadline = new Promise((_, reject) => {
+        const rejectAtDeadline = () => reject(makeError("budget_exhausted", "The task exceeded its fixed 20-second execution budget."));
+        taskSignal.addEventListener("abort", rejectAtDeadline, { once: true });
+        removeTaskDeadlineListener = () => taskSignal.removeEventListener("abort", rejectAtDeadline);
+        if (taskSignal.aborted) rejectAtDeadline();
+      });
       try {
-        resultArtifact = await (executeTask ?? ((job, clock, context) => executePersistentAgentOSTask(job, clock, fetchImpl, context)))(claimedJob, now, {
-          checkpoint: saveCheckpoint,
-          previousCheckpoints,
-          attemptCount: claimedJob.attempt_count,
-          signal: taskSignal,
-        });
+        const taskPromise = Promise.resolve().then(() =>
+          (executeTask ?? ((job, clock, context) => executePersistentAgentOSTask(job, clock, fetchImpl, context)))(claimedJob, now, {
+            checkpoint: saveCheckpoint,
+            previousCheckpoints,
+            attemptCount: claimedJob.attempt_count,
+            signal: taskSignal,
+          })
+        );
+        resultArtifact = await Promise.race([taskPromise, taskDeadline]);
         if (taskSignal.aborted) {
           throw makeError("budget_exhausted", "The task exceeded its fixed 20-second execution budget.");
         }
@@ -866,6 +875,7 @@ export function createPersistentAgentOSWorker({
         log("job_failed", { outcome: "failed", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode });
       } finally {
+        removeTaskDeadlineListener();
         clearTimeout(taskTimeoutTimer);
       }
 
