@@ -430,10 +430,14 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
         };
         const existingModelIds = new Set(currentModelInvocations.map((item) => item.invocationId));
         const existingReceiptIds = new Set(currentTaskBenchmarkReceipts.map((item) => item.receiptId));
-        for (const item of modelInvocations ?? []) {
+        const restoredModelInvocations = Array.isArray(modelInvocations)
+          ? modelInvocations as EntityModelInvocationRecord[] : [];
+        const restoredTaskBenchmarkReceipts = Array.isArray(taskBenchmarkReceipts)
+          ? taskBenchmarkReceipts as EntityCoreTaskBenchmarkReceiptRecord[] : [];
+        for (const item of restoredModelInvocations) {
           if (!existingModelIds.has(item.invocationId)) modelInvocationStore.add(item);
         }
-        for (const item of taskBenchmarkReceipts ?? []) {
+        for (const item of restoredTaskBenchmarkReceipts) {
           if (!existingReceiptIds.has(item.receiptId)) taskBenchmarkReceiptStore.add(item);
         }
         mergedResult = { ...result, state: normalized };
@@ -948,13 +952,18 @@ export async function readEntityCoreRecoverySidecars(accountId: string): Promise
       const byId = new Map(ownerInvocations.map((item) => [item.invocationId, item]));
       const receiptInvocationIds = new Set<string>();
       for (const receipt of ownerReceipts) {
-        for (const result of Array.isArray(receipt.artifact?.caseResults) ? receipt.artifact.caseResults : []) {
+        const riskReview = receipt.riskReview && typeof receipt.riskReview === "object" && !Array.isArray(receipt.riskReview)
+          ? receipt.riskReview as Record<string, unknown> : {};
+        const riskModelInvocation = riskReview.modelInvocation
+          && typeof riskReview.modelInvocation === "object" && !Array.isArray(riskReview.modelInvocation)
+          ? riskReview.modelInvocation as Record<string, unknown> : {};
+        for (const result of Array.isArray(receipt.artifact.caseResults) ? receipt.artifact.caseResults : []) {
           if (typeof result?.modelInvocation?.invocationId === "string") {
             receiptInvocationIds.add(result.modelInvocation.invocationId);
           }
         }
-        if (typeof receipt.riskReview?.modelInvocation?.invocationId === "string") {
-          receiptInvocationIds.add(receipt.riskReview.modelInvocation.invocationId);
+        if (typeof riskModelInvocation.invocationId === "string") {
+          receiptInvocationIds.add(riskModelInvocation.invocationId);
         }
       }
       const recent = ownerInvocations.slice(-5_000);
@@ -965,10 +974,15 @@ export async function readEntityCoreRecoverySidecars(accountId: string): Promise
       const selectedInvocations = ownerInvocations.filter((item) => selectedIds.has(item.invocationId));
       const selectedReceiptIds = new Set(selectedInvocations.map((item) => item.invocationId));
       const restorableReceipts = ownerReceipts.filter((receipt) => {
+        const riskReview = receipt.riskReview && typeof receipt.riskReview === "object" && !Array.isArray(receipt.riskReview)
+          ? receipt.riskReview as Record<string, unknown> : {};
+        const riskModelInvocation = riskReview.modelInvocation
+          && typeof riskReview.modelInvocation === "object" && !Array.isArray(riskReview.modelInvocation)
+          ? riskReview.modelInvocation as Record<string, unknown> : {};
         const required = [
-          ...(Array.isArray(receipt.artifact?.caseResults)
+          ...(Array.isArray(receipt.artifact.caseResults)
             ? receipt.artifact.caseResults.map((item) => item?.modelInvocation?.invocationId) : []),
-          receipt.riskReview?.modelInvocation?.invocationId,
+          riskModelInvocation.invocationId,
         ];
         return required.length === 6 && required.every((id) => typeof id === "string" && selectedReceiptIds.has(id));
       });
