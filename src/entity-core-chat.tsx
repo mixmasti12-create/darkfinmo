@@ -120,8 +120,12 @@ import type { reviewEntityCoreFinanceReportPresentation } from "./entity-core-fi
 import type {
   EntityCoreConnectorEvidenceManifest,
   EntityCoreConnectorProvider,
+  verifyEntityCoreConnectorReport,
 } from "./entity-core-connector-report-audit.mjs";
-import type { EntityCoreLocalDocumentManifestEntry } from "./entity-core-local-document-report-audit.mjs";
+import type {
+  EntityCoreLocalDocumentManifestEntry,
+  verifyEntityCoreLocalDocumentReport,
+} from "./entity-core-local-document-report-audit.mjs";
 import type { verifyEntityCorePublicResearchReport } from "./entity-core-public-research-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
