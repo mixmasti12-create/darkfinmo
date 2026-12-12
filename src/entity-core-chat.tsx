@@ -784,10 +784,14 @@ function buildFinanceResearchAnswer(
   research: ResearchResponse,
   quantitativeReviewSummary?: string | null,
 ): string {
+  const sourceIdentityCoverage = summarizeEntityCoreSourceIdentityCoverage(research.sources);
   const sections = [
     "Finance & News research report",
     "",
     "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
+    "",
+    "Source identity coverage (hostname labels only; not corroboration)",
+    sourceIdentityCoverage.summary,
     "",
     research.analysis
       ? "Instrument and quantitative status\n" + research.analysis
@@ -4707,7 +4711,6 @@ export function EntityCoreChat() {
             quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
-              sourceIdentityCoverage.summary,
               rejectedSourceCount
                 ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
                 : "",
