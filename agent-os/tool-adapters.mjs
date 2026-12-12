@@ -224,18 +224,33 @@ async function readBodyLimited(response) {
   if (Buffer.byteLength(text, "utf8") > MAX_SOURCE_BYTES) throw fail("source_too_large", "Official source response exceeded the 1 MB retrieval limit.", 413);
   return text;
 }
-async function fetchOfficialSource(fetchImpl, initialUrl) {
+async function fetchOfficialSource(fetchImpl, initialUrl, options = {}) {
   let url = allowedOfficialUrl(initialUrl);
   for (let redirect = 0; redirect <= 2; redirect += 1) {
-    const response = await fetchImpl(url.toString(), {
-      method: "GET",
-      redirect: "manual",
-      headers: {
-        accept: "text/html,text/plain,application/json,application/xml;q=0.9",
-        "user-agent": "DarkFinMoOfficialSourceReader/1.0",
-      },
-      signal: AbortSignal.timeout(8000),
-    });
+    const requestTimeoutSignal = AbortSignal.timeout(8000);
+    const signal = options.signal
+      ? AbortSignal.any([requestTimeoutSignal, options.signal])
+      : requestTimeoutSignal;
+    let response;
+    try {
+      response = await fetchImpl(url.toString(), {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          accept: "text/html,text/plain,application/json,application/xml;q=0.9",
+          "user-agent": "DarkFinMoOfficialSourceReader/1.0",
+        },
+        signal,
+      });
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw fail("budget_exhausted", "The bounded task execution deadline expired during official-source retrieval.", 408);
+      }
+      if (requestTimeoutSignal.aborted) {
+        throw fail("source_timeout", "Official source exceeded the 8-second request timeout.", 408);
+      }
+      throw error;
+    }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       if (redirect === 2) throw fail("source_redirect_limit", "Official source exceeded the two-redirect limit.", 502);
       const location = response.headers?.get?.("location");
@@ -250,7 +265,18 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
     if (!/(text\/html|text\/plain|application\/json|application\/xml|text\/xml)/.test(contentType)) {
       throw fail("unsupported_source_format", "Only readable HTML, plain text, JSON and XML official pages are supported.");
     }
-    const body = await readBodyLimited(response);
+    let body;
+    try {
+      body = await readBodyLimited(response);
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw fail("budget_exhausted", "The bounded task execution deadline expired while reading an official source.", 408);
+      }
+      if (requestTimeoutSignal.aborted) {
+        throw fail("source_timeout", "Official source exceeded the 8-second request timeout while reading its response.", 408);
+      }
+      throw error;
+    }
     const extracted = contentType.includes("html") ? htmlToText(body) : {
       title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT),
       publicationDate: null, publicationDateStatus: "not_extracted", publicationDateSource: null,
@@ -279,7 +305,9 @@ export async function retrieveOfficialFinanceSource(input, options = {}) {
   const query = record(input.query ?? objective, "research_query", 220);
   financeScope({ missionObjective: objective }, query);
   const sourceUrl = record(input.sourceUrl, "source_url", 2048);
-  const source = await fetchOfficialSource(options.fetchImpl ?? globalThis.fetch, sourceUrl);
+  const source = await fetchOfficialSource(options.fetchImpl ?? globalThis.fetch, sourceUrl, {
+    signal: options.signal,
+  });
   const sourceSha256 = createHash("sha256").update(source.text, "utf8").digest("hex");
   return {
     query,

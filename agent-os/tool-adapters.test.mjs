@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
-import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors, retrieveOfficialFinanceSource } from "./tool-adapters.mjs";
 import { getFinanceSourceIdentityForUrl, matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
@@ -840,6 +840,37 @@ test("source fetch rejects PDF and oversized readable pages instead of pretendin
     largeTool["finance.source_fetch"]({ url: "https://www.rbi.org.in/large" }, context),
     error => error.code === "source_too_large",
   );
+});
+
+
+test("official source retrieval honours the caller's task deadline and reports budget exhaustion", async () => {
+  const controller = new AbortController();
+  let requestSignal;
+  let markStarted;
+  const requestStarted = new Promise(resolve => { markStarted = resolve; });
+  const pending = retrieveOfficialFinanceSource({
+    objective: "Research the RBI monetary policy statement.",
+    query: "RBI monetary policy statement",
+    sourceUrl: "https://www.rbi.org.in/press-release",
+  }, {
+    signal: controller.signal,
+    fetchImpl: async (_url, options) => {
+      requestSignal = options.signal;
+      markStarted();
+      return await new Promise((_resolve, reject) => {
+        if (requestSignal.aborted) {
+          reject(requestSignal.reason);
+          return;
+        }
+        requestSignal.addEventListener("abort", () => reject(requestSignal.reason), { once: true });
+      });
+    },
+  });
+
+  await requestStarted;
+  controller.abort();
+  await assert.rejects(pending, error => error.code === "budget_exhausted");
+  assert.equal(requestSignal.aborted, true);
 });
 
 test("evidence annotation can only reference a fact already recorded for the same mission", async (t) => {
