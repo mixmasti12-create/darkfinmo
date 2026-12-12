@@ -174,3 +174,19 @@ test("Evolution Agent receives only an advisory recommendation for governed lear
   assert.equal(result.recommendation.modelName, modelName);
 });
 
+
+
+test("loaded browser model generation is deadline-bound and interrupts WebLLM", async () => {
+  const kernel = await read("src/browser-model-kernel.ts");
+  const streamingStart = kernel.indexOf("async generateStreaming(");
+  const generateStart = kernel.indexOf("async generate(", streamingStart);
+  const streaming = kernel.slice(streamingStart, generateStart);
+  const nonStreaming = kernel.slice(generateStart, kernel.indexOf("\\n  }\\n}\\n\\nlet sharedKernel", generateStart));
+  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MS = 5 \\* 60 \\* 1000/);
+  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MESSAGE/);
+  assert.match(kernel, /interface SharedEngine \\{[\\s\\S]*?interruptGenerate\\(\\): void;/);
+  assert.match(streaming, /runWithTimeout\\(async \\(\\) =>/);
+  assert.match(streaming, /timedOut = true;[\\s\\S]*?engine\\.interruptGenerate\\(\\)/);
+  assert.match(streaming, /!timedOut && partial !== null/);
+  assert.match(nonStreaming, /runWithTimeout\\([\\s\\S]*?engine\\.interruptGenerate\\(\\)/);
+});
