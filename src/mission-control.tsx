@@ -12,7 +12,7 @@ import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissio
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
-import { inspectBrowserRuntime, isBrowserModelWithinDeviceRecommendation, requestBrowserStoragePersistence } from "./browser-local-runtime";
+import { inspectBrowserRuntime, isBrowserModelWithinDeviceRecommendation, loadBrowserModelKernelModule, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
@@ -534,7 +534,7 @@ function statusClass(value?: string | null): string {
 export function MissionControl() {
   const browserClient = useMemo(() => getBrowserAgentOSClient(), []);
   const loadBrowserModelKernel = useCallback(async () => {
-    const module = await import("./browser-model-kernel");
+    const module = await loadBrowserModelKernelModule();
     return module.getBrowserModelKernel();
   }, []);
   const bootstrapped = useRef(false);
