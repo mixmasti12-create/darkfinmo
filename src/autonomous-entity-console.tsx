@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
@@ -81,8 +82,20 @@ function formatInferenceTime(value: number): string {
 }
 
 async function getJson(path: string): Promise<JsonObject> {
-  const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
-  const body: unknown = await response.json().catch(() => null);
+  const controller = new AbortController();
+  const { response, body } = await runWithTimeout(async () => {
+    const response = await fetch(path, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { response, body };
+  }, {
+    timeoutMs: 15_000,
+    errorMessage: "DarkFinMo data request timed out after 15 seconds.",
+    onTimeout: () => controller.abort(),
+  });
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("DarkFinMo endpoint returned HTTP " + response.status + ".");
   }
@@ -799,54 +812,78 @@ export function AutonomousEntityConsole() {
 
   useEffect(() => {
     let active = true;
+    let activeController: AbortController | null = null;
     const inspectConnectors = async () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
       try {
-        if (!authConfigured || !neonClient) {
-          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
-          return;
-        }
-        const session = await neonClient.auth.getSession();
-        const accessToken = !session.error ? session.data?.session?.token : null;
-        if (!accessToken) {
-          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
-          return;
-        }
-        const statusResponse = await fetch("/api/v1/connectors/status", {
-          method: "GET",
-          headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
-          cache: "no-store",
-        });
-        if (!statusResponse.ok) throw new Error("Connector status unavailable.");
-        const status = await statusResponse.json() as {
-          authentication?: string;
-          connectors?: {
-            github?: { state?: string; access?: string };
-            render?: { state?: string; access?: string };
+        await runWithTimeout(async () => {
+          if (!authConfigured || !neonClient) {
+            if (active && activeController === controller) {
+              setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+            }
+            return;
+          }
+          const session = await neonClient.auth.getSession();
+          if (controller.signal.aborted) return;
+          const accessToken = !session.error ? session.data?.session?.token : null;
+          if (!accessToken) {
+            if (active && activeController === controller) {
+              setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+            }
+            return;
+          }
+          const statusResponse = await fetch("/api/v1/connectors/status", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (!statusResponse.ok) throw new Error("Connector status unavailable.");
+          const status = await statusResponse.json() as {
+            authentication?: string;
+            connectors?: {
+              github?: { state?: string; access?: string };
+              render?: { state?: string; access?: string };
+            };
           };
-        };
-        if (status.authentication !== "verified") throw new Error("Account session is not verified.");
-        const githubReady = status.connectors?.github?.state === "connected_read_only"
-          && status.connectors.github.access === "read_only";
-        const renderReady = status.connectors?.render?.state === "connected_read_only"
-          && status.connectors.render.access === "read_only";
-        const [githubSelected, renderSelected] = await Promise.all([
-          githubReady ? fetch("/api/v1/connectors/github/repositories", {
-            method: "GET",
-            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
-            cache: "no-store",
-          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
-          renderReady ? fetch("/api/v1/connectors/render/services", {
-            method: "GET",
-            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
-            cache: "no-store",
-          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
-        ]);
-        if (active) setConnectorAvailability({
-          githubReadOnlyAvailable: githubReady && githubSelected > 0,
-          renderReadOnlyAvailable: renderReady && renderSelected > 0,
+          if (status.authentication !== "verified") throw new Error("Account session is not verified.");
+          const githubReady = status.connectors?.github?.state === "connected_read_only"
+            && status.connectors.github.access === "read_only";
+          const renderReady = status.connectors?.render?.state === "connected_read_only"
+            && status.connectors.render.access === "read_only";
+          const [githubSelected, renderSelected] = await Promise.all([
+            githubReady ? fetch("/api/v1/connectors/github/repositories", {
+              method: "GET",
+              headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+              cache: "no-store",
+              signal: controller.signal,
+            }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+            renderReady ? fetch("/api/v1/connectors/render/services", {
+              method: "GET",
+              headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+              cache: "no-store",
+              signal: controller.signal,
+            }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+          ]);
+          if (active && activeController === controller && !controller.signal.aborted) {
+            setConnectorAvailability({
+              githubReadOnlyAvailable: githubReady && githubSelected > 0,
+              renderReadOnlyAvailable: renderReady && renderSelected > 0,
+            });
+          }
+        }, {
+          timeoutMs: 20_000,
+          errorMessage: "Connector status checks timed out after 20 seconds.",
+          onTimeout: () => controller.abort(),
         });
       } catch {
-        if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+        if (active && activeController === controller) {
+          setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+        }
+      } finally {
+        if (activeController === controller) activeController = null;
       }
     };
     const onScopeChanged = () => { void inspectConnectors(); };
@@ -858,6 +895,8 @@ export function AutonomousEntityConsole() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      activeController?.abort();
+      activeController = null;
       window.removeEventListener("darkfinmo:connector-scope-changed", onScopeChanged);
       window.removeEventListener("darkfinmo:account-signed-in", onScopeChanged);
       window.removeEventListener("darkfinmo:account-signed-out", onScopeChanged);
