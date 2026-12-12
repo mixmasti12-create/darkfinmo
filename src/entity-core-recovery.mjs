@@ -1,0 +1,559 @@
+const FORMAT = "darkfinmo.entity-core-recovery";
+const VERSION = 1;
+const KDF_ITERATIONS = 310_000;
+const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+const MAX_ENVELOPE_BYTES = Math.ceil(MAX_BACKUP_BYTES * 4 / 3) + 8_192;
+const MAX_TASKS = 1_000;
+const MAX_TRACE_EVENTS = 10_000;
+const MAX_MEMORIES = 160;
+const MAX_PRIVATE_MEMORIES_PER_AGENT = 80;
+const MAX_CHECKPOINTS = 480;
+const MAX_WORKSPACES = 60;
+const AGENT_IDS = new Set([
+  "commander", "data-scout", "quant-strategist",
+  "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
+const TASK_STATUSES = new Set([
+  "created", "running", "waiting-for-input", "waiting-for-approval", "delegated",
+  "completed", "failed", "interrupted", "cancelled",
+]);
+const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const AAD = "DarkFinMo Entity Core account recovery v1";
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+function requireAccountId(value) {
+  if (typeof value !== "string" || !ACCOUNT_UUID.test(value.trim())) {
+    throw new TypeError("A verified signed-in account UUID is required for Entity Core recovery.");
+  }
+  return value.trim().toLowerCase();
+}
+
+function requireObject(value, field) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(field + " must be a structured object.");
+  }
+  return value;
+}
+
+function requireArray(value, field, maximum) {
+  if (!Array.isArray(value) || value.length > maximum) {
+    throw new Error(field + " is missing or exceeds its recovery limit.");
+  }
+  return value;
+}
+
+function requireText(value, field, maximum = 500) {
+  if (typeof value !== "string" || !value.trim() || value.length > maximum) {
+    throw new Error(field + " is missing or exceeds its recovery limit.");
+  }
+  return value;
+}
+
+function requireTimestamp(value, field) {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) {
+    throw new Error(field + " must be a valid timestamp.");
+  }
+}
+
+function jsonClone(value, field) {
+  let encoded;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    throw new Error(field + " is not serialisable.");
+  }
+  if (typeof encoded !== "string") throw new Error(field + " is not serialisable.");
+  return JSON.parse(encoded);
+}
+
+function privateMemoryMap(state, accountId, taskIds) {
+  const source = state.agentMemories && typeof state.agentMemories === "object" && !Array.isArray(state.agentMemories)
+    ? state.agentMemories : {};
+  const result = {};
+  for (const agentId of AGENT_IDS) {
+    const rows = Array.isArray(source[agentId]) ? source[agentId] : [];
+    const owned = rows.filter((row) => row && typeof row === "object"
+      && typeof row.accountId === "string"
+      && row.accountId.toLowerCase() === accountId);
+    if (owned.length) result[agentId] = owned.slice(-MAX_PRIVATE_MEMORIES_PER_AGENT);
+  }
+  return result;
+}
+
+export function createEntityCoreRecoverySnapshot(state, inputAccountId, createdAt = new Date().toISOString()) {
+  requireObject(state, "Entity Core state");
+  const accountId = requireAccountId(inputAccountId);
+  requireTimestamp(createdAt, "Recovery creation time");
+
+  const tasks = (Array.isArray(state.tasks) ? state.tasks : [])
+    .filter((task) => task && typeof task === "object"
+      && typeof task.canonicalAccountId === "string"
+      && task.canonicalAccountId.toLowerCase() === accountId)
+    .slice(-MAX_TASKS);
+  const taskIds = new Set(tasks.map((task) => task.taskId).filter((value) => typeof value === "string" && value.trim()));
+  const agentMemories = privateMemoryMap(state, accountId, taskIds);
+  const referencedMemoryIds = new Set();
+  for (const task of tasks) {
+    for (const id of Array.isArray(task.evidenceMemoryIds) ? task.evidenceMemoryIds : []) {
+      if (typeof id === "string" && id.trim()) referencedMemoryIds.add(id);
+    }
+  }
+  for (const rows of Object.values(agentMemories)) {
+    for (const memory of rows) {
+      for (const id of Array.isArray(memory.evidenceRefs) ? memory.evidenceRefs : []) {
+        if (typeof id === "string" && id.trim()) referencedMemoryIds.add(id);
+      }
+    }
+  }
+
+  const claimDispositions = (Array.isArray(state.executionClaimDispositions) ? state.executionClaimDispositions : [])
+    .filter((item) => item && item.accountId === accountId && taskIds.has(item.taskId))
+    .slice(-2_000);
+  for (const disposition of claimDispositions) {
+    for (const source of Array.isArray(disposition.sources) ? disposition.sources : []) {
+      if (typeof source?.memoryId === "string" && source.memoryId.trim()) referencedMemoryIds.add(source.memoryId);
+    }
+  }
+
+  const snapshot = {
+    format: FORMAT,
+    version: VERSION,
+    accountId,
+    createdAt: new Date(createdAt).toISOString(),
+    state: {
+      tasks,
+      taskTrace: (Array.isArray(state.taskTrace) ? state.taskTrace : [])
+        .filter((item) => item && taskIds.has(item.taskId)).slice(-MAX_TRACE_EVENTS),
+      memories: (Array.isArray(state.memories) ? state.memories : [])
+        .filter((item) => item && referencedMemoryIds.has(item.id)).slice(-MAX_MEMORIES),
+      agentMemories,
+      agentCheckpoints: (Array.isArray(state.agentCheckpoints) ? state.agentCheckpoints : [])
+        .filter((item) => item && taskIds.has(item.taskId)).slice(-MAX_CHECKPOINTS),
+      agentWorkspaces: (Array.isArray(state.agentWorkspaces) ? state.agentWorkspaces : [])
+        .filter((item) => item && taskIds.has(item.taskId)).slice(-MAX_WORKSPACES),
+      executionToolInvocations: (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [])
+        .filter((item) => item && item.accountId === accountId && taskIds.has(item.taskId)).slice(-5_000),
+      executionVerifications: (Array.isArray(state.executionVerifications) ? state.executionVerifications : [])
+        .filter((item) => item && item.accountId === accountId && taskIds.has(item.taskId)).slice(-2_000),
+      executionClaimDispositions: claimDispositions,
+    },
+  };
+  return validateEntityCoreRecoverySnapshot(snapshot, accountId);
+}
+
+export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
+  const snapshot = requireObject(input, "Recovery backup");
+  const accountId = requireAccountId(expectedAccountId);
+  if (snapshot.format !== FORMAT || snapshot.version !== VERSION
+    || requireAccountId(snapshot.accountId) !== accountId) {
+    throw new Error("This backup is not a supported Entity Core recovery file for the currently signed-in account.");
+  }
+  requireTimestamp(snapshot.createdAt, "Recovery creation time");
+  const state = requireObject(snapshot.state, "Recovery state");
+  const tasks = requireArray(state.tasks, "Recovery task list", MAX_TASKS);
+  const taskIds = new Set();
+  const tasksById = new Map();
+  for (const [index, taskValue] of tasks.entries()) {
+    const task = requireObject(taskValue, "Recovery task " + (index + 1));
+    const taskId = requireText(task.taskId, "Task ID", 240);
+    requireText(task.traceId, "Task trace ID", 240);
+    requireText(task.query, "Task objective", 12_000);
+    if (requireAccountId(task.canonicalAccountId) !== accountId
+      || !TASK_STATUSES.has(task.status)
+      || !["general", "finance-news"].includes(task.domain)
+      || typeof task.capabilityId !== "string" || !task.capabilityId.trim() || task.capabilityId.length > 120
+      || !Array.isArray(task.evidenceMemoryIds) || task.evidenceMemoryIds.length > 500) {
+      throw new Error("A task in this backup is malformed or belongs to another account.");
+    }
+    requireTimestamp(task.createdAt, "Task creation time");
+    requireTimestamp(task.updatedAt, "Task update time");
+    if (taskIds.has(taskId)) throw new Error("The recovery backup contains duplicate task identities.");
+    taskIds.add(taskId);
+    tasksById.set(taskId, task);
+  }
+
+  const trace = requireArray(state.taskTrace, "Task trace", MAX_TRACE_EVENTS);
+  const traceIds = new Set();
+  for (const [index, eventValue] of trace.entries()) {
+    const event = requireObject(eventValue, "Task trace event " + (index + 1));
+    const eventId = requireText(event.eventId, "Task trace event ID", 240);
+    if (!taskIds.has(event.taskId) || traceIds.has(eventId)) {
+      throw new Error("A task trace event is unlinked or duplicated.");
+    }
+    const task = tasksById.get(event.taskId);
+    if (!task || event.traceId !== task.traceId) {
+      throw new Error("A task trace event does not match its exact task trace identity.");
+    }
+    requireTimestamp(event.occurredAt, "Task trace timestamp");
+    traceIds.add(eventId);
+  }
+
+  const memories = requireArray(state.memories, "Evidence memory", MAX_MEMORIES);
+  const memoryIds = new Set();
+  for (const [index, memoryValue] of memories.entries()) {
+    const memory = requireObject(memoryValue, "Evidence memory " + (index + 1));
+    const memoryId = requireText(memory.id, "Evidence memory ID", 240);
+    requireText(memory.title, "Evidence memory title", 200);
+    requireText(memory.content, "Evidence memory content", 8_000);
+    requireText(memory.source, "Evidence memory source", 240);
+    requireTimestamp(memory.recordedAt, "Evidence memory timestamp");
+    if (memoryIds.has(memoryId)) throw new Error("The recovery backup contains duplicate evidence memory identities.");
+    memoryIds.add(memoryId);
+  }
+
+  const rawPrivateMemories = requireObject(state.agentMemories, "Private employee memories");
+  for (const [agentId, rowsValue] of Object.entries(rawPrivateMemories)) {
+    if (!AGENT_IDS.has(agentId)) throw new Error("The recovery backup contains an unknown employee memory namespace.");
+    const rows = requireArray(rowsValue, "Private employee memory", MAX_PRIVATE_MEMORIES_PER_AGENT);
+    const ids = new Set();
+    for (const [index, rowValue] of rows.entries()) {
+      const row = requireObject(rowValue, "Private memory " + (index + 1));
+      const id = requireText(row.id, "Private memory ID", 240);
+      if (requireAccountId(row.accountId) !== accountId || ids.has(id)) {
+        throw new Error("Private employee memory is duplicated or belongs to another account.");
+      }
+      requireText(row.title, "Private memory title", 200);
+      requireText(row.content, "Private memory content", 2_000);
+      requireText(row.source, "Private memory source", 240);
+      requireTimestamp(row.recordedAt, "Private memory timestamp");
+      if (!Array.isArray(row.evidenceRefs) || row.evidenceRefs.length > 20) {
+        throw new Error("A private memory has invalid evidence references.");
+      }
+      ids.add(id);
+    }
+  }
+
+  const checkpoints = requireArray(state.agentCheckpoints, "Agent checkpoints", MAX_CHECKPOINTS);
+  for (const checkpointValue of checkpoints) {
+    const item = requireObject(checkpointValue, "Agent checkpoint");
+    if (!AGENT_IDS.has(item.agentId) || !taskIds.has(item.taskId)
+      || typeof item.traceId !== "string" || item.traceId !== tasksById.get(item.taskId)?.traceId
+      || typeof item.stepId !== "string"
+      || !["started", "completed", "failed"].includes(item.phase)
+      || !Number.isInteger(item.attempt) || item.attempt < 0
+      || !item.state || typeof item.state !== "object" || Array.isArray(item.state)) {
+      throw new Error("An agent checkpoint is malformed or unlinked from an owned task.");
+    }
+    requireTimestamp(item.recordedAt, "Agent checkpoint timestamp");
+  }
+
+  const workspaces = requireArray(state.agentWorkspaces, "Agent workspaces", MAX_WORKSPACES);
+  const workspaceKeys = new Set();
+  for (const workspaceValue of workspaces) {
+    const item = requireObject(workspaceValue, "Agent workspace");
+    const workspaceKey = String(item.agentId) + ":" + String(item.taskId);
+    if (!AGENT_IDS.has(item.agentId) || !taskIds.has(item.taskId)
+      || typeof item.traceId !== "string" || item.traceId !== tasksById.get(item.taskId)?.traceId
+      || workspaceKeys.has(workspaceKey)
+      || !Array.isArray(item.artifacts) || item.artifacts.length > 80) {
+      throw new Error("An agent workspace is malformed or unlinked from an owned task.");
+    }
+    workspaceKeys.add(workspaceKey);
+    for (const artifactValue of item.artifacts) {
+      const artifact = requireObject(artifactValue, "Agent workspace artifact");
+      requireText(artifact.id, "Workspace artifact ID", 240);
+      requireText(artifact.stepId, "Workspace artifact step ID", 120);
+      requireText(artifact.title, "Workspace artifact title", 200);
+      requireText(artifact.content, "Workspace artifact content", 2_000);
+      requireTimestamp(artifact.recordedAt, "Workspace artifact timestamp");
+      if (!Array.isArray(artifact.evidenceRefs) || artifact.evidenceRefs.length > 20) {
+        throw new Error("An agent workspace artifact has invalid evidence references.");
+      }
+    }
+    requireTimestamp(item.updatedAt, "Workspace update time");
+  }
+
+  for (const [field, maximum] of [["executionToolInvocations", 5_000], ["executionVerifications", 2_000]]) {
+    const rows = requireArray(state[field], field, maximum);
+    const ids = new Set();
+    for (const rowValue of rows) {
+      const row = requireObject(rowValue, field + " record");
+      const idField = field === "executionToolInvocations" ? "invocationId" : "verificationId";
+      const id = requireText(row[idField], field + " identity", 240);
+      if (!taskIds.has(row.taskId) || row.accountId !== accountId || ids.has(id)
+        || row.traceId !== tasksById.get(row.taskId)?.traceId) {
+        throw new Error(field + " contains an unowned, unlinked or duplicated record.");
+      }
+      ids.add(id);
+    }
+  }
+
+  const dispositions = requireArray(state.executionClaimDispositions, "Owner review dispositions", 2_000);
+  const dispositionIds = new Set();
+  for (const rowValue of dispositions) {
+    const row = requireObject(rowValue, "Owner review disposition");
+    const id = requireText(row.dispositionId, "Disposition ID", 240);
+    if (row.accountId !== accountId || !taskIds.has(row.taskId) || dispositionIds.has(id)
+      || row.traceId !== tasksById.get(row.taskId)?.traceId) {
+      throw new Error("An owner review disposition is unowned, unlinked or duplicated.");
+    }
+    dispositionIds.add(id);
+  }
+
+  return jsonClone(snapshot, "Recovery backup");
+}
+
+function mergeKeyed(existing, incoming, keyOf) {
+  const result = [];
+  const seen = new Set();
+  for (const item of [...(Array.isArray(existing) ? existing : []), ...incoming]) {
+    const key = keyOf(item);
+    if (key === null || key === undefined || seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
+}
+
+function mergeWorkspaceRows(existing, incoming) {
+  const result = Array.isArray(existing) ? existing.map((item) => jsonClone(item, "Existing workspace")) : [];
+  let addedArtifacts = 0;
+  let skippedWorkspaces = 0;
+  let skippedArtifacts = 0;
+  for (const next of incoming) {
+    const index = result.findIndex((item) => item.agentId === next.agentId && item.taskId === next.taskId);
+    if (index < 0) {
+      if (result.length >= MAX_WORKSPACES) {
+        skippedWorkspaces += 1;
+        skippedArtifacts += next.artifacts.length;
+        continue;
+      }
+      result.push(jsonClone(next, "Recovery workspace"));
+      addedArtifacts += next.artifacts.length;
+      continue;
+    }
+    const prior = result[index];
+    if (prior.traceId !== next.traceId) {
+      skippedWorkspaces += 1;
+      skippedArtifacts += next.artifacts.length;
+      continue;
+    }
+    const priorArtifacts = Array.isArray(prior.artifacts) ? prior.artifacts : [];
+    const mergedArtifacts = mergeKeyed(priorArtifacts, next.artifacts, (item) => item.id);
+    const artifacts = mergedArtifacts.slice(0, 80);
+    addedArtifacts += Math.max(0, artifacts.length - priorArtifacts.length);
+    skippedArtifacts += Math.max(0, mergedArtifacts.length - artifacts.length);
+    result[index] = {
+      ...prior,
+      artifacts,
+      updatedAt: Date.parse(next.updatedAt) > Date.parse(prior.updatedAt)
+        ? next.updatedAt : prior.updatedAt,
+    };
+  }
+  return { rows: result.slice(0, MAX_WORKSPACES), addedArtifacts, skippedWorkspaces, skippedArtifacts };
+}
+
+function markInterruptedTask(task, importedAt) {
+  if (task.status !== "running") return jsonClone(task, "Recovered task");
+  const next = {
+    ...task,
+    status: "interrupted",
+    updatedAt: importedAt,
+    executionSessionId: null,
+    executionHeartbeatAt: null,
+    canonicalPendingEvents: [],
+    canonicalPendingCheckpoints: [],
+  };
+  if (!next.canonicalTaskId) next.canonicalCreateIdempotencyKey = null;
+  return next;
+}
+
+export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, importedAt = new Date().toISOString()) {
+  requireTimestamp(importedAt, "Recovery import time");
+  const accountId = requireAccountId(inputSnapshot?.accountId);
+  const snapshot = validateEntityCoreRecoverySnapshot(inputSnapshot, accountId);
+  const current = currentState && typeof currentState === "object" && !Array.isArray(currentState)
+    ? currentState : {};
+  const imported = snapshot.state;
+  const importedTasks = imported.tasks.map((task) => markInterruptedTask(task, importedAt));
+  const tasks = mergeKeyed(current.tasks, importedTasks, (item) => item.taskId);
+  const taskIds = new Set(imported.tasks.map((item) => item.taskId));
+  const addedTasks = Math.max(0, tasks.length - (Array.isArray(current.tasks) ? current.tasks.length : 0));
+
+  const agentMemories = { ...(current.agentMemories ?? {}) };
+  let addedPrivateMemories = 0;
+  let skippedPrivateMemories = 0;
+  for (const [agentId, rows] of Object.entries(imported.agentMemories)) {
+    const prior = Array.isArray(agentMemories[agentId]) ? agentMemories[agentId] : [];
+    const merged = mergeKeyed(prior, rows, (item) => item.id);
+    const retained = merged.slice(0, MAX_PRIVATE_MEMORIES_PER_AGENT);
+    addedPrivateMemories += Math.max(0, retained.length - prior.length);
+    skippedPrivateMemories += Math.max(0, merged.length - retained.length);
+    agentMemories[agentId] = retained;
+  }
+
+  const workspaces = mergeWorkspaceRows(current.agentWorkspaces, imported.agentWorkspaces);
+  const importedRunningTaskIds = new Set(imported.tasks.filter((task) => task.status === "running").map((task) => task.taskId));
+  const toolInvocations = imported.executionToolInvocations.map((item) =>
+    item.status === "started" && importedRunningTaskIds.has(item.taskId)
+      ? { ...item, status: "interrupted", endedAtUtc: importedAt }
+      : item);
+  const mergedToolInvocations = mergeKeyed(current.executionToolInvocations, toolInvocations, (item) => item.invocationId);
+  const mergedVerifications = mergeKeyed(current.executionVerifications, imported.executionVerifications, (item) => item.verificationId);
+  const mergedDispositions = mergeKeyed(current.executionClaimDispositions, imported.executionClaimDispositions, (item) => item.dispositionId);
+  const mergedTrace = mergeKeyed(current.taskTrace, imported.taskTrace, (item) => item.eventId);
+  const mergedMemories = mergeKeyed(current.memories, imported.memories, (item) => item.id);
+
+  const allCheckpoints = mergeKeyed(current.agentCheckpoints, imported.agentCheckpoints, (item) =>
+    item.checkpointId || [item.agentId, item.taskId, item.executionRunId ?? "", item.stepId, item.phase, item.attempt].join(":"));
+  const mergedCheckpoints = allCheckpoints.slice(0, MAX_CHECKPOINTS);
+  const skippedCheckpoints = Math.max(0, allCheckpoints.length - mergedCheckpoints.length);
+
+  const mergedState = {
+    ...current,
+    tasks,
+    taskTrace: mergedTrace,
+    memories: mergedMemories,
+    agentMemories,
+    agentCheckpoints: mergedCheckpoints,
+    agentWorkspaces: workspaces.rows,
+    executionToolInvocations: mergedToolInvocations,
+    executionVerifications: mergedVerifications,
+    executionClaimDispositions: mergedDispositions,
+  };
+
+  return {
+    state: mergedState,
+    counts: {
+      importedTasks: addedTasks,
+      importedTaskTraceEvents: Math.max(0, mergedTrace.length - (Array.isArray(current.taskTrace) ? current.taskTrace.length : 0)),
+      importedEvidenceMemories: Math.max(0, mergedMemories.length - (Array.isArray(current.memories) ? current.memories.length : 0)),
+      importedPrivateMemories: addedPrivateMemories,
+      skippedPrivateMemoriesForCapacity: skippedPrivateMemories,
+      importedCheckpoints: Math.max(0, mergedState.agentCheckpoints.length - (Array.isArray(current.agentCheckpoints) ? current.agentCheckpoints.length : 0)),
+      skippedCheckpointsForCapacity: skippedCheckpoints,
+      importedWorkspaceArtifacts: workspaces.addedArtifacts,
+      skippedWorkspacesForCapacity: workspaces.skippedWorkspaces,
+      skippedWorkspaceArtifactsForCapacity: workspaces.skippedArtifacts,
+      importedToolInvocations: Math.max(0, mergedToolInvocations.length - (Array.isArray(current.executionToolInvocations) ? current.executionToolInvocations.length : 0)),
+      importedRiskVerifications: Math.max(0, mergedVerifications.length - (Array.isArray(current.executionVerifications) ? current.executionVerifications.length : 0)),
+      importedOwnerDispositions: Math.max(0, mergedDispositions.length - (Array.isArray(current.executionClaimDispositions) ? current.executionClaimDispositions.length : 0)),
+      interruptedTasks: importedRunningTaskIds.size,
+      preservedExistingTaskCount: Math.max(0, imported.tasks.length - addedTasks),
+    },
+  };
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value, field) {
+  if (typeof value !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    throw new Error(field + " is not valid base64 data.");
+  }
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function deriveBackupKey(passphrase, salt, cryptoProvider) {
+  if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256) {
+    throw new Error("Use a recovery passphrase of at least 12 characters.");
+  }
+  const material = await cryptoProvider.subtle.importKey(
+    "raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"],
+  );
+  return cryptoProvider.subtle.deriveKey({
+    name: "PBKDF2", salt, iterations: KDF_ITERATIONS, hash: "SHA-256",
+  }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptEntityCoreRecoverySnapshot(inputSnapshot, passphrase, cryptoProvider = globalThis.crypto) {
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.getRandomValues !== "function") {
+    throw new Error("Web Crypto is unavailable; Entity Core recovery export is disabled.");
+  }
+  const snapshot = validateEntityCoreRecoverySnapshot(inputSnapshot, inputSnapshot?.accountId);
+  const plaintext = encoder.encode(JSON.stringify(snapshot));
+  if (plaintext.byteLength > MAX_BACKUP_BYTES) throw new Error("Entity Core recovery backup exceeds the 20 MB limit.");
+  const salt = cryptoProvider.getRandomValues(new Uint8Array(16));
+  const iv = cryptoProvider.getRandomValues(new Uint8Array(12));
+  const key = await deriveBackupKey(passphrase, salt, cryptoProvider);
+  const ciphertext = new Uint8Array(await cryptoProvider.subtle.encrypt({
+    name: "AES-GCM", iv, additionalData: encoder.encode(AAD), tagLength: 128,
+  }, key, plaintext));
+  const envelope = {
+    format: FORMAT,
+    version: VERSION,
+    encryption: {
+      algorithm: "AES-256-GCM",
+      kdf: "PBKDF2-SHA-256",
+      iterations: KDF_ITERATIONS,
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+    },
+    ciphertext: bytesToBase64(ciphertext),
+  };
+  return JSON.stringify(envelope);
+}
+
+export async function decryptEntityCoreRecoverySnapshot(input, passphrase, expectedAccountId, cryptoProvider = globalThis.crypto) {
+  if (!cryptoProvider?.subtle) throw new Error("Web Crypto is unavailable; Entity Core recovery import is disabled.");
+  const accountId = requireAccountId(expectedAccountId);
+  let envelope;
+  try {
+    const text = typeof input === "string" ? input : decoder.decode(input);
+    if (encoder.encode(text).byteLength > MAX_ENVELOPE_BYTES) throw new Error("Encrypted backup file exceeds the supported 20 MB payload limit.");
+    envelope = JSON.parse(text);
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "Backup file is not valid UTF-8 JSON.");
+  }
+  requireObject(envelope, "Encrypted backup");
+  const encryption = requireObject(envelope.encryption, "Backup encryption settings");
+  if (envelope.format !== FORMAT || envelope.version !== VERSION
+    || encryption.algorithm !== "AES-256-GCM" || encryption.kdf !== "PBKDF2-SHA-256"
+    || encryption.iterations !== KDF_ITERATIONS) {
+    throw new Error("This is not a supported encrypted DarkFinMo Entity Core backup.");
+  }
+  const salt = base64ToBytes(encryption.salt, "Backup salt");
+  const iv = base64ToBytes(encryption.iv, "Backup nonce");
+  const ciphertext = base64ToBytes(envelope.ciphertext, "Backup ciphertext");
+  if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 17 || ciphertext.length > MAX_BACKUP_BYTES + 16) {
+    throw new Error("Encrypted backup metadata or size is invalid.");
+  }
+  const key = await deriveBackupKey(passphrase, salt, cryptoProvider);
+  let plaintext;
+  try {
+    plaintext = await cryptoProvider.subtle.decrypt({
+      name: "AES-GCM", iv, additionalData: encoder.encode(AAD), tagLength: 128,
+    }, key, ciphertext);
+  } catch {
+    throw new Error("Backup could not be decrypted. Check the passphrase and file integrity.");
+  }
+  let snapshot;
+  try {
+    snapshot = JSON.parse(decoder.decode(plaintext));
+  } catch {
+    throw new Error("The decrypted backup payload is not valid UTF-8 JSON.");
+  }
+  return validateEntityCoreRecoverySnapshot(snapshot, accountId);
+}
+
+export function summarizeEntityCoreRecoverySnapshot(snapshot) {
+  const accountId = requireAccountId(snapshot?.accountId);
+  const valid = validateEntityCoreRecoverySnapshot(snapshot, accountId);
+  const state = valid.state;
+  return {
+    createdAt: valid.createdAt,
+    taskCount: state.tasks.length,
+    evidenceMemoryCount: state.memories.length,
+    privateMemoryCount: Object.values(state.agentMemories).reduce((total, rows) => total + rows.length, 0),
+    checkpointCount: state.agentCheckpoints.length,
+    workspaceCount: state.agentWorkspaces.length,
+    toolInvocationCount: state.executionToolInvocations.length,
+    riskVerificationCount: state.executionVerifications.length,
+    ownerDispositionCount: state.executionClaimDispositions.length,
+    interruptedTaskCount: state.tasks.filter((task) => task.status === "running").length,
+  };
+}
+
+export const ENTITY_CORE_RECOVERY_LIMITS = Object.freeze({
+  maxBackupBytes: MAX_BACKUP_BYTES,
+  kdfIterations: KDF_ITERATIONS,
+});
