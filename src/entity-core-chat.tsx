@@ -382,8 +382,26 @@ function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocu
 }
 
 async function loadEntityBrowserModelKernel() {
-  const module = await import("./browser-model-kernel");
-  return module.getBrowserModelKernel();
+  const request = createTimedAbortController(20_000);
+  let onTimeout: (() => void) | null = null;
+  try {
+    const module = await Promise.race([
+      import("./browser-model-kernel"),
+      new Promise<never>((_resolve, reject) => {
+        onTimeout = () => reject(new Error("Browser model runtime module import exceeded its 20-second safety limit."));
+        request.controller.signal.addEventListener("abort", onTimeout, { once: true });
+      }),
+    ]);
+    return module.getBrowserModelKernel();
+  } catch (caught) {
+    if (request.didTimeout()) {
+      throw new Error("Browser model runtime module import exceeded its 20-second safety limit. Retry after checking the connection.");
+    }
+    throw caught;
+  } finally {
+    if (onTimeout) request.controller.signal.removeEventListener("abort", onTimeout);
+    request.dispose();
+  }
 }
 
 const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
