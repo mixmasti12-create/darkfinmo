@@ -40,7 +40,7 @@ await page.addInitScript(() => {
         acquiredAt: null,
         releasedAt: null,
         granted: null,
-        stack: (new Error("Web Lock request origin")).stack?.split("\\n").slice(2, 14).join("\\n") ?? "",
+        stack: (new Error("Web Lock request origin")).stack?.split(/\\r?\\n/).slice(2, 14).join("\\n") ?? "",
       };
       window.__darkfinmoProfileLockObservations.push(observation);
       const observedCallback = async (lock) => {
