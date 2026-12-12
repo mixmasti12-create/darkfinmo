@@ -360,6 +360,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const state = await readConsistentState();
         const owned = (state.agentMemories?.[agentId] ?? [])
           .filter((item) => (item.accountId ?? null) === accountId);
+        const confirmedAccountId = await currentPrivateMemoryAccountId();
+        if (confirmedAccountId !== accountId) {
+          throw new Error("The signed-in account changed while reading private employee memory.");
+        }
         const scopedState = {
           ...state,
           agentMemories: { ...(state.agentMemories ?? {}), [agentId]: owned },
