@@ -524,7 +524,8 @@ test("Entity Core quick-load checks device capability and selects a conservative
   assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
   assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
   assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
-  assert.match(runtime, /navigator[^\n]*deviceMemory/);
+  assert.match(runtime, /deviceMemory\?: number/);
+  assert.match(runtime, /nav\?\.deviceMemory/);
   assert.match(runtime, /withCapabilityTimeout\(nav\.gpu\.requestAdapter\(\), 8_000/);
   assert.match(kernel, /runWithBrowserModelLoadDeadline/);
   assert.match(kernel, /addEventListener\("error"/);
