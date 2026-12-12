@@ -252,6 +252,7 @@ export async function runEntityCoreQuantStandardBenchmark(input) {
     modelInvocation: {
       invocationId: firstInvocation.invocationId,
       outputHash: firstInvocation.outputHash,
+      modelDigest: firstInvocation.modelDigest,
     },
     quantStandardBenchmarkArtifact: artifact,
     quantStandardBenchmarkArtifactHash: artifactHash,
@@ -310,7 +311,9 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
         executionRunId: task?.executionRunId,
         accountId,
         modelName: artifact?.modelName,
+        modelDigest: artifact?.modelDigest,
       })
+      && artifact.caseResults[index].modelInvocation.modelDigest === artifact?.modelDigest
       && matches[0].promptTemplateId === artifact.caseResults[index].modelInvocation.promptTemplateId
       && matches[0].outputHash === artifact.caseResults[index].modelInvocation.outputHash);
   const riskInvocationValid = riskInvocationRows.length === 1 && validInvocation(riskInvocationRows[0], {
