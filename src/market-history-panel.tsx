@@ -480,15 +480,18 @@ export function MarketHistoryPanel() {
   }, []);
 
   async function runResearch(rawQuery: string, exchangeId?: string | null) {
+    const previousRequest = activeResearchRequestRef.current;
+    previousRequest?.dispose();
+    previousRequest?.controller.abort();
+    activeResearchRequestRef.current = null;
+    setBusy(false);
     const cleanQuery = rawQuery.replace(/\s+/g, " ").trim();
     if (cleanQuery.length < 2 || cleanQuery.length > 220) {
       setError("Enter between 2 and 220 characters.");
       setReport(null);
+      setStatus("The previous search was stopped. Enter a query between 2 and 220 characters.");
       return;
     }
-    const previousRequest = activeResearchRequestRef.current;
-    previousRequest?.dispose();
-    previousRequest?.controller.abort();
     const request = createTimedAbortController(30_000);
     activeResearchRequestRef.current = request;
     setBusy(true);
