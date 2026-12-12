@@ -990,3 +990,27 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
   assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
   assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
 });
+
+test("Entity Core Finance & News Risk persists metadata-only source diversity without implying independence", async () => {
+  const [chat, checkpointCore, sourceDiversity] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-diversity.mjs", import.meta.url), "utf8"),
+  ]);
+  const financeRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const financeQuantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async", financeRiskStart);
+  assert.ok(financeRiskStart >= 0 && financeQuantRiskStart > financeRiskStart);
+  const riskHandler = chat.slice(financeRiskStart, financeQuantRiskStart);
+  assert.match(chat, /import \{\s*assessEntityCoreSourceDiversity,[\s\S]*?from "\.\/entity-core-source-diversity\.mjs"/);
+  assert.match(riskHandler, /assessEntityCoreSourceDiversity\(acceptedSources\)/);
+  assert.match(riskHandler, /sourceDiversitySummary/);
+  assert.match(riskHandler, /sourceDiversity,\s*\}/);
+  assert.match(riskHandler, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(checkpointCore, /sourceDiversity\?: \{/);
+  assert.match(checkpointCore, /domain_registry_diversity_only_not_publisher_independence/);
+  assert.match(checkpointCore, /rawSourceDiversity\.sourceIndependenceStatus === "not_assessed"/);
+  assert.match(sourceDiversity, /getFinanceSourceIdentityForUrl/);
+  assert.match(sourceDiversity, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /claimTruthStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /contentReuseRightsStatus: "not_assessed"/);
+});
