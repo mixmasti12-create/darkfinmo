@@ -1,4 +1,5 @@
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import { summarizeFinanceSourceDomainGroups } from "../agent-os/finance-source-identity.mjs";
 import {
   normalizeEntityCoreQuantSourceCandidateReview,
   normalizeEntityCoreQuantSourceSensitivity,
@@ -355,6 +356,7 @@ export interface EntityCapabilityCheckpointOutput {
     acceptedSourceCount: number;
     rejectedSourceCount: number;
     sourceClaimsIndependentlyVerified: false;
+    sourceDomainReview?: ReturnType<typeof summarizeFinanceSourceDomainGroups>;
   };
 }
 
@@ -1666,6 +1668,11 @@ function sanitizeCapabilityCheckpointOutput(
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
+  const expectedSourceDomainReview = summarizeFinanceSourceDomainGroups(sources);
+  const sourceDomainReview = rawAudit?.sourceDomainReview
+    && JSON.stringify(rawAudit.sourceDomainReview) === JSON.stringify(expectedSourceDomainReview)
+    ? expectedSourceDomainReview
+    : undefined;
   const audit = rawAudit
     && Number.isInteger(rawAudit.reviewedSourceCount)
     && rawAudit.reviewedSourceCount >= 0
@@ -1683,6 +1690,7 @@ function sanitizeCapabilityCheckpointOutput(
         acceptedSourceCount: rawAudit.acceptedSourceCount,
         rejectedSourceCount: rawAudit.rejectedSourceCount,
         sourceClaimsIndependentlyVerified: false as const,
+        ...(sourceDomainReview ? { sourceDomainReview } : {}),
       }
     : null;
   return {
