@@ -2,7 +2,7 @@ export interface EntityCoreVerifiedNewsConsumptionInput {
   task: {
     taskId: string;
     traceId: string;
-    executionRunId: string;
+    executionRunId: string | null;
     capabilityId: string;
   };
   accountId?: string | null;
