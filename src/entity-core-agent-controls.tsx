@@ -114,26 +114,12 @@ export function EntityCoreAgentControls() {
         });
       }
     };
-    let authSubscription: { unsubscribe: () => void } | null = null;
-    if (authConfigured && neonClient) {
-      try {
-        const authChanges = neonClient.auth.onAuthStateChange((_event, session) => {
-          activityAccountIdRef.current = normalizeEntityCoreAccountScope(session?.user?.id ?? null);
-          void refreshState().catch((cause) => {
-            if (mounted) setError(cause instanceof Error ? cause.message : "Employee activity could not be refreshed for this account.");
-          });
-        });
-        authSubscription = authChanges.data?.subscription ?? null;
-      } catch {
-        activityAccountIdRef.current = "";
-      }
-    } else {
-      activityAccountIdRef.current = null;
-    }
+    activityAccountIdRef.current = undefined;
     window.addEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onVisibility);
+    window.addEventListener("storage", onVisibility);
     void refreshState()
       .catch((cause) => {
         if (mounted) {
@@ -144,11 +130,11 @@ export function EntityCoreAgentControls() {
       .finally(() => { if (mounted) setLoading(false); });
     return () => {
       mounted = false;
-      authSubscription?.unsubscribe();
       window.removeEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onVisibility);
+      window.removeEventListener("storage", onVisibility);
     };
   }, []);
 
