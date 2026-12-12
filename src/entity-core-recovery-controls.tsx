@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
+import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 import {
   createEntityCoreRecoverySnapshot,
   decryptEntityCoreRecoverySnapshot,
@@ -67,11 +68,18 @@ export function EntityCoreRecoveryControls() {
       return;
     }
     setBusy("export");
+    let backupLock: { release: () => Promise<void> } | null = null;
     try {
       if (!inspectEntityPersistence().supported) {
         throw new Error("IndexedDB is unavailable. A durable Entity Core backup cannot be created from this browser.");
       }
       const accountId = await getSignedInAccountId();
+      // Keep the task state and its separate evidence stores at one stable
+      // profile point while the encrypted backup snapshot is assembled.
+      backupLock = await acquireEntityTaskExecutionLock({
+        taskId: "entity-core-recovery-backup",
+        traceId: "entity-core-recovery-backup-" + new Date().toISOString(),
+      });
       const [state, sidecars] = await Promise.all([
         loadEntityState(),
         readEntityCoreRecoverySidecars(accountId),
@@ -99,6 +107,11 @@ export function EntityCoreRecoveryControls() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core backup could not be created.");
     } finally {
+      if (backupLock) {
+        try { await backupLock.release(); } catch {
+          setError("Backup was created, but the browser profile lock could not be released cleanly. Reload this tab before continuing.");
+        }
+      }
       setBusy(null);
     }
   };
@@ -146,6 +159,8 @@ export function EntityCoreRecoveryControls() {
     resetMessages();
     setBusy("restore");
     try {
+      // The store-level restore API acquires the shared profile lock before
+      // validation or IndexedDB access, so every caller gets the same guard.
       const result = await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot, {
         getCurrentAccountId: async () => {
           try { return await getSignedInAccountId(); } catch { return null; }
@@ -281,8 +296,9 @@ export function EntityCoreRecoveryControls() {
 
       <p className="entity-core-recovery-footnote">
         Recovery is account-bound and encrypted with AES-256-GCM; the passphrase is not stored by DarkFinMo.
-        Before restoring, close other DarkFinMo tabs or windows and avoid starting new tasks until the import finishes.
-        The IndexedDB import is atomic, but a different open tab can later save stale in-memory state. Import merges
+        Export and restore use the same browser-profile lock as foreground task execution, so they are refused
+        while another tab is mutating Entity Core. Export reads task state and model/Quant evidence under one stable
+        profile lock. A successful restore notifies other tabs to reload the committed IndexedDB state. Import merges
         records without overwriting existing identities. Tasks that were running in the backup are restored as
         interrupted and are not re-executed. The recovery file includes account-bound tasks, referenced evidence,
         private employee memories, checkpoints, workspaces, tool receipts, task Risk verifications, owner claim
