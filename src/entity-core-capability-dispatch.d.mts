@@ -53,6 +53,11 @@ export function createEntityCoreCapabilityDispatchPlan(
   now?: Date,
 ): UniversalEntityExecutionPlan;
 
+export function normalizeEntityCoreCapabilityOutput(
+  outcome: EntityCoreCapabilityTaskOutcome | null | undefined,
+  executorId: string,
+): Record<string, unknown>;
+
 export function createEntityCoreCapabilityExecutor(
   options: EntityCoreCapabilityExecutorOptions,
 ): UniversalEntityExecutor;
