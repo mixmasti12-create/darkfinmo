@@ -527,8 +527,6 @@ function compactEvolutionReviewSnapshot(snapshot) {
     { name: "linkedMissionArtifacts", path: ["linkedMission", "artifacts"], initial: 6, minimum: 2, recent: true },
     { name: "linkedMissionVerifications", path: ["linkedMission", "verifications"], initial: 6, minimum: 2, recent: true },
     { name: "linkedMissionRiskVetoes", path: ["linkedMission", "riskVetoes"], initial: 4, minimum: 2, recent: true },
-    { name: "sourceReferences", path: ["availableSourceReferences"], initial: 32, minimum: 12, recent: false },
-    { name: "linkedMissionSourceReferences", path: ["linkedMission", "availableSourceReferences"], initial: 32, minimum: 12, recent: false },
   ];
   const available = {};
   for (const policy of policies) {
@@ -570,6 +568,48 @@ function compactEvolutionReviewSnapshot(snapshot) {
     }));
   }
 
+  const requiredReferenceKeys = new Set();
+  const addRequiredReference = (type, id) => {
+    if (typeof id === "string" && id.trim()) requiredReferenceKeys.add(type + ":" + id);
+  };
+  addRequiredReference("task", compact.task?.taskId);
+  for (const event of compact.trace ?? []) {
+    addRequiredReference("trace", event.eventId);
+    for (const evidenceId of event.evidenceRefs ?? []) addRequiredReference("evidence", evidenceId);
+  }
+  for (const checkpoint of compact.checkpoints ?? []) {
+    addRequiredReference("checkpoint", checkpoint.stageId);
+    for (const evidenceId of checkpoint.evidenceRefs ?? []) addRequiredReference("evidence", evidenceId);
+  }
+  for (const evidenceId of compact.task?.evidenceRefs ?? []) addRequiredReference("evidence", evidenceId);
+
+  const linkedReferenceFields = [
+    ["tasks", "mission-task", "taskId"],
+    ["runs", "mission-run", "runId"],
+    ["trace", "mission-trace", "traceId"],
+    ["evidence", "mission-evidence", "factId"],
+    ["calculations", "mission-calculation", "calcId"],
+    ["artifacts", "mission-artifact", "artifactId"],
+    ["verifications", "mission-verification", "verificationId"],
+    ["riskVetoes", "mission-veto", "vetoId"],
+  ];
+  for (const [collection, type, idField] of linkedReferenceFields) {
+    for (const row of compact.linkedMission?.[collection] ?? []) {
+      addRequiredReference(type, row[idField]);
+    }
+  }
+
+  const originalReferences = Array.isArray(snapshot.availableSourceReferences)
+    ? snapshot.availableSourceReferences : [];
+  compact.availableSourceReferences = originalReferences.filter((reference) =>
+    requiredReferenceKeys.has(reference.type + ":" + reference.id));
+  const originalLinkedReferences = Array.isArray(snapshot.linkedMission?.availableSourceReferences)
+    ? snapshot.linkedMission.availableSourceReferences : [];
+  if (compact.linkedMission) {
+    compact.linkedMission.availableSourceReferences = originalLinkedReferences.filter((reference) =>
+      requiredReferenceKeys.has(reference.type + ":" + reference.id));
+  }
+
   const coverage = {};
   for (const policy of policies) {
     const rows = valueAtPath(compact, policy.path);
@@ -580,8 +620,20 @@ function compactEvolutionReviewSnapshot(snapshot) {
       truncated: rows.length < available[policy.name],
     };
   }
+  coverage.sourceReferences = {
+    available: originalReferences.length,
+    included: compact.availableSourceReferences.length,
+    truncated: compact.availableSourceReferences.length < originalReferences.length,
+  };
+  if (compact.linkedMission) {
+    coverage.linkedMissionSourceReferences = {
+      available: originalLinkedReferences.length,
+      included: compact.linkedMission.availableSourceReferences.length,
+      truncated: compact.linkedMission.availableSourceReferences.length < originalLinkedReferences.length,
+    };
+  }
   compact.reviewContextCoverage = {
-    policy: "bounded-evidence-snapshot; full linked-mission receipt validated before prompt compaction",
+    policy: "bounded-evidence-snapshot; full linked-mission receipt validated before prompt compaction; references preserved for included evidence rows",
     ...coverage,
   };
 
