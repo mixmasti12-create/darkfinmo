@@ -51,6 +51,123 @@ function sourceMemory(id, content = "Reported revenue increased year over year."
   };
 }
 
+
+function modelInvocation({
+  invocationId,
+  agentId = "quant-strategist",
+  accountId = OWNER,
+  taskId = "task-owned-a",
+  executionRunId = "run-task-owned-a",
+  modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC",
+  outputHash = "sha256:" + "b".repeat(64),
+} = {}) {
+  return {
+    invocationId,
+    agentId,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId,
+    executionLocation: "browser",
+    taskId,
+    stepId: agentId === "risk-auditor" ? "quant-risk-review" : "quant-benchmark",
+    executionRunId,
+    accountId,
+    promptTemplateId: "entity-core.quant.synthetic.prompt.v1",
+    promptHash: "sha256:" + "a".repeat(64),
+    inputContractId: "entity-core.quant.synthetic.input.v1",
+    outputContractId: "entity-core.quant.synthetic.output.v1",
+    status: "succeeded",
+    outputHash,
+    durationMs: 42,
+    usage: { promptTokens: 100, generatedTokens: 50 },
+    safetyDisposition: "permitted",
+    recordedAt: NOW,
+  };
+}
+
+function qualifiedQuantReceipt(invocations) {
+  const taskId = "task-owned-a";
+  const runId = "run-task-owned-a";
+  const suiteId = "entity-core.quant-standard.synthetic";
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const modelDigest = "sha256:" + "d".repeat(64);
+  const artifactHash = "sha256:" + "e".repeat(64);
+  const caseResults = invocations.slice(0, 5).map((item, index) => ({
+    caseId: "case-" + (index + 1),
+    modelInvocation: { invocationId: item.invocationId, outputHash: item.outputHash },
+  }));
+  const artifact = {
+    sourceRuntime: "entity-core",
+    agentId: "quant-strategist",
+    capabilityId: "finance-news.direct-research",
+    workUnitType: "finance_calculation",
+    taskProfileId: "entity-core:finance-calculation",
+    complexity: "standard",
+    taskPurpose: "model_task_benchmark",
+    suiteId,
+    suiteVersion: 1,
+    modelName,
+    modelDigest,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    syntheticDataOnly: true,
+    taskId,
+    traceId: "trace-task-owned-a",
+    executionRunId: runId,
+    accountId: OWNER,
+    caseResults,
+    modelPassed: true,
+    recordedAt: NOW,
+  };
+  const riskReview = {
+    status: "passed",
+    passed: true,
+    reviewerAgentId: "risk-auditor",
+    sourceRuntime: "entity-core",
+    reviewScope: "task-benchmark-risk-review",
+    targetTaskId: taskId,
+    targetRunId: runId,
+    targetArtifactHash: artifactHash,
+    accountId: OWNER,
+    reviewedAt: NOW,
+    modelInvocation: {
+      invocationId: invocations[5].invocationId,
+      outputHash: invocations[5].outputHash,
+    },
+  };
+  return {
+    receiptId: taskId + ":" + runId + ":" + suiteId,
+    accountId: OWNER,
+    suiteId,
+    suiteVersion: 1,
+    sourceRuntime: "entity-core",
+    agentId: "quant-strategist",
+    taskType: null,
+    capabilityId: "finance-news.direct-research",
+    workUnitType: "finance_calculation",
+    taskProfileId: "entity-core:finance-calculation",
+    complexity: "standard",
+    modelName,
+    modelDigest,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    syntheticDataOnly: true,
+    modelPassed: true,
+    benchmarkTaskId: taskId,
+    benchmarkRunId: runId,
+    verificationId: "risk-verification-task-owned-a",
+    recordedAt: NOW,
+    reviewedAt: NOW,
+    artifactHash,
+    artifact,
+    riskReview,
+    status: "qualified",
+    qualified: true,
+    checksPassed: 5,
+    checksTotal: 5,
+  };
+}
+
 function fixtureState() {
   return {
     schemaVersion: 1,
@@ -291,3 +408,113 @@ test("recovery rejects task-scoped artifacts with a mismatched trace identity", 
   invalidToolReceipt.state.executionToolInvocations[0].traceId = "trace-for-another-task";
   assert.throws(() => validateEntityCoreRecoverySnapshot(invalidToolReceipt, OWNER), /unowned, unlinked or duplicated/);
 });
+
+test("recovery exports only account-owned Entity Core model invocations and Risk-qualified Quant receipts", () => {
+  const state = fixtureState();
+  state.tasks[0].executionRunId = "run-task-owned-a";
+  const invocations = Array.from({ length: 5 }, (_, index) => modelInvocation({
+    invocationId: "quant-invocation-" + (index + 1),
+    outputHash: "sha256:" + String(index + 1).repeat(64),
+  }));
+  invocations.push(modelInvocation({
+    invocationId: "risk-invocation-1",
+    agentId: "risk-auditor",
+    outputHash: "sha256:" + "f".repeat(64),
+  }));
+  const receipt = qualifiedQuantReceipt(invocations);
+  const sidecars = {
+    modelInvocations: [
+      ...invocations,
+      modelInvocation({ invocationId: "other-account", accountId: OTHER }),
+      modelInvocation({ invocationId: "unscoped", accountId: null }),
+      modelInvocation({ invocationId: "unlinked-task", taskId: "task-other" }),
+    ],
+    taskBenchmarkReceipts: [
+      receipt,
+      { ...receipt, receiptId: "other-owner", accountId: OTHER },
+      { ...receipt, receiptId: "foreign-runtime", sourceRuntime: "browser-agent-os" },
+      { ...receipt, receiptId: "unlinked-receipt", benchmarkTaskId: "task-other" },
+    ],
+  };
+  const snapshot = createEntityCoreRecoverySnapshot(state, OWNER, NOW, sidecars);
+  assert.deepEqual(snapshot.state.modelInvocations.map((item) => item.invocationId),
+    invocations.map((item) => item.invocationId));
+  assert.deepEqual(snapshot.state.taskBenchmarkReceipts.map((item) => item.receiptId), [receipt.receiptId]);
+  assert.equal(summarizeEntityCoreRecoverySnapshot(snapshot).modelInvocationCount, 6);
+  assert.equal(summarizeEntityCoreRecoverySnapshot(snapshot).taskBenchmarkReceiptCount, 1);
+});
+
+test("recovery sidecar validation rejects changed owner, task/run, cross-runtime and missing Quant lineage", () => {
+  const state = fixtureState();
+  state.tasks[0].executionRunId = "run-task-owned-a";
+  const invocations = Array.from({ length: 5 }, (_, index) => modelInvocation({
+    invocationId: "quant-validation-" + (index + 1),
+    outputHash: "sha256:" + String(index + 1).repeat(64),
+  }));
+  invocations.push(modelInvocation({
+    invocationId: "risk-validation",
+    agentId: "risk-auditor",
+    outputHash: "sha256:" + "f".repeat(64),
+  }));
+  const receipt = qualifiedQuantReceipt(invocations);
+  const snapshot = createEntityCoreRecoverySnapshot(state, OWNER, NOW, {
+    modelInvocations: invocations,
+    taskBenchmarkReceipts: [receipt],
+  });
+
+  const wrongOwner = structuredClone(snapshot);
+  wrongOwner.state.modelInvocations[0].accountId = OTHER;
+  assert.throws(() => validateEntityCoreRecoverySnapshot(wrongOwner, OWNER), /model invocation is unowned/);
+
+  const wrongRun = structuredClone(snapshot);
+  wrongRun.state.modelInvocations[0].executionRunId = "different-run";
+  assert.throws(() => validateEntityCoreRecoverySnapshot(wrongRun, OWNER), /model invocation is unowned/);
+
+  const foreignReceipt = structuredClone(snapshot);
+  foreignReceipt.state.taskBenchmarkReceipts[0].sourceRuntime = "browser-agent-os";
+  assert.throws(() => validateEntityCoreRecoverySnapshot(foreignReceipt, OWNER), /Quant benchmark receipt is unowned/);
+
+  const missingInvocation = structuredClone(snapshot);
+  missingInvocation.state.modelInvocations = missingInvocation.state.modelInvocations
+    .filter((item) => item.invocationId !== "risk-validation");
+  assert.throws(() => validateEntityCoreRecoverySnapshot(missingInvocation, OWNER), /missing its exact owner-bound Risk model invocation/);
+});
+
+test("v1 recovery files without the new sidecar fields remain valid and merge preserves existing ledger rows", () => {
+  const state = fixtureState();
+  state.tasks[0].executionRunId = "run-task-owned-a";
+  const invocations = Array.from({ length: 5 }, (_, index) => modelInvocation({
+    invocationId: "quant-legacy-" + (index + 1),
+    outputHash: "sha256:" + String(index + 1).repeat(64),
+  }));
+  invocations.push(modelInvocation({
+    invocationId: "risk-legacy",
+    agentId: "risk-auditor",
+    outputHash: "sha256:" + "f".repeat(64),
+  }));
+  const receipt = qualifiedQuantReceipt(invocations);
+  const snapshot = createEntityCoreRecoverySnapshot(state, OWNER, NOW, {
+    modelInvocations: invocations,
+    taskBenchmarkReceipts: [receipt],
+  });
+  const legacy = structuredClone(snapshot);
+  delete legacy.state.modelInvocations;
+  delete legacy.state.taskBenchmarkReceipts;
+  const validatedLegacy = validateEntityCoreRecoverySnapshot(legacy, OWNER);
+  assert.deepEqual(validatedLegacy.state.modelInvocations, []);
+  assert.deepEqual(validatedLegacy.state.taskBenchmarkReceipts, []);
+
+  const currentModel = { ...invocations[0], outputHash: "sha256:" + "c".repeat(64) };
+  const currentReceipt = { ...receipt, reviewedAt: "2026-12-12T02:00:00.000Z" };
+  const merged = mergeEntityCoreRecoverySnapshot({
+    modelInvocations: [currentModel],
+    taskBenchmarkReceipts: [currentReceipt],
+  }, snapshot, NOW);
+  assert.equal(merged.state.modelInvocations.length, 6);
+  assert.equal(merged.state.modelInvocations.find((item) => item.invocationId === currentModel.invocationId).outputHash, currentModel.outputHash);
+  assert.equal(merged.state.taskBenchmarkReceipts.length, 1);
+  assert.equal(merged.state.taskBenchmarkReceipts[0].reviewedAt, currentReceipt.reviewedAt);
+  assert.equal(merged.counts.importedModelInvocations, 5);
+  assert.equal(merged.counts.importedTaskBenchmarkReceipts, 0);
+});
+
