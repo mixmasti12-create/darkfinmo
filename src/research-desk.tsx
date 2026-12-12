@@ -91,14 +91,18 @@ export function ResearchDesk() {
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const cleanQuery = query.trim();
-    if (cleanQuery.length < 2) {
-      setError("Enter at least two characters.");
-      return;
-    }
     const previousRequest = activeRequest.current;
     previousRequest?.dispose();
     previousRequest?.controller.abort();
+    activeRequest.current = null;
+    setLoading(false);
+    const cleanQuery = query.trim();
+    if (cleanQuery.length < 2) {
+      setResults([]);
+      setError("Enter at least two characters.");
+      setNotice("The previous search was stopped. Enter a longer query.");
+      return;
+    }
     const request = createTimedAbortController(15_000);
     const controller = request.controller;
     activeRequest.current = request;
