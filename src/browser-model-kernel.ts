@@ -1,4 +1,5 @@
-import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
+import { CreateWebWorkerMLCEngine } from "@mlc-ai/web-llm/lib/web_worker.js";
+import { prebuiltAppConfig } from "@mlc-ai/web-llm/lib/config.js";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
