@@ -132,11 +132,12 @@ test("Browser Agent OS task intake, delegation, evidence cohorts and execution u
 });
 
 test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
-  const [home, chat, store, documents, css] = await Promise.all([
+  const [home, chat, store, documents, documentContract, css] = await Promise.all([
     read("src/entity-core-home.tsx"),
     read("src/entity-core-chat.tsx"),
     read("src/entity-chat-store.ts"),
     read("src/entity-core-documents.ts"),
+    read("src/entity-core-document-contract.mjs"),
     read("src/entity-core-chat.css"),
   ]);
   assert.match(home, /<EntityCoreChat \/>/);
@@ -178,7 +179,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(documents, /source-code/);
   assert.match(documents, /TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(documents, /binary NUL/);
-  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.match(documentContract, /maxFileBytes: 256 \* 1024/);
   assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
   assert.doesNotMatch(chat, /eval\(|new Function|child_process|spawn\(/);
   assert.match(css, /\.entity-chat-sidebar/);
