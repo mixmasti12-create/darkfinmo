@@ -2,6 +2,7 @@ import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
 import { broadcastEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
+import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 import {
   createEntityCoreRecoverySnapshot,
   decryptEntityCoreRecoverySnapshot,
@@ -146,7 +147,14 @@ export function EntityCoreRecoveryControls() {
     if (busy || !preparedSnapshot) return;
     resetMessages();
     setBusy("restore");
+    let recoveryLock: { release: () => Promise<void> } | null = null;
     try {
+      // Use the same profile-wide exclusion as foreground task execution. A
+      // restore must fail closed while another tab is mutating Entity Core.
+      recoveryLock = await acquireEntityTaskExecutionLock({
+        taskId: "entity-core-recovery-restore",
+        traceId: "entity-core-recovery-" + preparedSnapshot.createdAt,
+      });
       const result = await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot, {
         getCurrentAccountId: async () => {
           try { return await getSignedInAccountId(); } catch { return null; }
@@ -183,6 +191,11 @@ export function EntityCoreRecoveryControls() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core recovery could not be restored.");
     } finally {
+      if (recoveryLock) {
+        try { await recoveryLock.release(); } catch {
+          setError("Recovery completed, but the browser profile lock could not be released cleanly. Reload this tab before continuing.");
+        }
+      }
       setBusy(null);
     }
   };
