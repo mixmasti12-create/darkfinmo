@@ -22,6 +22,42 @@ await page.addInitScript(() => {
     },
   });
 
+  // Record actual profile-lock request origins without changing Web Locks
+  // ordering or ownership. This lets a failed owner-review test identify the
+  // operation that still owns the single-profile execution lane.
+  window.__darkfinmoProfileLockObservations = [];
+  const nativeLockRequest = navigator.locks.request.bind(navigator.locks);
+  Object.defineProperty(navigator.locks, "request", {
+    configurable: true,
+    value(name, optionsOrCallback, callbackMaybe) {
+      const options = typeof optionsOrCallback === "function" ? undefined : optionsOrCallback;
+      const callback = typeof optionsOrCallback === "function" ? optionsOrCallback : callbackMaybe;
+      const observation = {
+        name: String(name),
+        mode: options?.mode ?? "exclusive",
+        ifAvailable: options?.ifAvailable ?? null,
+        requestedAt: Date.now(),
+        acquiredAt: null,
+        releasedAt: null,
+        granted: null,
+        stack: (new Error("Web Lock request origin")).stack?.split("\\n").slice(2, 14).join("\\n") ?? "",
+      };
+      window.__darkfinmoProfileLockObservations.push(observation);
+      const observedCallback = async (lock) => {
+        observation.acquiredAt = Date.now();
+        observation.granted = Boolean(lock);
+        try {
+          return await callback(lock);
+        } finally {
+          observation.releasedAt = Date.now();
+        }
+      };
+      return options === undefined
+        ? nativeLockRequest(name, observedCallback)
+        : nativeLockRequest(name, options, observedCallback);
+    },
+  });
+
   class SyntheticEvolutionWorker extends EventTarget {
     constructor() {
       super();
@@ -846,6 +882,9 @@ try {
           ?.outerHTML.slice(0, 800) ?? null,
         lockState,
         mockCalls: window.__darkfinmoEvolutionMockCalls ?? [],
+        lockObservations: (window.__darkfinmoProfileLockObservations ?? [])
+          .filter((item) => item.name === "darkfinmo:entity-core:browser-profile-execution")
+          .slice(-16),
       };
     });
     throw new Error("Owner-triggered Evolution review did not persist. Attempts: "
