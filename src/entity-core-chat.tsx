@@ -24,6 +24,7 @@ import {
   recordEntityCoreTaskBenchmarkReceipt,
 } from "./autonomous-entity-store";
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -56,7 +57,7 @@ import {
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
-import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
+
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
 import {
   hashTaskBenchmarkArtifact,
@@ -8635,8 +8636,7 @@ export function EntityCoreChat() {
       if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
         throw new Error("Load an approved browser-local model in Model Centre before requesting an Entity Core v4 recommendation.");
       }
-      const { verifyBrowserModelLoaderAttestation } = await import("./browser-agent-os/model-artifact-identity.mjs");
-       const modelAttestation = await verifyBrowserModelLoaderAttestation(
+      const modelAttestation = await verifyBrowserModelLoaderAttestation(
         runtimeStatus.modelAttestation,
         runtimeStatus.modelId,
       );
@@ -8701,6 +8701,7 @@ export function EntityCoreChat() {
         ...(taskProfile.maxMedianLatencyMs !== undefined
           ? { maxMedianLatencyMs: taskProfile.maxMedianLatencyMs } : {}),
       };
+      const { recommendTaskModelsV4 } = await import("../agent-os/model-selection-policy-v4.mjs");
       const recommendation = recommendTaskModelsV4({
         agentId: entityModelRecommendationAgentId,
         taskProfile: taskProfileV4,
