@@ -19,7 +19,7 @@ function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
       .filter((record) => {
         if (!record || typeof record !== "object" || Array.isArray(record)) return false;
         if (record.accountId === undefined) return true; // legacy memory is isolated to the unscoped session
-        return typeof record.accountId === "string" && ACCOUNT_UUID.test(record.accountId);
+        return typeof record.accountId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(record.accountId);
       })
       .map((record) => record.accountId
         ? { ...record, accountId: record.accountId.toLowerCase() }
