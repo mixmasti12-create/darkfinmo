@@ -4927,6 +4927,9 @@ export function EntityCoreChat() {
 
       const executeFinanceNewsQuantCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
+        if (taskCapability === "finance-news.direct-research") {
+          await ensureFinanceNewsChildRestored(input.priorOutputs ?? []);
+        }
         restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
         try {
           if (taskCapability === "finance-news.direct-research"
@@ -5342,6 +5345,7 @@ export function EntityCoreChat() {
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
+        await ensureFinanceNewsChildRestored(priorOutputs);
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult || !researchAuditResult) {
@@ -5640,6 +5644,35 @@ export function EntityCoreChat() {
           "completed",
           { financeNewsChildReceipt } as unknown as EntityCapabilityCheckpointOutput,
         );
+      };
+
+      const ensureFinanceNewsChildRestored = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        if (financeNewsChildReceipt && financeNewsConsumptionResult && financeResearchResult && researchAuditResult) return;
+        const parentStep = priorOutputs.find((item) =>
+          item.stepId === "plan-finance-news-research" && item.agentId === "ux-intelligence");
+        const receipt = parentStep?.output?.financeNewsChildReceipt
+          && typeof parentStep.output.financeNewsChildReceipt === "object"
+          && !Array.isArray(parentStep.output.financeNewsChildReceipt)
+          ? parentStep.output.financeNewsChildReceipt as Record<string, unknown>
+          : null;
+        const requestedChildId = typeof receipt?.childTaskId === "string" ? receipt.childTaskId : null;
+        const children = (activeState.tasks ?? []).filter((item) =>
+          item.parentTaskId === activeTask.taskId
+            && item.assignedAgentId === "data-scout"
+            && item.taskType === "finance_research"
+            && item.capabilityId === "finance-news.direct-research");
+        const child = requestedChildId
+          ? children.find((item) => item.taskId === requestedChildId)
+          : children.length === 1 ? children[0] : undefined;
+        if (!child || children.length !== 1) {
+          throw new Error("Entity Core cannot resume downstream Finance & News work without exactly one persisted Data Scout child and its parent receipt.");
+        }
+        await restoreCompletedFinanceNewsChild(child);
+        if (!hasPassingFinanceNewsChildReceipt()) {
+          throw new Error("Entity Core reconstructed the child task but its parent/child Risk verification receipt did not pass.");
+        }
       };
 
       const executeFinanceNewsUxResearchCapability = async (input: UniversalEntityExecutorInput) => {
@@ -5963,6 +5996,7 @@ export function EntityCoreChat() {
         }
         const priorOutputs = input.priorOutputs ?? [];
         beginCapabilityExecution();
+        await ensureFinanceNewsChildRestored(priorOutputs);
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
@@ -6068,6 +6102,7 @@ export function EntityCoreChat() {
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
+        await ensureFinanceNewsChildRestored(priorOutputs);
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
@@ -6121,6 +6156,7 @@ export function EntityCoreChat() {
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
+        await ensureFinanceNewsChildRestored(priorOutputs);
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
