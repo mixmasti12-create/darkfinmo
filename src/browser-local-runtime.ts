@@ -14,15 +14,25 @@ export const COMPATIBLE_BROWSER_MODEL_ESTIMATED_VRAM_MB = 580;
 export const BROWSER_MODEL_PROBE_TIMEOUT_MS = 12_000;
 export const BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS = 15_000;
 
-export function selectBrowserModelId(shaderF16Available: boolean): string {
-  return shaderF16Available ? DEFAULT_BROWSER_MODEL_ID : COMPATIBLE_BROWSER_MODEL_ID;
+export function selectBrowserModelId(shaderF16Available: boolean, deviceMemoryGiB: number | null = null): string {
+  return shaderF16Available && deviceMemoryGiB !== null && deviceMemoryGiB >= 6
+    ? DEFAULT_BROWSER_MODEL_ID
+    : COMPATIBLE_BROWSER_MODEL_ID;
 }
+
+export function isBrowserModelWithinDeviceRecommendation(modelId: string, recommendedModelId: string): boolean {
+  const selected = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
+  const recommended = BROWSER_MODEL_CATALOG.find((item) => item.modelId === recommendedModelId);
+  return Boolean(selected && recommended && selected.estimatedVramMb <= recommended.estimatedVramMb);
+}
+
 export interface BrowserRuntimeStatus {
   supported: boolean;
   secureContext: boolean;
   webgpu: boolean;
   indexedDb: boolean;
   shaderF16Available: boolean;
+  deviceMemoryGiB: number | null;
   usageBytes: number | null;
   quotaBytes: number | null;
   reason: string | null;
@@ -116,7 +126,10 @@ export async function probeBrowserModelShardInPage(modelId = DEFAULT_BROWSER_MOD
 type WorkerReply = { id: number; kind: "progress" | "result" | "error" | "diagnostic"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; diagnostic?: BrowserModelProbe; error?: string };
 
 export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
-  const nav = typeof navigator === "undefined" ? null : navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features?: { has(name: string): boolean } } | null> } };
+  const nav = typeof navigator === "undefined" ? null : navigator as Navigator & {
+    deviceMemory?: number;
+    gpu?: { requestAdapter(): Promise<{ features?: { has(name: string): boolean } } | null> };
+  };
   const secureContext = Boolean(globalThis.isSecureContext);
   const indexedDb = typeof indexedDB !== "undefined";
   let webgpu = false;
@@ -132,6 +145,10 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
       shaderF16Available = Boolean(adapter?.features?.has("shader-f16"));
     } catch (error) { reason = error instanceof Error ? error.message.slice(0, 160) : "WebGPU adapter check failed."; }
   }
+  const deviceMemoryGiB = typeof nav?.deviceMemory === "number"
+    && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0
+    ? nav.deviceMemory
+    : null;
   let usageBytes: number | null = null;
   let quotaBytes: number | null = null;
   try {
@@ -145,17 +162,19 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
     if (typeof estimate?.quota === "number") quotaBytes = estimate.quota;
   } catch { /* Browser storage estimates are optional. */ }
   const supported = secureContext && indexedDb && webgpu && typeof Worker !== "undefined";
-  const recommendedModelId = selectBrowserModelId(shaderF16Available);
-  const compatibilityNote = webgpu && !shaderF16Available
-    ? "This GPU does not expose shader-f16. DarkFinMo recommends the compact SmolLM2 360M q4f32 model (~580 MB estimated VRAM). Llama 3.2 1B q4f32 (~1.1 GB estimated VRAM) remains selectable on devices with more headroom."
+  const recommendedModelId = selectBrowserModelId(shaderF16Available, deviceMemoryGiB);
+  const compatibilityNote = webgpu && recommendedModelId === COMPATIBLE_BROWSER_MODEL_ID
+    ? deviceMemoryGiB === null
+      ? "This browser does not report device memory. DarkFinMo recommends the compact SmolLM2 360M q4f32 model (~580 MB estimated VRAM) to reduce device pressure."
+      : "This browser reports " + deviceMemoryGiB + " GiB of device memory. DarkFinMo recommends the compact SmolLM2 360M model (~580 MB estimated VRAM) to reduce GPU memory pressure."
     : webgpu
-      ? "DarkFinMo recommends Llama 3.2 1B q4f16 (~879 MB estimated VRAM). SmolLM2 360M is available as a compact fallback."
+      ? "This browser reports at least 6 GiB of device memory and shader-f16 support. DarkFinMo recommends Llama 3.2 1B q4f16 (~879 MB estimated VRAM); the compact SmolLM2 model remains available."
       : null;
   if (!secureContext) reason = "Open DarkFinMo over HTTPS.";
   else if (!indexedDb) reason = "IndexedDB is unavailable in this browser.";
   else if (!webgpu && !reason) reason = "This browser or device has no compatible WebGPU adapter.";
   else if (typeof Worker === "undefined") reason = "Web Workers are unavailable.";
-  return { supported, secureContext, webgpu, indexedDb, shaderF16Available, usageBytes, quotaBytes, reason, recommendedModelId, compatibilityNote };
+  return { supported, secureContext, webgpu, indexedDb, shaderF16Available, deviceMemoryGiB, usageBytes, quotaBytes, reason, recommendedModelId, compatibilityNote };
 }
 
 export async function requestBrowserStoragePersistence(): Promise<boolean | null> {
