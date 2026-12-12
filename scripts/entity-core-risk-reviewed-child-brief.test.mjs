@@ -184,6 +184,7 @@ async function prepareValidHashes(input) {
     evidenceRefs: input.verifications[0].evidenceRefs,
   });
   input.riskOutput.entityCoreToolInvocation.outputHash = await digest(riskReviewOutput);
+  input.verifications[0].reviewerToolOutputHash = input.riskOutput.entityCoreToolInvocation.outputHash;
   input.toolInvocations.find((item) => item.invocationId === input.verifications[0].reviewerToolInvocationId).outputHash =
     input.riskOutput.entityCoreToolInvocation.outputHash;
   return input;
