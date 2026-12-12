@@ -284,8 +284,9 @@ test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 wi
 });
 
 test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
-  const [kernel, status, runtime, core, mission, entityConsole] = await Promise.all([
+  const [kernel, modelWorker, status, runtime, core, mission, entityConsole] = await Promise.all([
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
