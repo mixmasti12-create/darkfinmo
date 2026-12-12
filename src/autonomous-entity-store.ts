@@ -4,6 +4,7 @@ import type { EntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
 import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-os/task-benchmark-receipt-contract.mjs";
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
+import { broadcastEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 4;
@@ -491,6 +492,9 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
   });
 
   await requireCurrentOwner();
+  // Notify peer tabs before releasing the profile lock. Receivers reload the
+  // committed state while new task execution is still excluded.
+  broadcastEntityCoreStateInvalidation();
   return {
     supported: true,
     counts: merged.counts,
