@@ -151,7 +151,7 @@ function makeModelCentre(attestation, options = {}) {
         modelId: MODEL_ID,
         executionLocation: "browser",
         modelIdentityStatus: "verified",
-        modelArtifactIdentity,
+        modelArtifactIdentity: { ...modelArtifactIdentity },
         ...source,
         stepId: generateOptions.agentId === "quant-strategist"
           ? ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
@@ -431,4 +431,41 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
     sourceRuntime: "browser-agent-os",
   }, { now: new Date(Date.now() + 60_000), maxAgeDays: 30 });
   assert.equal(wrongRuntime.qualified, false);
+});
+
+
+test("Risk qualification fails when any persisted model invocation identity digest is changed", async () => {
+  const attestation = await createModelAttestation();
+  const modelCentre = makeModelCentre(attestation);
+  const listModelInvocations = makeInvocationLister(modelCentre);
+  const task = { ...TASK };
+  const quantResult = await runEntityCoreQuantStandardBenchmark({
+    task,
+    step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
+    context: CONTEXT,
+    modelCentre,
+    listModelInvocations,
+  });
+  const quantOutput = {
+    ...quantResult,
+    entityCoreToolInvocation: { invocationId: "entity-tool-quant", outputHash: sha256("quant tool result") },
+  };
+  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+    task,
+    step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
+    context: CONTEXT,
+    priorOutputs: [{ stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist", output: quantOutput }],
+    modelCentre,
+    listModelInvocations,
+  });
+  modelCentre.rows[0].modelArtifactIdentity.modelDigest = "sha256:" + "0".repeat(64);
+  const evaluation = await evaluateEntityCoreQuantStandardBenchmarkReview({
+    task,
+    quantOutput,
+    riskOutput: riskResult,
+    accountId: ACCOUNT_ID,
+    listModelInvocations,
+  });
+  assert.equal(evaluation.verificationStatus, "failed");
+  assert.equal(evaluation.checks.five_quant_invocations_present, false);
 });
