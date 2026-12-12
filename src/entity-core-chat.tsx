@@ -8301,7 +8301,7 @@ export function EntityCoreChat() {
         if (session.error) throw new Error("The current account could not be verified for this Evolution review.");
         const resolvedAccountId = normalizeEntityCoreAccountScope(session.data?.user?.id ?? null);
         if (resolvedAccountId === "") throw new Error("The signed-in account identity is invalid. Evolution review was not saved.");
-        sourceAccountId = resolvedAccountId;
+        sourceAccountId = resolvedAccountId ?? null;
       }
       if (normalizeEntityCoreAccountScope(task.canonicalAccountId ?? null) !== sourceAccountId) {
         throw new Error("This Entity Core task is not owned by the current signed-in account.");
