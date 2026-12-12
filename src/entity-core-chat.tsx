@@ -8303,9 +8303,8 @@ export function EntityCoreChat() {
         if (resolvedAccountId === "") throw new Error("The signed-in account identity is invalid. Evolution review was not saved.");
         sourceAccountId = resolvedAccountId;
       }
-      if (task.canonicalAccountId
-        && normalizeEntityCoreAccountScope(task.canonicalAccountId) !== sourceAccountId) {
-        throw new Error("This Entity Core task belongs to a different signed-in account.");
+      if (normalizeEntityCoreAccountScope(task.canonicalAccountId ?? null) !== sourceAccountId) {
+        throw new Error("This Entity Core task is not owned by the current signed-in account.");
       }
       const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
         workspace.agentId === "evolution-agent"
