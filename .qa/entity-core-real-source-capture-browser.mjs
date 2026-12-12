@@ -289,6 +289,13 @@ try {
     });
   });
 
+  // The real-source qualification intentionally runs without a signed-in
+  // owner account. Return an explicit signed-out session instead of allowing
+  // the fixture hostname to produce DNS failures during Evolution's owner gate.
+  await page.route("**/neondb/auth/get-session", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+  });
+
   await page.route("**/api/v1/intelligence/search*", async (route) => {
     const requestUrl = new URL(route.request().url());
     assert.match(requestUrl.searchParams.get("q") || "", /AAPL|Apple/i);
