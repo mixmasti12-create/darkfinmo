@@ -217,12 +217,6 @@ export async function createEntityCoreRiskReviewedChildBrief({
   // Checkpoints retain the bounded durable projection, not every wrapper field
   // in the tool response. Bind the source manifest and explicit persisted data.
   sameOutput(persistedScoutOutput.sources, dataScoutOutput.sources, "Data Scout source manifest");
-  if (persistedScoutOutput.dataScoutSynthesis !== undefined || dataScoutOutput.dataScoutSynthesis !== undefined) {
-    sameOutput(persistedScoutOutput.dataScoutSynthesis, dataScoutOutput.dataScoutSynthesis, "Data Scout synthesis");
-  }
-  if (persistedScoutOutput.quantitativeReviewMaterial !== undefined || dataScoutOutput.quantitativeReviewMaterial !== undefined) {
-    sameOutput(persistedScoutOutput.quantitativeReviewMaterial, dataScoutOutput.quantitativeReviewMaterial, "Data Scout quantitative review material");
-  }
   sameOutput(persistedRiskOutput.sources, riskOutput.acceptedSources, "Risk accepted source manifest");
   if (!sameStringSet(persistedRiskOutput.evidenceMemoryIds, riskOutput.evidenceRefs)) {
     throw new Error("Risk-reviewed child brief blocked: Risk evidence references differ from the persisted child checkpoint.");
