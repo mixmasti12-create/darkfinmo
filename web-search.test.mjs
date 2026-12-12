@@ -1,3 +1,4 @@
+import { readLimitedResponseText } from "./upstream-response-limits.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFreeWebSearchService } from "./web-search.mjs";
@@ -295,4 +296,50 @@ test("advertises the public RSS fallback and its news-only limitation", () => {
   assert.equal(status.googleNewsRssFallbackConfigured, true);
   assert.ok(status.directFallbacks.some((item) => item.name === "Google News RSS (news only)"));
   assert.ok(status.limitations.some((item) => /news-only fallback/i.test(item)));
+});
+
+
+test("public search response reader rejects oversized streams before buffering the full body", async () => {
+  let reads = 0;
+  let cancelled = false;
+  const response = {
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            reads += 1;
+            if (reads === 1) return { done: false, value: new Uint8Array([1, 2, 3]) };
+            if (reads === 2) return { done: false, value: new Uint8Array([4, 5, 6]) };
+            return { done: true, value: undefined };
+          },
+          cancel() { cancelled = true; return Promise.resolve(); },
+          releaseLock() {},
+        };
+      },
+    },
+  };
+  await assert.rejects(
+    readLimitedResponseText(response, 4, "test body too large"),
+    error => error.code === "upstream_response_too_large" && /test body too large/.test(error.message),
+  );
+  assert.equal(reads, 2, "reader must stop as soon as the byte limit is crossed");
+  assert.equal(cancelled, true);
+});
+
+test("public search response reader rejects a declared oversized body before reading", async () => {
+  let bodyRead = false;
+  const response = {
+    headers: { get: () => "1000" },
+    body: { cancel: () => Promise.resolve() },
+    text: async () => { bodyRead = true; return "large"; },
+  };
+  await assert.rejects(readLimitedResponseText(response, 8), /size limit/);
+  assert.equal(bodyRead, false);
+});
+
+test("public search response reader retains a bounded text fallback for simple fetch adapters", async () => {
+  const response = { headers: { get: () => null }, text: async () => "bounded response" };
+  assert.equal(await readLimitedResponseText(response, 64), "bounded response");
+  await assert.rejects(readLimitedResponseText(response, 4), error => error.code === "upstream_response_too_large");
 });

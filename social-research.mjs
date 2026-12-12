@@ -1,3 +1,5 @@
+import { readLimitedResponseText } from "./upstream-response-limits.mjs";
+
 const DEFAULT_BLUESKY_HOSTS = Object.freeze([
   "https://public.api.bsky.app",
   "https://api.bsky.app",
@@ -117,9 +119,9 @@ async function fetchJson(fetchImpl, url, timeoutMs) {
   if (contentType && !contentType.toLowerCase().includes("json")) {
     throw fail("invalid_upstream_response", "Public source returned a non-JSON response.", 502);
   }
-  const body = await response.text();
-  if (typeof body !== "string" || Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) {
-    throw fail("upstream_response_too_large", "Public source response exceeded the collection limit.", 502);
+  const body = await readLimitedResponseText(response, MAX_BODY_BYTES, "Public source response exceeded the collection limit.");
+  if (typeof body !== "string") {
+    throw fail("invalid_upstream_response", "Public source returned an invalid response body.", 502);
   }
   try {
     return JSON.parse(body);
