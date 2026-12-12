@@ -776,6 +776,7 @@ test("Data Scout Finance & News output preserves a bounded source manifest for e
     publishedAt: "2026-10-30T16:00:00.000Z",
     retrievedAt: "2026-12-12T21:00:00.000Z",
     pageRetrievedAt: "2026-12-12T21:01:00.000Z",
+    pageExcerptSha256: "sha256:" + "c".repeat(64),
     pageStatus: "retrieved-unverified",
   };
   const executor = createEntityCoreCapabilityExecutor({
@@ -799,6 +800,7 @@ test("Data Scout Finance & News output preserves a bounded source manifest for e
     publishedAt: source.publishedAt,
     retrievedAt: source.retrievedAt,
     pageRetrievedAt: source.pageRetrievedAt,
+    pageExcerptSha256: source.pageExcerptSha256,
     pageStatus: "retrieved-unverified",
   }]);
 });
