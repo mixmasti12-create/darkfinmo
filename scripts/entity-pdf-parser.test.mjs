@@ -214,3 +214,16 @@ test("Entity Core exposes the PDF size gate and extraction warnings in the pendi
   assert.match(chat, /entity-chat-file-warning/);
   assert.match(css, /\.entity-chat-file-warning/);
 });
+
+
+test("Entity Core defers PDF and Office parser modules until the matching document type is uploaded", async () => {
+  const dispatcher = await (await import("node:fs/promises")).readFile(
+    new URL("../src/entity-core-documents.ts", import.meta.url), "utf8",
+  );
+  assert.match(dispatcher, /import\("\.\/entity-pdf-parser\.ts"\)/);
+  assert.match(dispatcher, /import\("\.\/entity-office-parser\.ts"\)/);
+  assert.doesNotMatch(dispatcher, /^import\s+\{[^}]*analyzeEntityPdfDocument[^}]*\}\s+from/m);
+  assert.doesNotMatch(dispatcher, /^import\s+\{[^}]*analyzeEntityOfficeDocument[^}]*\}\s+from/m);
+  assert.match(dispatcher, /if \(isOffice\)\s*\{\s*return import/);
+  assert.match(dispatcher, /if \(isPdf\)\s*\{\s*return import/);
+});
