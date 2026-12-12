@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createTimedAbortController } from "./search-request-guard.mjs";
 import { listResearchEvidence, saveResearchEvidence, type ResearchEvidenceRecord } from "./workspace-store";
 import { FreeWebResearch } from "./free-web-research";
 import { SocialResearch } from "./social-research";
@@ -68,7 +69,14 @@ export function ResearchDesk() {
   const [savedMessage, setSavedMessage] = useState("");
   const [savedBusy, setSavedBusy] = useState(false);
   const [savingUrl, setSavingUrl] = useState("");
-  const activeRequest = useRef<AbortController | null>(null);
+  const activeRequest = useRef<ReturnType<typeof createTimedAbortController> | null>(null);
+
+  useEffect(() => () => {
+    const active = activeRequest.current;
+    activeRequest.current = null;
+    active?.dispose();
+    active?.controller.abort();
+  }, []);
 
   useEffect(() => {
     const clearAccountData = () => {
@@ -88,9 +96,12 @@ export function ResearchDesk() {
       setError("Enter at least two characters.");
       return;
     }
-    activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
+    const previousRequest = activeRequest.current;
+    previousRequest?.dispose();
+    previousRequest?.controller.abort();
+    const request = createTimedAbortController(15_000);
+    const controller = request.controller;
+    activeRequest.current = request;
     setLoading(true);
     setError("");
     setNotice("Searching Crossref metadata…");
@@ -104,6 +115,7 @@ export function ResearchDesk() {
         signal: controller.signal
       });
       const body = await response.json() as Partial<ResearchResponse> & { error?: string; message?: string };
+      if (controller.signal.aborted || activeRequest.current !== request) return;
       if (!response.ok) {
         throw new Error(typeof body.message === "string" ? body.message : "Scholarly metadata search is unavailable.");
       }
@@ -117,12 +129,21 @@ export function ResearchDesk() {
         ? "Found " + body.results.length + " metadata record(s). Open the original publisher or DOI record to verify each work."
         : "Crossref returned no matching metadata records. Try different terms or use the direct web-search options below.");
     } catch (caught) {
-      if (caught instanceof DOMException && caught.name === "AbortError") return;
+      if (controller.signal.aborted) {
+        if (request.didTimeout() && activeRequest.current === request) {
+          setResults([]);
+          setError("Scholarly search exceeded its 15-second time limit. Try again with a narrower query.");
+          setNotice("The stalled Crossref request was stopped. No result was invented.");
+        }
+        return;
+      }
+      if (activeRequest.current !== request) return;
       setResults([]);
       setError(caught instanceof Error ? caught.message : "The scholarly search could not be completed.");
       setNotice("Search failed. No result or publication date was invented.");
     } finally {
-      if (activeRequest.current === controller) {
+      request.dispose();
+      if (activeRequest.current === request) {
         activeRequest.current = null;
         setLoading(false);
       }
