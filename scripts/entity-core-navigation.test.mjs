@@ -92,3 +92,18 @@ test("Entity Core home uses the website-native core surface without a separate D
   assert.doesNotMatch(home, /NativeCompanionStatus|device-runner-native|device-runner-task-contract/);
   assert.doesNotMatch(home, /Device Runner|Termux Agent OS bearer token|Pair Termux model|Approve and queue task|Use Termux model/);
 });
+
+
+test("lazy workspace chunks time out and recover through a visible error boundary", async () => {
+  const main = await read("src/main.tsx");
+  const workspaceLazyLoads = (main.match(/loadWorkspaceChunk\("[^"]+"/g) ?? []);
+  assert.equal(workspaceLazyLoads.length, 10, "Every lazy workspace import must have a deadline");
+  assert.match(main, /WORKSPACE_CHUNK_TIMEOUT_MS = 60_000/);
+  assert.match(main, /runWithTimeout\(importer/);
+  assert.match(main, /class WorkspaceChunkErrorBoundary extends Component/);
+  assert.match(main, /static getDerivedStateFromError/);
+  assert.match(main, /role="alert"/);
+  assert.match(main, /Unable to load \{this\.props\.label\}/);
+  assert.match(main, /window\.location\.reload\(\)/);
+  assert.match(main, /<WorkspaceChunkErrorBoundary label=\{label\}>\s*<Suspense/);
+});
