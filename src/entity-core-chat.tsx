@@ -5640,7 +5640,25 @@ export function EntityCoreChat() {
             && item.taskType === "finance_research"
             && item.capabilityId === "finance-news.direct-research");
         if (existingChild) {
-          return restoreCompletedFinanceNewsChild(existingChild);
+          try {
+            return await restoreCompletedFinanceNewsChild(existingChild);
+          } catch (error) {
+            const currentChild = activeState.tasks?.find((item) => item.taskId === existingChild.taskId);
+            if (currentChild && ["created", "running"].includes(currentChild.status)) {
+              try {
+                activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+                  activeState,
+                  currentChild.taskId,
+                  "failed",
+                  { summary: error instanceof Error ? error.message : "The existing Data Scout child could not be safely resumed." },
+                ));
+                taskState = activeState;
+              } catch {
+                // Do not create a duplicate child when the existing child cannot be reconciled.
+              }
+            }
+            throw error;
+          }
         }
 
         const childPlan: EntityExecutionPlan = {
@@ -5901,7 +5919,7 @@ export function EntityCoreChat() {
         } catch (error) {
           if (childTaskId) {
             const currentChild = activeState.tasks?.find((item) => item.taskId === childTaskId);
-            if (currentChild?.status === "running") {
+            if (currentChild && ["created", "running"].includes(currentChild.status)) {
               activeState = await persistSharedEntityState(transitionEntityTaskRecord(
                 activeState,
                 childTaskId,
@@ -6019,7 +6037,9 @@ export function EntityCoreChat() {
           && verification.verificationStatus === "passed"
           && verification.reviewedToolInvocationId === receipt?.dataScoutInvocationId
           && verification.reviewedToolOutputHash === receipt?.dataScoutInvocationOutputHash
-          && verification.reviewerToolInvocationId === receipt?.riskInvocationId);
+          && verification.reviewerToolInvocationId === receipt?.riskInvocationId
+          && verification.reviewerToolOutputHash === receipt?.riskInvocationOutputHash
+          && verification.claimsIndependentlyVerified === false);
       };
 
       const executeFinanceNewsCommanderRiskAuditCapability = async (
