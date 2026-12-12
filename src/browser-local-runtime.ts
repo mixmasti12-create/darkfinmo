@@ -216,7 +216,9 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   }
 
   private failDiagnosticWorker(worker: Worker, failure: Error): void {
-    if (this.probeWorker === worker) this.probeWorker = null;
+    // A late event from a retired worker must not cancel a newer retry.
+    if (this.probeWorker !== worker) return;
+    this.probeWorker = null;
     try { worker.terminate(); } catch { /* A failed diagnostic worker is never reused. */ }
     for (const pending of this.probePending.values()) {
       clearTimeout(pending.timer);
