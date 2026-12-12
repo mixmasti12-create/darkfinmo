@@ -700,7 +700,7 @@ test("canonical outbox recovery and startup hydration serialize all snapshot wri
   const startupEnd = chat.indexOf("void listEntityChatConversations()", startupStart);
   const startup = chat.slice(startupStart, startupEnd);
   const visibleHydration = startup.indexOf("const visibleState = await loadEntityState()");
-  const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
+  const startupLock = startup.indexOf("recoveryLock = await acquireEntityTaskExecutionLock(");
   const recoveryRead = startup.indexOf("const state = await loadEntityState()", startupLock);
   const recoveryMutation = startup.indexOf("interruptUnfinishedEntityTasks(state", recoveryRead);
   assert.ok(visibleHydration >= 0 && startupLock > visibleHydration
