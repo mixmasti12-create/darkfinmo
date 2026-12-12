@@ -387,17 +387,18 @@ try {
   // replaces the active progress view.
   const deadline = Date.now() + 90_000;
   let result = await readFinanceTask();
-  while (!result || ["created", "running"].includes(result.task.status)) {
+  while (!result?.task || ["created", "running"].includes(result.task.status)) {
     if (Date.now() >= deadline) break;
     await page.waitForTimeout(300);
     result = await readFinanceTask();
   }
-  if (!result || result.task.status !== "completed") {
+  if (!result?.task || result.task.status !== "completed") {
     throw new Error("Real-source Finance & News task did not complete. Bounded diagnostics: "
       + JSON.stringify({
         calls,
         pageErrors,
         task: result?.task ?? null,
+        recentTasks: result?.recentTasks ?? [],
         checkpoints: result?.checkpoints ?? [],
         bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-1_000),
       }));
