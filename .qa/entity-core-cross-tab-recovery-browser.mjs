@@ -63,8 +63,9 @@ try {
       throw new Error("The Entity Core recovery acceptance runtime did not initialize.");
     }
     const timestamp = new Date(fixtureTime);
-    const makeId = (prefix, taskId) => prefix + "-" + taskId;
     const createCompletedTask = (state, taskId) => {
+      let idSequence = 0;
+      const makeId = (prefix) => prefix + "-" + taskId + "-" + (++idSequence);
       const created = runtime.createEntityTaskRecord(state, {
         taskId,
         traceId: "trace-" + taskId,
@@ -73,15 +74,15 @@ try {
         domain: "finance-news",
         capabilityId: "finance-news.direct-research",
         complexity: "standard",
-      }, timestamp, (prefix) => makeId(prefix, taskId));
+      }, timestamp, makeId);
       let next = runtime.transitionEntityTaskRecord(created.state, taskId, "running", {
         summary: "A completed fixture task for the cross-tab recovery test.",
         executionRunId: "run-" + taskId,
-      }, timestamp, (prefix) => makeId(prefix, taskId));
+      }, timestamp, makeId);
       next = runtime.transitionEntityTaskRecord(next, taskId, "completed", {
         summary: "Persisted completed fixture task " + taskId,
         evidenceMemoryIds: [],
-      }, timestamp, (prefix) => makeId(prefix, taskId));
+      }, timestamp, makeId);
       return {
         ...next,
         tasks: next.tasks.map((task) => task.taskId === taskId
