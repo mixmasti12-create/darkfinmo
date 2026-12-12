@@ -9,6 +9,97 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 page.setDefaultTimeout(25_000);
+
+// This acceptance stubs only the browser Worker boundary for the separate
+// owner-triggered Evolution review. It does not download or execute a model.
+// The five-specialist finance mission below still captures the actual SEC page.
+await page.addInitScript(() => {
+  window.__darkfinmoEvolutionMockCalls = [];
+  Object.defineProperty(navigator, "gpu", {
+    configurable: true,
+    value: {
+      requestAdapter: async () => ({ features: { has: () => false } }),
+    },
+  });
+
+  class SyntheticEvolutionWorker extends EventTarget {
+    constructor() {
+      super();
+      this.closed = false;
+    }
+
+    postMessage(message) {
+      const respond = (content) => {
+        if (this.closed) return;
+        this.dispatchEvent(new MessageEvent("message", {
+          data: { kind: "return", uuid: message?.uuid, content },
+        }));
+      };
+
+      window.setTimeout(() => {
+        if (message?.type === "darkfinmo-browser-model-load") {
+          respond(null);
+          return;
+        }
+        if (message?.kind === "chatCompletionNonStreaming") {
+          const messages = message.content?.request?.messages ?? [];
+          const system = messages.find((item) => item.role === "system")?.content ?? "";
+          let role;
+          let payload;
+          if (system.includes("You are Commander conducting")) {
+            role = "commander";
+            payload = {
+              summary: "The completed Finance & News task retained the captured source and its review checkpoints.",
+              diagnosticThemes: ["Source-verification caveats remain explicit in the saved report."],
+            };
+          } else if (system.includes("You are Evolution Agent")) {
+            role = "evolution-agent";
+            payload = {
+              summary: "The published report keeps its source-verification limitations visible, and the UX review is persisted separately.",
+              recommendations: [{
+                title: "Keep verification gaps prominent in owner review",
+                observation: "The report retains explicit source-verification caveats and a separate UX review checkpoint.",
+                recommendation: "Keep a concise source-verification gap note adjacent to the owner-facing report review.",
+                targetAgentId: "ux-intelligence",
+                sourceReferences: [
+                  { type: "checkpoint", id: "finance-report-ux-review" },
+                  { type: "checkpoint", id: "finance-report-published" },
+                ],
+              }],
+            };
+          } else if (system.includes("You are Risk Auditor separately assessing")) {
+            role = "risk-auditor";
+            payload = {
+              passed: true,
+              explanation: "This narrow presentation recommendation is grounded in the exact UX review and published-report checkpoints.",
+              objections: [],
+            };
+          } else {
+            role = "unexpected";
+            payload = { error: "Unexpected model role in Evolution acceptance." };
+          }
+          window.__darkfinmoEvolutionMockCalls.push(role);
+          respond({
+            choices: [{ message: { content: JSON.stringify(payload) } }],
+            usage: { prompt_tokens: 24, completion_tokens: 18 },
+          });
+          return;
+        }
+        if (message?.kind === "unload") respond(null);
+      }, 0);
+    }
+
+    terminate() {
+      this.closed = true;
+    }
+  }
+
+  Object.defineProperty(window, "Worker", {
+    configurable: true,
+    writable: true,
+    value: SyntheticEvolutionWorker,
+  });
+});
 const pageErrors = [];
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -147,6 +238,18 @@ async function readFinanceTask() {
         memories,
         verifications,
         invocations,
+        evolutionArtifacts: (state?.agentWorkspaces ?? [])
+          .filter((workspace) => workspace.agentId === "evolution-agent"
+            && workspace.taskId === task.taskId
+            && workspace.traceId === task.traceId)
+          .flatMap((workspace) => workspace.artifacts ?? [])
+          .filter((artifact) => artifact.stepId === "evolution-review")
+          .map((artifact) => ({
+            title: artifact.title,
+            stepId: artifact.stepId,
+            content: artifact.content,
+            evidenceRefs: artifact.evidenceRefs ?? [],
+          })),
         traceEvents: traceEvents.map((event) => ({
           eventType: event.orchestrationEventType,
           agentId: event.agentId,
@@ -591,7 +694,47 @@ try {
     "Evolution must remain owner-triggered and unavailable until the owner loads the browser-local model.");
   assert.match(await page.locator(".entity-chat-model").innerText(), /No model loaded/i);
 
-  console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; all records survived same-profile reload. Evolution remained a separate, disabled owner action because no local model was loaded. Search discovery was a fixed test input. This does not establish claim truth, publisher authenticity, source independence, forecast quality, reuse rights, or a human owner completing Evolution review.");
+  // The owner now explicitly loads the browser-local Model Centre. The test
+  // Worker returns deterministic fixture responses so the real Entity Core
+  // review, provenance checks, Risk gate and workspace persistence are exercised
+  // without downloading weights or representing the fixture as real inference.
+  const loadModel = page.getByRole("button", { name: "Load local model", exact: true });
+  await loadModel.waitFor({ state: "visible" });
+  await loadModel.click();
+  await page.getByText("Browser-local model ready", { exact: true }).waitFor({ state: "visible" });
+
+  const readyEvolutionAction = page.getByRole("button", { name: "Review with Evolution Agent", exact: true });
+  await readyEvolutionAction.waitFor({ state: "visible" });
+  assert.equal(await readyEvolutionAction.isDisabled(), false,
+    "The owner review action must become available only after the explicit local-model load.");
+  await readyEvolutionAction.click();
+  await page.getByRole("button", { name: "Evolution review saved", exact: true }).waitFor({ state: "visible" });
+
+  const afterEvolution = await readFinanceTask();
+  assert.equal(afterEvolution.task.taskId, beforeReload.task.taskId,
+    "Evolution must review the same completed Finance & News task.");
+  assert.equal(afterEvolution.task.traceId, beforeReload.task.traceId,
+    "Evolution must remain bound to the same task trace.");
+  assert.equal(afterEvolution.evolutionArtifacts.length, 2,
+    "Evolution must persist the diagnosis and one Risk-reviewed advisory proposal.");
+  assert.ok(afterEvolution.evolutionArtifacts.some((artifact) =>
+    artifact.title === "Post-task diagnosis" && artifact.stepId === "evolution-review"));
+  const proposalArtifact = afterEvolution.evolutionArtifacts.find((artifact) =>
+    artifact.title === "Improvement proposal 1: Keep verification gaps prominent in owner review");
+  assert.ok(proposalArtifact, "The Risk-reviewed proposal must be persisted in Evolution Agent's workspace.");
+  assert.ok(proposalArtifact.evidenceRefs.includes("checkpoint:finance-report-ux-review")
+    || proposalArtifact.evidenceRefs.includes("finance-report-ux-review"),
+    "The proposal must preserve its exact task checkpoint reference.");
+  assert.match(afterEvolution.evolutionArtifacts[0].content, /No follow-up task was created or executed/i);
+
+  const syntheticEvolutionCalls = await page.evaluate(() => window.__darkfinmoEvolutionMockCalls ?? []);
+  assert.deepEqual(syntheticEvolutionCalls, ["commander", "evolution-agent", "risk-auditor"],
+    "Evolution must record distinct Commander diagnosis, Evolution assessment and independent Risk review calls.");
+  assert.equal(afterEvolution.traceEvents.some((event) => event.agentId === "evolution-agent"), false,
+    "The post-task Evolution review must stay outside ordinary specialist mission dispatch.");
+  assert.deepEqual(pageErrors, [], "The owner-triggered Evolution review must not emit uncaught application errors.");
+
+  console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
     sourceUrl: secRelease.url,
     sourcePageHash: secRelease.pageExcerptSha256,
