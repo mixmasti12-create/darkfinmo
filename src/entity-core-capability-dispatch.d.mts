@@ -15,7 +15,7 @@ export interface EntityCoreCapabilityDispatchInput {
   selectedAgentIds?: EntityCoreAgentId[];
 }
 
-export interface EntityCoreCapabilityTaskOutcome {
+export interface EntityCoreCapabilityTaskOutcome extends Record<string, unknown> {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
