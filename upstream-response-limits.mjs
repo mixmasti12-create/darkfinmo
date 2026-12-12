@@ -1,3 +1,9 @@
+function cancelWithoutWaiting(cancel) {
+  try {
+    void Promise.resolve(cancel()).catch(() => {});
+  } catch {}
+}
+
 export async function readLimitedResponseText(response, maxBytes, message = "Upstream response exceeded its size limit.") {
   if (!response || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     throw new TypeError("A response and a positive integer byte limit are required.");
@@ -10,7 +16,7 @@ export async function readLimitedResponseText(response, maxBytes, message = "Ups
   };
   const declaredLength = Number(response.headers?.get?.("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    try { void response.body?.cancel?.(); } catch {}
+    cancelWithoutWaiting(() => response.body?.cancel?.());
     throw error();
   }
 
@@ -31,7 +37,7 @@ export async function readLimitedResponseText(response, maxBytes, message = "Ups
       const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
       totalBytes += chunk.byteLength;
       if (totalBytes > maxBytes) {
-        try { void reader.cancel().catch(() => {}); } catch {}
+        cancelWithoutWaiting(() => reader.cancel());
         throw error();
       }
       chunks.push(chunk);
