@@ -63,3 +63,46 @@ test("source diversity has an explicit empty-source state", () => {
   assert.equal(result.uniqueHostCount, 0);
   assert.equal(result.status, "no_sources");
 });
+
+
+test("source diversity separates retrieved-but-unverified pages from search-snippet-only leads", () => {
+  const result = assessEntityCoreSourceDiversity([
+    { url: "https://www.reuters.com/world/retrieved", pageStatus: "retrieved-unverified" },
+    { url: "https://www.sec.gov/Archives/snippet", pageStatus: "search-snippet-only" },
+    { url: "https://example.test/story", pageStatus: "search-snippet-only" },
+    { url: "https://example.test/story", pageStatus: "retrieved-unverified" },
+    { url: "https://unknown.test/legacy", pageStatus: null },
+  ]);
+
+  assert.equal(result.sourceCount, 4, "capture counts are based on unique accepted HTTPS URLs.");
+  assert.equal(result.retrievedPageCount, 1,
+    "A retrieved page remains explicitly unverified and is counted only once.");
+  assert.equal(result.snippetOnlyCount, 2);
+  assert.equal(result.unclassifiedCount, 1,
+    "Missing legacy page status must not be misreported as a search snippet or captured page.");
+  assert.equal(result.captureCoverageStatus, "unclassified_capture_status");
+  assert.equal(result.publisherAuthenticityStatus, "not_assessed");
+  assert.equal(result.documentAuthorshipStatus, "not_assessed");
+  assert.equal(result.sourceIndependenceStatus, "not_assessed");
+  assert.equal(result.claimTruthStatus, "not_assessed");
+  assert.equal(result.contentReuseRightsStatus, "not_assessed");
+});
+
+test("source diversity reports all-retrieved and all-snippet capture states", () => {
+  const retrieved = assessEntityCoreSourceDiversity([
+    { url: "https://www.reuters.com/a", pageStatus: "retrieved-unverified" },
+    { url: "https://www.sec.gov/b", pageStatus: "retrieved-unverified" },
+  ]);
+  const snippets = assessEntityCoreSourceDiversity([
+    { url: "https://www.reuters.com/a", pageStatus: "search-snippet-only" },
+  ]);
+
+  assert.equal(retrieved.captureCoverageStatus, "all_pages_retrieved_unverified");
+  assert.equal(retrieved.retrievedPageCount, 2);
+  assert.equal(retrieved.snippetOnlyCount, 0);
+  assert.equal(retrieved.unclassifiedCount, 0);
+  assert.equal(snippets.captureCoverageStatus, "all_search_snippet_only");
+  assert.equal(snippets.retrievedPageCount, 0);
+  assert.equal(snippets.snippetOnlyCount, 1);
+  assert.equal(snippets.unclassifiedCount, 0);
+});
