@@ -281,7 +281,7 @@ try {
         taskId,
         traceId: "trace-" + taskId,
         conversationId: "conversation-" + taskId,
-        query: "Review the destination profile's existing local task.",
+        query: "Research RBI monetary policy and review the destination profile's existing local task.",
         domain: "finance-news",
         capabilityId: "finance-news.direct-research",
         complexity: "standard",
