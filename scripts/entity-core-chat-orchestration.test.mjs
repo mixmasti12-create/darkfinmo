@@ -1099,3 +1099,35 @@ test("Entity Core Finance & News Risk persists metadata-only source diversity wi
   assert.match(sourceDiversity, /claimTruthStatus: "not_assessed"/);
   assert.match(sourceDiversity, /contentReuseRightsStatus: "not_assessed"/);
 });
+
+
+test("Entity Core performs handoff network reads outside the profile lock and commits against a fresh snapshot", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const syncEnd = chat.indexOf("\n\n  const persist =", syncStart);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart, "The handoff synchronizer must remain a bounded Entity Core helper.");
+  const synchronizer = chat.slice(syncStart, syncEnd);
+  const inboxRead = synchronizer.indexOf('"/messages?system=entity-core&limit=150"');
+  const missionRead = synchronizer.indexOf('}>("/missions?limit=200")');
+  const lockAcquire = synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock");
+  const freshSnapshot = synchronizer.indexOf("const currentState = await loadEntityState() ?? loadedState;");
+  const localPersist = synchronizer.indexOf("persistSharedEntityState(next)");
+  assert.ok(inboxRead >= 0 && missionRead > inboxRead && lockAcquire > missionRead,
+    "Coordination-bus and Browser Agent OS reads must finish before the Entity Core profile lock is acquired.");
+  assert.ok(freshSnapshot > lockAcquire && localPersist > freshSnapshot,
+    "The synchronizer must reload the latest Entity Core snapshot under the lock before persisting a reconciliation.");
+  assert.match(synchronizer, /finally\s*\{\s*if \(syncLock\)[\s\S]*?await syncLock\.release\(\)/);
+
+  const startupStart = chat.indexOf('taskId: "entity-core-startup-recovery"');
+  const startupRelease = chat.indexOf("await recoveryLock.release()", startupStart);
+  const startupSync = chat.indexOf("await synchronizeAcceptedFinanceHandoffs(recovered)", startupStart);
+  assert.ok(startupStart >= 0 && startupRelease > startupStart && startupSync > startupRelease,
+    "Startup recovery must release its local snapshot lock before optional cross-runtime handoff reconciliation.");
+
+  const refreshStart = chat.indexOf("const refreshMissionProgress = () =>");
+  const refreshEnd = chat.indexOf("\n    };", refreshStart);
+  assert.ok(refreshStart >= 0 && refreshEnd > refreshStart);
+  const refresh = chat.slice(refreshStart, refreshEnd);
+  assert.doesNotMatch(refresh, /acquireEntityTaskExecutionLock/,
+    "Mission refresh must use the synchronizer's short commit lock, not hold a profile lock across remote reads.");
+});
