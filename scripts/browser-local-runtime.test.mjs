@@ -249,6 +249,10 @@ test("browser-local model initialization has a 15-minute hard ceiling and stops 
   );
   assert.equal(stopped, 1);
   assert.equal(MAX_BROWSER_MODEL_LOAD_MS, 900_000);
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.match(kernel, /runWithBrowserModelLoadDeadline\(\s*async \(\) => \{ await previousEngine\.unload\(\)\.catch\(\(\) => undefined\); \}/);
+  assert.match(kernel, /stopBrowserModelWorkerAfterLoadDeadline\(previousWorker, 15_000\)/);
+  assert.match(kernel, /Browser model loading or cleanup exceeded its/);
 });
 
 test("browser-local model load deadline preserves successful startup and provider failures", async () => {
