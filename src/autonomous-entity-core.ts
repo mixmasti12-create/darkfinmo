@@ -466,6 +466,8 @@ export interface EntityMemoryItem {
 }
 export interface EntityAgentMemoryItem extends EntityMemoryItem {
   evidenceRefs: string[];
+  /** Private-memory owner boundary; absent legacy records are not shared with signed-in accounts. */
+  accountId?: string;
 }
 export interface EntityAgentMemoryDraft {
   title: string;
@@ -2591,6 +2593,7 @@ export function appendEntityResearchMemories(
 
 export const ENTITY_MAX_AGENT_MEMORIES = 80;
 export const ENTITY_MAX_AGENT_CHECKPOINTS = 480;
+const ENTITY_AGENT_ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ENTITY_AGENT_IDS = new Set<EntityCoreAgentId>([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -2760,8 +2763,13 @@ export function appendEntityAgentMemories(
   drafts: readonly EntityAgentMemoryDraft[],
   retrievedAt: string,
   makeId: (prefix: string) => string = defaultId,
+  accountId?: string | null,
 ): EntityState {
   const owner = requireEntityAgentId(agentId);
+  const scopedAccountId = accountId == null ? null : cleanText(accountId, 80).toLowerCase();
+  if (scopedAccountId && !ENTITY_AGENT_ACCOUNT_UUID.test(scopedAccountId)) {
+    throw new Error("Private employee memory requires a canonical signed-in account UUID.");
+  }
   if (!Array.isArray(drafts) || drafts.length > 6) {
     throw new Error("An agent may append no more than six private memory records at once.");
   }
@@ -2778,8 +2786,8 @@ export function appendEntityAgentMemories(
         : [...new Set<string>((draft.evidenceRefs as string[]).map((item: string) => cleanText(item, 180)))]
       : [];
     const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
-    if (current.some((item) =>
-      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
+    if (current.some((item) => (item.accountId ?? null) === scopedAccountId
+      && [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
     )) continue;
     current.push({
       id: makeId("agent-memory"),
@@ -2792,6 +2800,7 @@ export function appendEntityAgentMemories(
       verification: "internal-reflection",
       recordedAt,
       evidenceRefs,
+      ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
     });
   }
   const agentMemories = {
