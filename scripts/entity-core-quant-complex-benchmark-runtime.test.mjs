@@ -428,6 +428,7 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
     reviewerRunId: TASK.executionRunId,
     reviewerInvocationId: riskResult.quantComplexBenchmarkRiskReview.modelInvocation.invocationId,
     reviewerOutputHash: riskResult.quantComplexBenchmarkRiskReview.modelInvocation.outputHash,
+    reviewerModelDigest: riskResult.quantComplexBenchmarkRiskReview.modelInvocation.modelDigest,
     targetArtifactHash: artifactHash,
     reviewedAt: riskResult.quantComplexBenchmarkRiskReview.reviewedAt,
   };
