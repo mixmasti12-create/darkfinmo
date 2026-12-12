@@ -109,7 +109,7 @@ function qualifiedQuantReceipt(invocations) {
     modelInvocation: {
       invocationId: item.invocationId,
       outputHash: item.outputHash,
-      modelDigest: item.modelArtifactIdentity?.modelDigest,
+      modelDigest: item.modelArtifactIdentity?.modelDigest ?? "sha256:" + "d".repeat(64),
     },
   }));
   const artifact = {
@@ -155,7 +155,7 @@ function qualifiedQuantReceipt(invocations) {
     reviewerRunId: runId,
     reviewerInvocationId: invocations[5].invocationId,
     reviewerOutputHash: invocations[5].outputHash,
-    reviewerModelDigest: invocations[5].modelArtifactIdentity?.modelDigest,
+    reviewerModelDigest: invocations[5].modelArtifactIdentity?.modelDigest ?? "sha256:" + "d".repeat(64),
     reviewedAt: NOW,
   };
   return {
