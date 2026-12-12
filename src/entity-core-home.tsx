@@ -1,13 +1,60 @@
-import { useEffect, useRef, useState } from "react";
-
-const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "true";
-import { AutonomousEntityConsole } from "./autonomous-entity-console";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { DigitalWorkforceOutcomes } from "./digital-workforce-outcomes-panel";
 import { EntityCoreChat } from "./entity-core-chat";
 import { EntityCoreAgentControls } from "./entity-core-agent-controls";
 import { EntityCoreRecoveryControls } from "./entity-core-recovery-controls";
-import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
 import "./entity-core-home.css";
+
+const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "true";
+const ENTITY_CORE_PANEL_CHUNK_TIMEOUT_MS = 60_000;
+
+function loadEntityCorePanel<T>(label: string, importer: () => Promise<T>): Promise<T> {
+  return runWithTimeout(importer, {
+    timeoutMs: ENTITY_CORE_PANEL_CHUNK_TIMEOUT_MS,
+    errorMessage: `Loading ${label} took longer than 60 seconds. Check your connection and reload the page.`,
+  });
+}
+
+const AutonomousEntityConsole = lazy(() =>
+  loadEntityCorePanel("Entity Core tools", () =>
+    import("./autonomous-entity-console").then((module) => ({ default: module.AutonomousEntityConsole })),
+  ),
+);
+
+const EntityCoreDiagnostics = lazy(() =>
+  loadEntityCorePanel("Entity Core diagnostics", () =>
+    import("./entity-core-diagnostics").then((module) => ({ default: module.EntityCoreDiagnostics })),
+  ),
+);
+
+class EntityCorePanelErrorBoundary extends Component<
+  { label: string; children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: unknown): { error: Error } {
+    return {
+      error: error instanceof Error ? error : new Error("The Entity Core panel failed to load."),
+    };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="notice" role="alert">
+          <strong>Unable to load {this.props.label}.</strong>
+          <p>{this.state.error.message}</p>
+          <button type="button" className="btn" onClick={() => window.location.reload()}>
+            Reload page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type EntityCorePanelId = "entity-memory-status" | "entity-skills-title";
 
@@ -49,8 +96,20 @@ export function EntityCoreHome() {
           {showResearchTools ? "Hide tools" : "Open tools"}
         </button>
       </section>
-      {showResearchTools ? <AutonomousEntityConsole /> : null}
-      {diagnosticsEnabled ? <EntityCoreDiagnostics /> : null}
+      {showResearchTools ? (
+        <EntityCorePanelErrorBoundary label="Knowledge and specialist tools">
+          <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading Entity Core tools…</div>}>
+            <AutonomousEntityConsole />
+          </Suspense>
+        </EntityCorePanelErrorBoundary>
+      ) : null}
+      {diagnosticsEnabled ? (
+        <EntityCorePanelErrorBoundary label="Diagnostics">
+          <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading diagnostics…</div>}>
+            <EntityCoreDiagnostics />
+          </Suspense>
+        </EntityCorePanelErrorBoundary>
+      ) : null}
     </div>
   );
 }
