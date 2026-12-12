@@ -13,6 +13,8 @@ export interface EntityCoreRecoverySnapshot {
     executionToolInvocations: Record<string, unknown>[];
     executionVerifications: Record<string, unknown>[];
     executionClaimDispositions: Record<string, unknown>[];
+    modelInvocations: Record<string, unknown>[];
+    taskBenchmarkReceipts: Record<string, unknown>[];
   };
 }
 export interface EntityCoreRecoveryCounts {
@@ -29,10 +31,19 @@ export interface EntityCoreRecoveryCounts {
   importedToolInvocations: number;
   importedRiskVerifications: number;
   importedOwnerDispositions: number;
+  importedModelInvocations: number;
+  skippedModelInvocationsForCapacity: number;
+  importedTaskBenchmarkReceipts: number;
+  skippedTaskBenchmarkReceiptsForCapacity: number;
   interruptedTasks: number;
   preservedExistingTaskCount: number;
 }
-export function createEntityCoreRecoverySnapshot(state: unknown, accountId: string, createdAt?: string): EntityCoreRecoverySnapshot;
+export function createEntityCoreRecoverySnapshot(
+  state: unknown,
+  accountId: string,
+  createdAt?: string,
+  sidecars?: { modelInvocations?: unknown[]; taskBenchmarkReceipts?: unknown[] },
+): EntityCoreRecoverySnapshot;
 export function validateEntityCoreRecoverySnapshot(input: unknown, expectedAccountId: string): EntityCoreRecoverySnapshot;
 export function encryptEntityCoreRecoverySnapshot(input: EntityCoreRecoverySnapshot, passphrase: string, cryptoProvider?: Crypto): Promise<string>;
 export function decryptEntityCoreRecoverySnapshot(input: string | ArrayBuffer | Uint8Array, passphrase: string, expectedAccountId: string, cryptoProvider?: Crypto): Promise<EntityCoreRecoverySnapshot>;
@@ -47,6 +58,8 @@ export function summarizeEntityCoreRecoverySnapshot(snapshot: EntityCoreRecovery
   toolInvocationCount: number;
   riskVerificationCount: number;
   ownerDispositionCount: number;
+  modelInvocationCount: number;
+  taskBenchmarkReceiptCount: number;
   interruptedTaskCount: number;
 };
 export const ENTITY_CORE_RECOVERY_LIMITS: Readonly<{ maxBackupBytes: number; kdfIterations: number }>;
