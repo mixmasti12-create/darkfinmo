@@ -88,22 +88,25 @@ function modelInvocation({
 function qualifiedQuantReceipt(invocations) {
   const taskId = "task-owned-a";
   const runId = "run-task-owned-a";
-  const suiteId = "entity-core.quant-standard.synthetic";
+  const suiteId = "entity-core.quant-strategist.finance-news.standard";
   const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
   const modelDigest = "sha256:" + "d".repeat(64);
   const artifactHash = "sha256:" + "e".repeat(64);
   const caseResults = invocations.slice(0, 5).map((item, index) => ({
-    caseId: "case-" + (index + 1),
+    caseId: ["percentage-change", "compound-growth", "loan-amortization", "short-risk-reward", "scenario-sensitivity"][index],
     modelInvocation: { invocationId: item.invocationId, outputHash: item.outputHash },
   }));
   const artifact = {
     sourceRuntime: "entity-core",
     agentId: "quant-strategist",
     capabilityId: "finance-news.direct-research",
-    workUnitType: "finance_calculation",
-    taskProfileId: "entity-core:finance-calculation",
+    workUnitType: "entity-core-finance-news-quant",
+    taskProfileId: "entity-core-capability:finance-news.direct-research",
     complexity: "standard",
     taskPurpose: "model_task_benchmark",
+    executionScope: "local_model_structured_response_only",
+    toolExecutionPerformed: false,
+    liveSourcesRetrieved: false,
     suiteId,
     suiteVersion: 1,
     modelName,
@@ -124,16 +127,19 @@ function qualifiedQuantReceipt(invocations) {
     passed: true,
     reviewerAgentId: "risk-auditor",
     sourceRuntime: "entity-core",
-    reviewScope: "task-benchmark-risk-review",
+    reviewScope: "model_task_benchmark_artifact_integrity",
     targetTaskId: taskId,
     targetRunId: runId,
     targetArtifactHash: artifactHash,
     accountId: OWNER,
+    checksTotal: 12,
+    checksPassed: 12,
+    verificationId: "risk-verification-task-owned-a",
+    reviewerTaskId: taskId,
+    reviewerRunId: runId,
+    reviewerInvocationId: invocations[5].invocationId,
+    reviewerOutputHash: invocations[5].outputHash,
     reviewedAt: NOW,
-    modelInvocation: {
-      invocationId: invocations[5].invocationId,
-      outputHash: invocations[5].outputHash,
-    },
   };
   return {
     receiptId: taskId + ":" + runId + ":" + suiteId,
@@ -144,8 +150,8 @@ function qualifiedQuantReceipt(invocations) {
     agentId: "quant-strategist",
     taskType: null,
     capabilityId: "finance-news.direct-research",
-    workUnitType: "finance_calculation",
-    taskProfileId: "entity-core:finance-calculation",
+    workUnitType: "entity-core-finance-news-quant",
+    taskProfileId: "entity-core-capability:finance-news.direct-research",
     complexity: "standard",
     modelName,
     modelDigest,
