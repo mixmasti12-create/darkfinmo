@@ -35,6 +35,10 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(runtime, /modelWeightTraining: false/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(kernel, /runWithTimeout\(/);
+  assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
+  assert.match(kernel, /worker.addEventListener\("error"/);
+  assert.match(kernel, /worker.addEventListener\("messageerror"/);
   assert.match(core, /async recordModelBenchmark/);
   assert.match(core, /A task-aware browser recommendation requires the complete seven-case v2 readiness suite/);
   assert.match(core, /Llama-3\.2-1B-Instruct-q4f16_1-MLC/);

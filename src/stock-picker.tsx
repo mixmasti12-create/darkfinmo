@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import type { InstrumentReferenceRecord } from "../instrument-reference.mjs";
 import "./stock-picker.css";
 
@@ -115,15 +116,28 @@ export function StockPicker({
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
+    let timedOut = false;
     async function loadCatalog() {
       try {
-        const response = await fetch("/api/v1/instruments", {
-          cache: "no-store",
-          signal: controller.signal,
-          headers: { accept: "application/json" },
+        const { response, payload } = await runWithTimeout(async () => {
+          const response = await fetch("/api/v1/instruments", {
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { accept: "application/json" },
+          });
+          const payload: unknown = await response.json();
+          return { response, payload };
+        }, {
+          timeoutMs: 20_000,
+          errorMessage: "The starter instrument catalogue timed out after 20 seconds. Retry or use a local exchange import.",
+          onTimeout: () => {
+            timedOut = true;
+            controller.abort();
+          },
         });
+        if (!active) return;
         if (!response.ok) throw new Error("The starter instrument catalogue is unavailable.");
-        const payload: unknown = await response.json();
         if (!payload || typeof payload !== "object" || !Array.isArray((payload as InstrumentPayload).items)) {
           throw new Error("The starter instrument catalogue returned an unsupported format.");
         }
@@ -134,17 +148,20 @@ export function StockPicker({
         setCatalogError("");
         setCatalogStatus("Starter catalogue ready. Listings are reference metadata only.");
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (!active || (controller.signal.aborted && !timedOut)) return;
         setCatalog([]);
         setCatalogCount(0);
         setCatalogError(error instanceof Error ? error.message : "Could not load the starter catalogue.");
         setCatalogStatus("Starter catalogue unavailable. Local imports can still be selected.");
       } finally {
-        if (!controller.signal.aborted) setCatalogLoading(false);
+        if (active) setCatalogLoading(false);
       }
     }
     void loadCatalog();
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   const instruments = useMemo(() => {
