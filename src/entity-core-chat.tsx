@@ -790,6 +790,15 @@ function buildFinanceResearchAnswer(
   research: ResearchResponse,
   quantitativeReviewSummary?: string | null,
 ): string {
+  const sections = [
+    "Finance & News research report",
+    "",
+    "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
+    "",
+    research.analysis
+      ? "Instrument and quantitative status\n" + research.analysis
+      : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
+  ];
   const sourceDomainReview = summarizeFinanceSourceDomainGroups(research.sources);
   if (sourceDomainReview.validSourceCount > 0) {
     const originGroups = sourceDomainReview.groups.map((group) =>
@@ -806,15 +815,6 @@ function buildFinanceResearchAnswer(
   } else {
     sections.push("", "Source-origin grouping", "No valid HTTPS source origins were available for grouping.");
   }
-  const sections = [
-    "Finance & News research report",
-    "",
-    "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
-    "",
-    research.analysis
-      ? "Instrument and quantitative status\n" + research.analysis
-      : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
-  ];
   if (research.dataScoutSynthesis?.status === "completed" && research.dataScoutSynthesis.reportText) {
     sections.push("", "Data Scout local-model synthesis", research.dataScoutSynthesis.reportText);
   } else if (research.dataScoutSynthesis?.status === "not_available") {
