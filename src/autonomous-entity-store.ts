@@ -373,6 +373,16 @@ export async function restoreEntityCoreRecoveryData(input: {
           || (current.executionClaimDispositions?.length ?? 0) > 0
           || (current.learningRecords?.length ?? 0) > 0
           || (current.hypotheses?.length ?? 0) > 0
+          || current.status !== "paused"
+          || current.cycleCount !== 0
+          || current.lastDecision !== "not-started"
+          || current.selectedModel !== null
+          || current.lastError !== null
+          || (current.modelUsage?.successfulCalls ?? 0) > 0
+          || (current.modelUsage?.failedCalls ?? 0) > 0
+          || (current.modelUsage?.goalCalls ?? 0) > 0
+          || (current.modelUsage?.hypothesisCalls ?? 0) > 0
+          || (current.modelUsage?.briefCalls ?? 0) > 0
         ));
         if (entityStateHasData || invocationCount > 0 || benchmarkCount > 0 || receiptCount > 0) {
           abortWith(new Error("This browser profile already contains Entity Core or Model Centre history. Import into a clean profile so existing records are not overwritten or combined."));
