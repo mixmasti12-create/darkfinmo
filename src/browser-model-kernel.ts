@@ -1,6 +1,5 @@
-import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
+import { BrowserModelWorkerClient } from "./browser-model-worker-client";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
-import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
@@ -27,7 +26,6 @@ interface SharedEngine {
   unload(): Promise<void>;
   interruptGenerate(): void;
 }
-type ProgressReport = { progress?: number; text?: string };
 type Listener = (status: BrowserModelKernelStatus) => void;
 
 function extractPartialJsonString(raw: string, key: string): string | null {
@@ -84,9 +82,6 @@ const MODEL_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const MODEL_INFERENCE_TIMEOUT_MS = 5 * 60 * 1000;
 const MODEL_INFERENCE_TIMEOUT_MESSAGE = "Browser model inference timed out after 5 minutes. The generation was interrupted; retry with a smaller task or a compatible device.";
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
-const PREBUILT_MODEL_IDS = new Set(
-  (prebuiltAppConfig.model_list as Array<{ model_id: string }>).map((model) => model.model_id),
-);
 
 function initialStatus(): BrowserModelKernelStatus {
   return {
@@ -133,9 +128,6 @@ export class BrowserModelKernel {
     if (!SUPPORTED_MODEL_IDS.has(modelId)) {
       throw new Error("Select one of the approved DarkFinMo browser-local models.");
     }
-    if (!PREBUILT_MODEL_IDS.has(modelId)) {
-      throw new Error("This WebLLM package does not contain the selected model library. Update the pinned WebLLM package before enabling it.");
-    }
     if (this.status.loaded && this.status.modelId === modelId) return;
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = this.serialize(async () => {
@@ -179,30 +171,22 @@ export class BrowserModelKernel {
             message: "Browser loader verified complete pinned model artifact coverage.",
           });
         });
-        const appConfig = {
-          ...prebuiltAppConfig,
-          cacheBackend: "cache" as const,
-          model_list: pinBrowserModelRecords(prebuiltAppConfig.model_list),
-        };
-        let engine: Awaited<ReturnType<typeof CreateWebWorkerMLCEngine>>;
+        const engine = new BrowserModelWorkerClient(worker, (report) => {
+          this.publish({
+            progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
+            message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
+          });
+        });
         try {
-          engine = await runWithTimeout(
-            () => Promise.race([
-              CreateWebWorkerMLCEngine(worker, modelId, {
-                appConfig,
-                initProgressCallback: (report: ProgressReport) => {
-                  this.publish({
-                    progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
-                    message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
-                  });
-                },
-              }),
-              workerLoadFailure,
-            ]),
+          await runWithTimeout(
+            () => Promise.race([engine.load(modelId), workerLoadFailure]),
             {
               timeoutMs: MODEL_LOAD_TIMEOUT_MS,
               errorMessage: "Browser model loading timed out after 10 minutes. Check your connection, available device memory and browser support, then retry.",
-              onTimeout: () => worker.terminate(),
+              onTimeout: () => {
+                engine.dispose(new Error("Browser model loading timed out after 10 minutes."));
+                worker.terminate();
+              },
             },
           );
         } finally {
@@ -216,6 +200,7 @@ export class BrowserModelKernel {
           message: "Shared browser model loaded and ready.", lastError: null,
         });
       } catch (error) {
+        this.engine = null;
         this.worker?.terminate();
         this.worker = null;
         this.engine = null;
