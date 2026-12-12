@@ -20,6 +20,16 @@ test("portable Entity Core restore acquires the same exclusive browser-profile l
   assert.match(controls.slice(lockAcquire, restore), /acquireEntityTaskExecutionLock/);
 });
 
+test("portable Entity Core backup holds the profile lock while reading state and sidecar ledgers", () => {
+  const backupLock = controls.indexOf('taskId: "entity-core-recovery-backup"');
+  const snapshotRead = controls.indexOf("const [state, sidecars] = await Promise.all([");
+  const backupDownload = controls.indexOf("downloadBackup(encrypted);");
+  assert.ok(backupLock >= 0, "backup must acquire the profile lock");
+  assert.ok(snapshotRead > backupLock, "task state and sidecars must be read while the lock is held");
+  assert.ok(backupDownload > snapshotRead, "backup file must be created after the locked snapshot read");
+  assert.match(controls, /backupLock\.release\(\)/);
+});
+
 test("successful recovery broadcasts a data-free invalidation after the IndexedDB restore commits", () => {
   assert.match(controls, /broadcastEntityCoreStateInvalidation/);
   const restore = controls.indexOf("await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot");
