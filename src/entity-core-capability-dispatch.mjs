@@ -819,6 +819,39 @@ function normalizeEntityCoreFinanceNewsSourceManifest(value) {
   return sources;
 }
 
+function normalizeFinanceNewsChildReceipt(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || value.schemaVersion !== 1
+    || typeof value.parentTaskId !== "string" || !value.parentTaskId.trim() || value.parentTaskId.length > 120
+    || typeof value.childTaskId !== "string" || !value.childTaskId.trim() || value.childTaskId.length > 120
+    || typeof value.childTraceId !== "string" || !value.childTraceId.trim() || value.childTraceId.length > 120
+    || typeof value.childExecutionRunId !== "string" || !value.childExecutionRunId.trim() || value.childExecutionRunId.length > 180
+    || typeof value.verificationId !== "string" || !value.verificationId.trim() || value.verificationId.length > 200
+    || typeof value.dataScoutInvocationId !== "string" || !value.dataScoutInvocationId.trim() || value.dataScoutInvocationId.length > 200
+    || !/^sha256:[a-f0-9]{64}$/.test(value.dataScoutInvocationOutputHash ?? "")
+    || typeof value.riskInvocationId !== "string" || !value.riskInvocationId.trim() || value.riskInvocationId.length > 200
+    || !/^sha256:[a-f0-9]{64}$/.test(value.riskInvocationOutputHash ?? "")
+    || !Number.isInteger(value.sourceCount) || value.sourceCount < 1 || value.sourceCount > 6
+    || !Array.isArray(value.evidenceRefs) || value.evidenceRefs.length < 1 || value.evidenceRefs.length > 40
+    || !value.evidenceRefs.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 180)
+    || new Set(value.evidenceRefs).size !== value.evidenceRefs.length
+    || value.parentTaskId === value.childTaskId) return null;
+  return {
+    schemaVersion: 1,
+    parentTaskId: value.parentTaskId.trim(),
+    childTaskId: value.childTaskId.trim(),
+    childTraceId: value.childTraceId.trim(),
+    childExecutionRunId: value.childExecutionRunId.trim(),
+    verificationId: value.verificationId.trim(),
+    dataScoutInvocationId: value.dataScoutInvocationId.trim(),
+    dataScoutInvocationOutputHash: value.dataScoutInvocationOutputHash,
+    riskInvocationId: value.riskInvocationId.trim(),
+    riskInvocationOutputHash: value.riskInvocationOutputHash,
+    sourceCount: value.sourceCount,
+    evidenceRefs: [...value.evidenceRefs],
+  };
+}
+
 function capabilityOutput(outcome, executorId) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
@@ -852,6 +885,8 @@ function capabilityOutput(outcome, executorId) {
     ? normalizeEntityCoreFinanceNewsSourceManifest(outcome.sources) : null;
   const sourceManifestBlocked = executorId === "entity-core-finance-news" && Array.isArray(outcome.sources)
     && sourceManifest === null;
+  const financeNewsChildReceipt = normalizeFinanceNewsChildReceipt(outcome.financeNewsChildReceipt);
+  const financeNewsChildReceiptBlocked = outcome.financeNewsChildReceipt !== undefined && financeNewsChildReceipt === null;
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
@@ -1191,13 +1226,16 @@ function capabilityOutput(outcome, executorId) {
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
-      || sourceManifestBlocked || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
+      || sourceManifestBlocked || financeNewsChildReceiptBlocked
+      || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : sourceManifestBlocked
         ? "Data Scout source manifest failed the bounded HTTPS, UTC timestamp, uniqueness or size contract; dependent work is blocked."
+        : financeNewsChildReceiptBlocked
+          ? "UX Intelligence child-task receipt failed its bounded task, invocation, verification or evidence contract; dependent work is blocked."
         : quantSynthesisBlocked
           ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
@@ -1214,6 +1252,7 @@ function capabilityOutput(outcome, executorId) {
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(sourceManifest ? { sources: sourceManifest } : {}),
+    ...(financeNewsChildReceipt ? { financeNewsChildReceipt } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
       quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
       quantStandardBenchmarkArtifactHash,
