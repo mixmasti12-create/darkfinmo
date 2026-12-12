@@ -2,6 +2,42 @@
 
 ## Verified mainline and production update — 13 December 2026
 
+**Current GitHub main:** `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`.
+
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dcert1mk1f9s73a6rjn0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcert1mk1f9s73a6rjn0). The existing Free Singapore web service completed its configured `npm ci`, typecheck, full repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
+
+### Merged implementation
+
+- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads now complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints have retention priority above generic work.
+- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local streaming and non-streaming inference have a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control and Entity Core use the shared recommendation to prevent over-budget model selection.
+- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`. The existing Risk source-diversity record distinguishes page content retrieved but still unverified, search-snippet-only leads and legacy/unclassified capture status. Older checkpoints remain readable without inventing historical capture counts. Risk and the owner-facing Finance & News report state explicitly that retrieval does not prove claim truth, publisher authenticity, authorship, source independence or reuse rights.
+- PRs #656, #657 and #658 were superseded by the integrated #659/#660 branches and closed unmerged. Their carried-forward implementation was merged in #659/#660.
+
+### Exact-main verification
+
+The post-merge mainline workflows for `61a8b2b` passed:
+- DarkFinMo CI run [49029028059](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028059): typecheck, full repository tests, production build, built-server smoke, full Chromium regression and isolated Agent OS Function bundle/publish.
+- Browser/workspace/account smoke run [49029028092](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028092).
+- Real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification run [49029028056](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028056).
+- GitLab backup mirror run [49029028060](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028060).
+- CircleCI verification passed.
+
+The real-source qualification retrieved and hash-bound an actual SEC filing page and verified the tested Finance & News task, persisted evidence and separate Evolution/Risk review flow. Its Evolution Worker responses were deterministic synthetic fixtures; they do **not** prove real local-model reasoning quality or replace a human owner-operated run.
+
+### Remaining acceptance gates
+
+- Human owner-run, signed-in Entity Core Finance & News using an actually loaded and attested browser-local model, followed by the separate Evolution review on the same task/trace.
+- Physical second-device encrypted recovery and host/power-loss recovery. Separate Chromium profile tests are not physical-device acceptance.
+- Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
+- Settled Quant benchmark cohorts for each exact runtime/profile.
+- Physical Android pairing, model loading, throughput and foreground execution. The Android Companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
+- Free-tier stop/pause/resource monitoring and budget evidence.
+- L3 departments and L4 governed organization management remain uncommissioned.
+
+No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
+
+## Previous verified mainline snapshot — 13 December 2026 (superseded by the latest update above)
+
 **Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
 
 **Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dceres59el5s739mmc40](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceres59el5s739mmc40). The existing Free Singapore web service completed its configured typecheck, repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
