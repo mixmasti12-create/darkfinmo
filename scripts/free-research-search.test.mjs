@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { searchFreeResearch } from "../src/browser-agent-os/free-research-search.mjs";
+import { createTimedAbortController } from "../src/search-request-guard.mjs";
 
 function response(payload, ok = true) {
   return { ok, json: async () => payload };
@@ -107,4 +109,37 @@ test("search fails closed on unavailable services, malformed payloads and missin
     status: "ok", query: "issuer update", results: [{ title: "Missing UTC", url: "https://issuer.example/a" }],
   })), /no valid UTC retrieval timestamp/);
   await assert.rejects(searchFreeResearch("issuer update", async () => { throw new Error("offline"); }), /could not be reached/);
+});
+
+test("search request guard aborts stalled work and can be disposed", async () => {
+  const timed = createTimedAbortController(10);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(timed.controller.signal.aborted, true);
+  assert.equal(timed.didTimeout(), true);
+  timed.dispose();
+
+  const cancelled = createTimedAbortController(100);
+  cancelled.dispose();
+  cancelled.controller.abort();
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(cancelled.controller.signal.aborted, true);
+  assert.equal(cancelled.didTimeout(), false);
+});
+
+test("public search screens apply bounded requests and stop stale searches on cleanup", async () => {
+  const [market, free, scholarly] = await Promise.all([
+    readFile(new URL("../src/market-history-panel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/free-web-research.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(market, /createTimedAbortController\(30_000\)/);
+  assert.match(market, /signal: request\.controller\.signal/);
+  assert.match(market, /activeResearchRequestRef\.current !== request/);
+  assert.match(market, /active\?\.controller\.abort\(\)/);
+  assert.match(free, /createTimedAbortController\(15_000\)/);
+  assert.match(free, /createTimedAbortController\(25_000\)/);
+  assert.match(free, /activeSearchRequestRef\.current !== request/);
+  assert.match(free, /activeImportRequestRef\.current !== request/);
+  assert.match(scholarly, /createTimedAbortController\(15_000\)/);
+  assert.match(scholarly, /activeRequest\.current !== request/);
 });
