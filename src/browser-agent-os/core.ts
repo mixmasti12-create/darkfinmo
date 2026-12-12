@@ -4392,7 +4392,7 @@ export class BrowserAgentOSCore {
         beginWriteWhenValidated();
       };
       ownerRequest.onerror = () => {
-        failure = ownerRequest.error ?? new Error("Could not check browser Agent OS account ownership.");
+        if (!failure) failure = ownerRequest.error ?? new Error("Could not check browser Agent OS account ownership.");
         try { transaction.abort(); } catch { /* transaction may already be aborting */ }
       };
       for (const name of storeNames) {
@@ -4408,7 +4408,7 @@ export class BrowserAgentOSCore {
           beginWriteWhenValidated();
         };
         request.onerror = () => {
-          failure = request.error ?? new Error("Could not inspect local Agent OS records before restore.");
+          if (!failure) failure = request.error ?? new Error("Could not inspect local Agent OS records before restore.");
           try { transaction.abort(); } catch { /* transaction may already be aborting */ }
         };
       }
