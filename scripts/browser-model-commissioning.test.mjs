@@ -186,7 +186,12 @@ test("loaded browser model generation is deadline-bound and interrupts WebLLM", 
   assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MESSAGE/);
   assert.match(kernel, /interface SharedEngine \{[\s\S]*?interruptGenerate\(\): void;/);
   assert.match(streaming, /runWithTimeout\(async \(\) =>/);
-  assert.match(streaming, /timedOut = true;[\s\S]*?engine\.interruptGenerate\(\)/);
+  assert.match(streaming, /timedOut = true;[\s\S]*?this\.interruptInference\(engine\)/);
   assert.match(streaming, /!timedOut && partial !== null/);
-  assert.match(nonStreaming, /runWithTimeout\([\s\S]*?engine\.interruptGenerate\(\)/);
+  assert.match(nonStreaming, /runWithTimeout\([\s\S]*?this\.interruptInference\(engine\)/);
+  assert.match(kernel, /private interruptInference\(engine: SharedEngine\): void/);
+  assert.match(kernel, /engine\.interruptGenerate\(\)/);
+  assert.match(kernel, /worker\?\.terminate\(\)/);
+  assert.match(kernel, /this\.engine = null/);
+  assert.match(kernel, /loaded: false,[\s\S]*?modelAttestation: null/);
 });
