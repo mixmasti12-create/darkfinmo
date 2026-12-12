@@ -9,6 +9,9 @@ const MAX_MEMORIES = 160;
 const MAX_PRIVATE_MEMORIES_PER_AGENT = 80;
 const MAX_CHECKPOINTS = 480;
 const MAX_WORKSPACES = 60;
+const MAX_MODEL_INVOCATIONS = 6_000;
+const MAX_TASK_BENCHMARK_RECEIPTS = 100;
+const SHA256 = /^sha256:[a-f0-9]{64}$/i;
 const AGENT_IDS = new Set([
   "commander", "data-scout", "quant-strategist",
   "risk-auditor", "ux-intelligence", "evolution-agent",
@@ -81,7 +84,7 @@ function privateMemoryMap(state, accountId, taskIds) {
   return result;
 }
 
-export function createEntityCoreRecoverySnapshot(state, inputAccountId, createdAt = new Date().toISOString()) {
+export function createEntityCoreRecoverySnapshot(state, inputAccountId, createdAt = new Date().toISOString(), sidecars = {}) {
   requireObject(state, "Entity Core state");
   const accountId = requireAccountId(inputAccountId);
   requireTimestamp(createdAt, "Recovery creation time");
@@ -92,6 +95,14 @@ export function createEntityCoreRecoverySnapshot(state, inputAccountId, createdA
       && task.canonicalAccountId.toLowerCase() === accountId)
     .slice(-MAX_TASKS);
   const taskIds = new Set(tasks.map((task) => task.taskId).filter((value) => typeof value === "string" && value.trim()));
+  const suppliedSidecars = sidecars && typeof sidecars === "object" && !Array.isArray(sidecars) ? sidecars : {};
+  const modelInvocations = (Array.isArray(suppliedSidecars.modelInvocations) ? suppliedSidecars.modelInvocations : [])
+    .filter((item) => item && item.accountId === accountId && typeof item.taskId === "string" && taskIds.has(item.taskId))
+    .slice(-MAX_MODEL_INVOCATIONS);
+  const taskBenchmarkReceipts = (Array.isArray(suppliedSidecars.taskBenchmarkReceipts) ? suppliedSidecars.taskBenchmarkReceipts : [])
+    .filter((item) => item && item.accountId === accountId && item.sourceRuntime === "entity-core"
+      && typeof item.benchmarkTaskId === "string" && taskIds.has(item.benchmarkTaskId))
+    .slice(-MAX_TASK_BENCHMARK_RECEIPTS);
   const agentMemories = privateMemoryMap(state, accountId, taskIds);
   const referencedMemoryIds = new Set();
   for (const task of tasks) {
@@ -137,6 +148,8 @@ export function createEntityCoreRecoverySnapshot(state, inputAccountId, createdA
       executionVerifications: (Array.isArray(state.executionVerifications) ? state.executionVerifications : [])
         .filter((item) => item && item.accountId === accountId && taskIds.has(item.taskId)).slice(-2_000),
       executionClaimDispositions: claimDispositions,
+      modelInvocations,
+      taskBenchmarkReceipts,
     },
   };
   return validateEntityCoreRecoverySnapshot(snapshot, accountId);
@@ -279,6 +292,118 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
     }
   }
 
+  const modelInvocations = requireArray(state.modelInvocations ?? [], "Entity Core model invocations", MAX_MODEL_INVOCATIONS);
+  const modelInvocationIds = new Set();
+  for (const rowValue of modelInvocations) {
+    const row = requireObject(rowValue, "Entity Core model invocation");
+    const id = requireText(row.invocationId, "Model invocation ID", 180);
+    const task = tasksById.get(row.taskId);
+    if (!taskIds.has(row.taskId) || row.accountId !== accountId || modelInvocationIds.has(id)
+      || !AGENT_IDS.has(row.agentId)
+      || row.providerId !== "browser-webgpu" || row.providerKind !== "browser_webllm" || row.executionLocation !== "browser"
+      || (task.executionRunId && row.executionRunId && task.executionRunId !== row.executionRunId)) {
+      throw new Error("An Entity Core model invocation is unowned, unlinked, cross-runtime or duplicated.");
+    }
+    requireText(row.modelId, "Model invocation model ID", 180);
+    requireText(row.promptTemplateId, "Model invocation prompt template", 180);
+    requireText(row.inputContractId, "Model invocation input contract", 180);
+    if (!SHA256.test(String(row.promptHash ?? ""))
+      || (row.outputHash != null && !SHA256.test(String(row.outputHash)))) {
+      throw new Error("An Entity Core model invocation has an invalid content digest.");
+    }
+    if (row.status !== "succeeded" && row.status !== "failed") {
+      throw new Error("An Entity Core model invocation has an invalid terminal status.");
+    }
+    if (row.status === "succeeded" && !row.outputHash) {
+      throw new Error("A successful Entity Core model invocation is missing its output digest.");
+    }
+    if (!Number.isSafeInteger(row.durationMs) || row.durationMs < 0 || row.durationMs > 3_600_000
+      || !["permitted", "blocked", "requires_review", "not_evaluated"].includes(row.safetyDisposition)) {
+      throw new Error("An Entity Core model invocation has invalid duration or safety metadata.");
+    }
+    if (row.stepId != null) requireText(row.stepId, "Model invocation step ID", 240);
+    if (row.executionRunId != null) requireText(row.executionRunId, "Model invocation run ID", 240);
+    requireTimestamp(row.recordedAt, "Model invocation timestamp");
+    modelInvocationIds.add(id);
+  }
+
+  const taskBenchmarkReceipts = requireArray(state.taskBenchmarkReceipts ?? [], "Entity Core Quant benchmark receipts", MAX_TASK_BENCHMARK_RECEIPTS);
+  const taskBenchmarkReceiptIds = new Set();
+  const modelInvocationsById = new Map(modelInvocations.map((item) => [item.invocationId, item]));
+  for (const rowValue of taskBenchmarkReceipts) {
+    const row = requireObject(rowValue, "Entity Core Quant benchmark receipt");
+    const task = tasksById.get(row.benchmarkTaskId);
+    const artifact = requireObject(row.artifact, "Quant benchmark artifact");
+    const riskReview = requireObject(row.riskReview, "Quant benchmark Risk review");
+    const receiptId = requireText(row.receiptId, "Quant benchmark receipt ID", 500);
+    if (!task || row.accountId !== accountId || row.sourceRuntime !== "entity-core"
+      || row.agentId !== "quant-strategist" || row.taskType !== null
+      || (row.complexity !== "standard" && row.complexity !== "complex")
+      || row.providerId !== "browser-webgpu" || row.providerKind !== "browser_webllm"
+      || row.syntheticDataOnly !== true || row.modelPassed !== true
+      || row.status !== "qualified" || row.qualified !== true
+      || taskBenchmarkReceiptIds.has(receiptId)
+      || receiptId !== row.benchmarkTaskId + ":" + row.benchmarkRunId + ":" + row.suiteId
+      || (task.executionRunId && task.executionRunId !== row.benchmarkRunId)) {
+      throw new Error("An Entity Core Quant benchmark receipt is unowned, unlinked, unqualified or duplicated.");
+    }
+    requireText(row.suiteId, "Quant benchmark suite ID", 180);
+    if (!Number.isInteger(row.suiteVersion) || row.suiteVersion < 1) throw new Error("Quant benchmark suite version is invalid.");
+    requireText(row.capabilityId, "Quant benchmark capability ID", 160);
+    requireText(row.workUnitType, "Quant benchmark work unit", 120);
+    requireText(row.taskProfileId, "Quant benchmark task profile", 180);
+    requireText(row.modelName, "Quant benchmark model ID", 180);
+    if (!SHA256.test(String(row.modelDigest ?? "")) || !SHA256.test(String(row.artifactHash ?? ""))) {
+      throw new Error("An Entity Core Quant benchmark receipt has an invalid model or artifact digest.");
+    }
+    requireText(row.benchmarkTaskId, "Quant benchmark task ID", 240);
+    requireText(row.benchmarkRunId, "Quant benchmark run ID", 240);
+    requireText(row.verificationId, "Quant benchmark Risk verification ID", 240);
+    requireTimestamp(row.recordedAt, "Quant benchmark recorded time");
+    requireTimestamp(row.reviewedAt, "Quant benchmark reviewed time");
+    if (Date.parse(row.reviewedAt) < Date.parse(row.recordedAt)
+      || !Number.isInteger(row.checksPassed) || !Number.isInteger(row.checksTotal)
+      || row.checksTotal < 1 || row.checksPassed !== row.checksTotal) {
+      throw new Error("An Entity Core Quant benchmark receipt has invalid review metadata.");
+    }
+    if (artifact.sourceRuntime !== "entity-core" || artifact.agentId !== "quant-strategist"
+      || artifact.taskId !== row.benchmarkTaskId || artifact.traceId !== task.traceId
+      || artifact.executionRunId !== row.benchmarkRunId || artifact.accountId !== accountId
+      || artifact.suiteId !== row.suiteId || artifact.suiteVersion !== row.suiteVersion
+      || artifact.taskProfileId !== row.taskProfileId || artifact.complexity !== row.complexity
+      || artifact.modelName !== row.modelName || artifact.modelDigest !== row.modelDigest
+      || artifact.providerId !== "browser-webgpu" || artifact.providerKind !== "browser_webllm"
+      || artifact.syntheticDataOnly !== true || artifact.modelPassed !== true
+      || !Array.isArray(artifact.caseResults) || artifact.caseResults.length !== 5) {
+      throw new Error("An Entity Core Quant benchmark artifact does not match its exact account, task, run, model or suite.");
+    }
+    if (riskReview.sourceRuntime !== "entity-core" || riskReview.reviewerAgentId !== "risk-auditor"
+      || riskReview.status !== "passed" || riskReview.passed !== true
+      || riskReview.targetTaskId !== row.benchmarkTaskId || riskReview.targetRunId !== row.benchmarkRunId
+      || riskReview.targetArtifactHash !== row.artifactHash || riskReview.accountId !== accountId
+      || !riskReview.modelInvocation || typeof riskReview.modelInvocation !== "object") {
+      throw new Error("An Entity Core Quant benchmark receipt lacks its exact same-runtime Risk review.");
+    }
+    for (const caseResult of artifact.caseResults) {
+      const invocation = caseResult && typeof caseResult === "object" ? caseResult.modelInvocation : null;
+      const stored = invocation && modelInvocationsById.get(invocation.invocationId);
+      if (!stored || stored.agentId !== "quant-strategist" || stored.accountId !== accountId
+        || stored.taskId !== row.benchmarkTaskId || stored.executionRunId !== row.benchmarkRunId
+        || stored.modelId !== row.modelName || stored.outputHash !== invocation.outputHash) {
+        throw new Error("A Quant benchmark case is missing its exact owner-bound Entity Core model invocation.");
+      }
+    }
+    const riskInvocation = riskReview.modelInvocation;
+    const storedRiskInvocation = modelInvocationsById.get(riskInvocation.invocationId);
+    if (!storedRiskInvocation || storedRiskInvocation.agentId !== "risk-auditor"
+      || storedRiskInvocation.accountId !== accountId || storedRiskInvocation.taskId !== row.benchmarkTaskId
+      || storedRiskInvocation.executionRunId !== row.benchmarkRunId || storedRiskInvocation.modelId !== row.modelName
+      || storedRiskInvocation.outputHash !== riskInvocation.outputHash) {
+      throw new Error("A Quant benchmark receipt is missing its exact owner-bound Risk model invocation.");
+    }
+    taskBenchmarkReceiptIds.add(receiptId);
+  }
+
   const dispositions = requireArray(state.executionClaimDispositions, "Owner review dispositions", 2_000);
   const dispositionIds = new Set();
   for (const rowValue of dispositions) {
@@ -291,7 +416,15 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
     dispositionIds.add(id);
   }
 
-  return jsonClone(snapshot, "Recovery backup");
+  const normalizedSnapshot = {
+    ...snapshot,
+    state: {
+      ...state,
+      modelInvocations,
+      taskBenchmarkReceipts,
+    },
+  };
+  return jsonClone(normalizedSnapshot, "Recovery backup");
 }
 
 function mergeKeyed(existing, incoming, keyOf) {
@@ -304,6 +437,25 @@ function mergeKeyed(existing, incoming, keyOf) {
     result.push(item);
   }
   return result;
+}
+
+function mergeKeyedBounded(existing, incoming, keyOf, maximum) {
+  const result = Array.isArray(existing) ? existing.map((item) => jsonClone(item, "Existing Entity Core ledger")) : [];
+  const seen = new Set(result.map(keyOf));
+  let added = 0;
+  let skipped = 0;
+  for (const item of incoming) {
+    const key = keyOf(item);
+    if (key === null || key === undefined || seen.has(key)) continue;
+    if (result.length >= maximum) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(key);
+    result.push(jsonClone(item, "Recovered Entity Core ledger record"));
+    added += 1;
+  }
+  return { rows: result, added, skipped };
 }
 
 function mergeWorkspaceRows(existing, incoming) {
@@ -392,6 +544,8 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
   const mergedToolInvocations = mergeKeyed(current.executionToolInvocations, toolInvocations, (item) => item.invocationId);
   const mergedVerifications = mergeKeyed(current.executionVerifications, imported.executionVerifications, (item) => item.verificationId);
   const mergedDispositions = mergeKeyed(current.executionClaimDispositions, imported.executionClaimDispositions, (item) => item.dispositionId);
+  const mergedModelInvocations = mergeKeyedBounded(current.modelInvocations, imported.modelInvocations, (item) => item.invocationId, MAX_MODEL_INVOCATIONS);
+  const mergedTaskBenchmarkReceipts = mergeKeyedBounded(current.taskBenchmarkReceipts, imported.taskBenchmarkReceipts, (item) => item.receiptId, MAX_TASK_BENCHMARK_RECEIPTS);
   const mergedTrace = mergeKeyed(current.taskTrace, imported.taskTrace, (item) => item.eventId);
   const mergedMemories = mergeKeyed(current.memories, imported.memories, (item) => item.id);
 
@@ -411,6 +565,8 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
     executionToolInvocations: mergedToolInvocations,
     executionVerifications: mergedVerifications,
     executionClaimDispositions: mergedDispositions,
+    modelInvocations: mergedModelInvocations.rows,
+    taskBenchmarkReceipts: mergedTaskBenchmarkReceipts.rows,
   };
 
   return {
@@ -429,6 +585,10 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
       importedToolInvocations: Math.max(0, mergedToolInvocations.length - (Array.isArray(current.executionToolInvocations) ? current.executionToolInvocations.length : 0)),
       importedRiskVerifications: Math.max(0, mergedVerifications.length - (Array.isArray(current.executionVerifications) ? current.executionVerifications.length : 0)),
       importedOwnerDispositions: Math.max(0, mergedDispositions.length - (Array.isArray(current.executionClaimDispositions) ? current.executionClaimDispositions.length : 0)),
+      importedModelInvocations: mergedModelInvocations.added,
+      skippedModelInvocationsForCapacity: mergedModelInvocations.skipped,
+      importedTaskBenchmarkReceipts: mergedTaskBenchmarkReceipts.added,
+      skippedTaskBenchmarkReceiptsForCapacity: mergedTaskBenchmarkReceipts.skipped,
       interruptedTasks: importedRunningTaskIds.size,
       preservedExistingTaskCount: Math.max(0, imported.tasks.length - addedTasks),
     },
@@ -549,6 +709,8 @@ export function summarizeEntityCoreRecoverySnapshot(snapshot) {
     toolInvocationCount: state.executionToolInvocations.length,
     riskVerificationCount: state.executionVerifications.length,
     ownerDispositionCount: state.executionClaimDispositions.length,
+    modelInvocationCount: state.modelInvocations.length,
+    taskBenchmarkReceiptCount: state.taskBenchmarkReceipts.length,
     interruptedTaskCount: state.tasks.filter((task) => task.status === "running").length,
   };
 }
