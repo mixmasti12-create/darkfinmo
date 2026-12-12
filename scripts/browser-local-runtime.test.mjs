@@ -499,6 +499,8 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
   assert.doesNotMatch(missionControl, /from ["']\.\/browser-model-kernel["']/);
   assert.match(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
   assert.match(missionControl, /subscribeBrowserModelKernelStatus/);
+  assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(selectedModel\.modelId, capability\.recommendedModelId\)/);
+  assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(item\.modelId, recommendedBrowserModelId\)/);
   assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
   assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
 
