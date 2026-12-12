@@ -466,6 +466,8 @@ export interface EntityMemoryItem {
 }
 export interface EntityAgentMemoryItem extends EntityMemoryItem {
   evidenceRefs: string[];
+  /** Signed-in owner scope. Legacy records without an owner remain unscoped and are never shown to signed-in accounts. */
+  accountId?: string;
 }
 export interface EntityAgentMemoryDraft {
   title: string;
@@ -2760,10 +2762,16 @@ export function appendEntityAgentMemories(
   drafts: readonly EntityAgentMemoryDraft[],
   retrievedAt: string,
   makeId: (prefix: string) => string = defaultId,
+  accountId: string | null = null,
 ): EntityState {
   const owner = requireEntityAgentId(agentId);
   if (!Array.isArray(drafts) || drafts.length > 6) {
     throw new Error("An agent may append no more than six private memory records at once.");
+  }
+  const normalizedAccountId = accountId === null ? null : cleanText(accountId, 80).toLowerCase();
+  if (normalizedAccountId !== null
+    && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(normalizedAccountId)) {
+    throw new Error("Private agent memory requires a canonical signed-in account ID.");
   }
   const parsedTime = Date.parse(retrievedAt);
   const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
@@ -2779,7 +2787,8 @@ export function appendEntityAgentMemories(
       : [];
     const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
     if (current.some((item) =>
-      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
+      (item.accountId ?? null) === normalizedAccountId
+      && [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
     )) continue;
     current.push({
       id: makeId("agent-memory"),
@@ -2792,6 +2801,7 @@ export function appendEntityAgentMemories(
       verification: "internal-reflection",
       recordedAt,
       evidenceRefs,
+      ...(normalizedAccountId ? { accountId: normalizedAccountId } : {}),
     });
   }
   const agentMemories = {
@@ -2807,9 +2817,11 @@ export function retrieveEntityAgentMemories(
   query: string,
   limit = 6,
   now = new Date(),
+  accountId: string | null = null,
 ): EntityMemoryRetrievalResult[] {
   const owner = requireEntityAgentId(agentId);
-  const privateRecords = state.agentMemories?.[owner] ?? [];
+  const privateRecords = (state.agentMemories?.[owner] ?? [])
+    .filter((item) => (item.accountId ?? null) === accountId);
   return retrieveEntityRelevantMemories({ ...state, memories: privateRecords }, query, limit, now);
 }
 

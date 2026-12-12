@@ -15,7 +15,21 @@ function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value)
     .filter(([agentId, records]) => ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && Array.isArray(records))
-    .map(([agentId, records]) => [agentId, records.slice(-80)])) as EntityState["agentMemories"];
+    .map(([agentId, records]) => [agentId, records
+      .filter((record: unknown) => {
+        if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+        const item = record as Record<string, unknown>;
+        if (item.accountId === undefined) return true; // legacy memory is isolated to the unscoped session
+        return typeof item.accountId === "string"
+          && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.accountId);
+      })
+      .map((record: unknown) => {
+        const item = record as Record<string, unknown>;
+        return typeof item.accountId === "string"
+          ? { ...item, accountId: item.accountId.toLowerCase() }
+          : item;
+      })
+      .slice(-80)])) as EntityState["agentMemories"];
 }
 function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["agentCheckpoints"]> {
   if (!Array.isArray(value)) return [];

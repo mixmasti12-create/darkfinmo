@@ -1150,3 +1150,88 @@ test("verification adapter requires the unique six-check Finance Commander revie
   assert.equal(state.executionVerifications[0].reviewedToolInvocationId, commander.invocationId);
   assert.equal(state.executionVerifications[0].reviewerToolInvocationId, risk.invocationId);
 });
+
+
+test("private employee memory is isolated by the currently signed-in account", async () => {
+  const accountA = "11111111-1111-4111-8111-111111111111";
+  const accountB = "22222222-2222-4222-8222-222222222222";
+  let activeAccountId = accountA;
+  let state = createInitialEntityState();
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb", message: "saved" };
+    },
+    getCurrentAccountId: async () => activeAccountId,
+    now: () => new Date("2026-12-12T00:00:00.000Z"),
+  });
+
+  await adapters.memory.append({
+    agentId: "data-scout",
+    taskId: "task-account-a",
+    accountId: accountA,
+    entries: [{ title: "Account A research preference", content: "Use issuer primary sources." }],
+  });
+  assert.equal((await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-account-a", accountId: accountA,
+    objective: "issuer primary sources", limit: 6,
+  })).length, 1);
+
+  activeAccountId = accountB;
+  assert.equal((await adapters.memory.read({
+    agentId: "data-scout", taskId: "task-account-b", accountId: accountB,
+    objective: "issuer primary sources", limit: 6,
+  })).length, 0, "a different signed-in owner cannot retrieve account A's private memory");
+  await adapters.memory.append({
+    agentId: "data-scout",
+    taskId: "task-account-b",
+    accountId: accountB,
+    entries: [{ title: "Account B research preference", content: "Use regulator primary sources." }],
+  });
+  assert.deepEqual(
+    state.agentMemories["data-scout"].map((item) => item.accountId).sort(),
+    [accountA, accountB],
+  );
+
+  await assert.rejects(() => adapters.memory.read({
+    agentId: "data-scout", taskId: "task-account-a", accountId: accountA,
+    objective: "issuer primary sources", limit: 6,
+  }), /currently signed-in account/);
+
+  activeAccountId = null;
+  assert.equal((await adapters.memory.read({
+    agentId: "data-scout", taskId: "anonymous-task",
+    objective: "issuer primary sources", limit: 6,
+  })).length, 0, "unscoped or signed-out access cannot see account-owned memories");
+});
+
+test("legacy unscoped private memory is not visible to a signed-in owner", async () => {
+  const accountA = "33333333-3333-4333-8333-333333333333";
+  let state = {
+    ...createInitialEntityState(),
+    agentMemories: {
+      "data-scout": [{
+        id: "legacy-memory",
+        kind: "reflection",
+        title: "Legacy note",
+        content: "Legacy profile-only research note.",
+        source: "agent-reflection",
+        sourceUrl: null,
+        confidence: 0.4,
+        verification: "internal-reflection",
+        recordedAt: "2026-12-11T00:00:00.000Z",
+        evidenceRefs: [],
+      }],
+    },
+  };
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    getCurrentAccountId: async () => accountA,
+  });
+  assert.equal((await adapters.memory.read({
+    agentId: "data-scout", taskId: "signed-in-task", accountId: accountA,
+    objective: "legacy profile research note", limit: 6,
+  })).length, 0);
+});

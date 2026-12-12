@@ -366,6 +366,8 @@ export function createEntityCoreAgentRuntime(options = {}) {
         taskId: task.taskId,
         objective: task.objective,
         limit: maxMemoryItems,
+        accountId: typeof context.entityCoreCanonicalAccountId === "string"
+          ? context.entityCoreCanonicalAccountId : null,
       }), maxMemoryItems);
       const resumeCheckpoint = await options.checkpoints.load({
         agentId,
@@ -498,6 +500,8 @@ export function createEntityCoreAgentRuntime(options = {}) {
                 taskId: task.taskId,
                 traceId: task.traceId,
                 entries,
+                accountId: typeof context.entityCoreCanonicalAccountId === "string"
+                  ? context.entityCoreCanonicalAccountId : null,
               });
               memoryWriteStatus = "saved";
             } catch (memoryError) {
