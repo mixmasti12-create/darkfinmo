@@ -726,17 +726,44 @@ try {
   await readyEvolutionAction.waitFor({ state: "visible" });
   assert.equal(await readyEvolutionAction.isDisabled(), false,
     "The owner review action must become available only after the explicit local-model load.");
-  await readyEvolutionAction.click();
   const evolutionSaved = page.getByRole("button", { name: "Evolution review saved", exact: true });
   const evolutionError = page.getByRole("alert");
-  await Promise.race([
-    evolutionSaved.waitFor({ state: "visible" }),
-    evolutionError.waitFor({ state: "visible" }),
-  ]);
-  if (await evolutionSaved.count() === 0) {
-    throw new Error("Owner-triggered Evolution review was rejected by Entity Core: "
-      + (await evolutionError.innerText().catch(() => "No owner-facing error text was rendered.")));
+  let evolutionAccepted = false;
+  let transientLockRetryCount = 0;
+  for (let attempt = 0; attempt < 3 && !evolutionAccepted; attempt += 1) {
+    await readyEvolutionAction.click();
+    await Promise.race([
+      evolutionSaved.waitFor({ state: "visible" }),
+      evolutionError.waitFor({ state: "visible" }),
+    ]);
+    evolutionAccepted = await evolutionSaved.count() > 0;
+    if (evolutionAccepted) break;
+
+    const rejection = await evolutionError.innerText().catch(() => "No owner-facing error text was rendered.");
+    if (!/foreground Entity Core operation is already active in this browser profile/i.test(rejection)) {
+      throw new Error("Owner-triggered Evolution review was rejected by Entity Core: " + rejection);
+    }
+    transientLockRetryCount += 1;
+    try {
+      // The normal UI uses fail-fast profile locking. A just-finished browser
+      // request can still be followed by short startup/outbox/recovery work.
+      // Do not bypass it: wait until both held and queued profile operations
+      // drain, then let the owner explicitly retry the same review action.
+      await page.waitForFunction(async () => {
+        const state = await navigator.locks.query();
+        return state.held.length === 0 && state.pending.length === 0;
+      }, null, { timeout: 15_000 });
+    } catch {
+      const locks = await page.evaluate(() => navigator.locks.query().then((state) => ({
+        held: state.held.map((item) => ({ name: item.name, mode: item.mode })),
+        pending: state.pending.map((item) => ({ name: item.name, mode: item.mode })),
+      })));
+      throw new Error("Evolution review was safely blocked by profile lock contention; the profile lock queue did not drain for owner retry: "
+        + JSON.stringify(locks));
+    }
   }
+  assert.equal(evolutionAccepted, true,
+    "The owner-triggered Evolution review must persist after any transient startup lock contention drains.");
 
   const afterEvolution = await readFinanceTask();
   assert.equal(afterEvolution.task.taskId, beforeReload.task.taskId,
