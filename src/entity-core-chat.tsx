@@ -482,6 +482,7 @@ const CODE_ASSISTANCE_SYSTEM_PROMPT = [
 type ModelReply = { answer: string; needs: string[]; followUpQuestion: string };
 type ResearchResponse = {
   sources: EntityChatSource[];
+  sourceDiversity?: EntityCoreSourceDiversity;
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
@@ -810,6 +811,21 @@ function buildFinanceResearchAnswer(
     "Finance & News research report",
     "",
     "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
+    "",
+    "Page capture coverage (not source verification)",
+    (() => {
+      const rows = research.sources.slice(0, MAX_RESEARCH_SOURCES);
+      const retrieved = research.sourceDiversity?.retrievedPageCount
+        ?? rows.filter((source) => source.pageStatus === "retrieved-unverified").length;
+      const snippets = research.sourceDiversity?.snippetOnlyCount
+        ?? rows.filter((source) => source.pageStatus === "search-snippet-only").length;
+      const unclassified = research.sourceDiversity?.unclassifiedCount
+        ?? Math.max(0, rows.length - retrieved - snippets);
+      return retrieved + " source page(s) were retrieved but remain unverified; "
+        + snippets + " source lead(s) remained search-snippet-only; "
+        + unclassified + " source(s) have no classified page-capture status.";
+    })(),
+    "Retrieving page text does not independently verify its claims, publisher, authorship, source independence or reuse rights.",
     "",
     research.analysis
       ? "Instrument and quantitative status\n" + research.analysis
@@ -3838,6 +3854,7 @@ export function EntityCoreChat() {
           const instrumentResearch = getSavedCheckpoint("instrument-research");
           const savedReview = getSavedCheckpoint("risk-review");
           const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const savedAudit = (savedReview?.output?.audit ?? savedEvidence?.output?.audit) as Record<string, unknown> | undefined;
           const publicSources = Array.isArray(publicSearch?.output?.sources)
             ? publicSearch.output.sources as EntityChatSource[] : [];
           const macroSources = Array.isArray(macroData?.output?.sources)
@@ -3869,6 +3886,9 @@ export function EntityCoreChat() {
             sources: restoredSources,
             warning: warnings.join(" ") || null,
             analysis: savedAnalysis,
+            ...(savedAudit?.sourceDiversity && typeof savedAudit.sourceDiversity === "object"
+              ? { sourceDiversity: savedAudit.sourceDiversity as EntityCoreSourceDiversity }
+              : {}),
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
               ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
               : null,
@@ -4818,6 +4838,10 @@ export function EntityCoreChat() {
             sourceDiversity.registeredIdentities.length
               ? "Recognised labels: " + sourceDiversity.registeredIdentities.map((item) => item.canonicalName).join(", ") + "."
               : "No curated domain identity labels were recognised.",
+            "Page-capture coverage (not source verification): " + sourceDiversity.retrievedPageCount
+              + " page(s) retrieved but unverified, " + sourceDiversity.snippetOnlyCount
+              + " search-snippet-only lead(s), and " + sourceDiversity.unclassifiedCount
+              + " source(s) without a classified capture status.",
             "This is a hostname and directory-label diversity screen only. Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed.",
           ].join(" ");
           const auditSummary = [
@@ -4833,6 +4857,7 @@ export function EntityCoreChat() {
           financeResearchResult = {
             ...financeResearchResult,
             sources: acceptedSources,
+            sourceDiversity,
             quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
