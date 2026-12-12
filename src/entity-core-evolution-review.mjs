@@ -726,7 +726,8 @@ export async function runEntityCoreEvolutionReview(input) {
       && typeof event.eventId === "string" && typeof event.summary === "string");
   if (!traceEvents.length) throw new Error("This task has no matching trace records to review.");
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const fullSnapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);\n  // Validate the complete linked-mission receipt above, then present a deterministic\n  // evidence-bounded projection that fits Model Centre's per-message character ceiling.\n  const snapshot = compactEvolutionReviewSnapshot(fullSnapshot);
+  const fullSnapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
+  // Validate the complete linked-mission receipt above, then present a deterministic\n  // evidence-bounded projection that fits Model Centre's per-message character ceiling.\n  const snapshot = compactEvolutionReviewSnapshot(fullSnapshot);
   const allowedReferences = new Map(snapshot.availableSourceReferences.map((reference) => [
     reference.type + ":" + reference.id, reference,
   ]));
