@@ -91,7 +91,7 @@ export function summarizeFinanceSourceDomainGroups(sources) {
       continue;
     }
 
-    const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
     const identity = getFinanceSourceIdentityForUrl(url.toString());
     const key = identity ? "identity:" + identity.identityGroup : "hostname:" + hostname;
     let group = grouped.get(key);
