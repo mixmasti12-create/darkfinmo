@@ -1,9 +1,9 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #605 merge and production deployment  
+**Last verified:** 12 December 2026 — after PR #610 merge and production deployment  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9`  
+**Verified implementation main commit:** `94b0ec186e94d7ead5c8ea9259cf5dd2a953d0ac`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -12,13 +12,30 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Last verified live deploy: `dep-dce8vnvb9u1s73cbvchg`, [Render deployment record](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce8vnvb9u1s73cbvchg), status `live`, completed 12 December 2026 00:07:21 UTC.
-- Last verified deployed commit: `12b3fd05cc1cb70fdeeb4234bfa3565d7f83e7f9` (PR #605). The release manifest records this exact commit.
-- Render's configured build command (`npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`) completed successfully on the exact commit. The Vite build and built-server smoke passed; the service restarted and reported the DarkFinMo web/API listening on port 10000.
-- Post-merge GitHub main CI [48902705465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705465), Browser/Entity Core/Forecast/SEC/account-isolation acceptance [48902705573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705573), GitLab backup mirror [48902705410](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48902705410), CircleCI, and the isolated Function bundle/standalone-entry artifact job passed. The Function was published as a build artifact only; no worker was activated.
-- Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment began automatically after all checks passed; no manual deploy or gate override was used.
-- Direct public visual/signed-in page inspection was unavailable in this session. Render's exact deployed commit, live status, production build and built-server smoke are verified; do not claim public visual or signed-in production acceptance.
-- No hosted worker, recurring task, always-on worker or scheduled department is commissioned.
+- Latest verified live deploy: `dep-dcea4imq1p3s73c9c5l0`, [Render deployment record](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcea4imq1p3s73c9c5l0), status `live`, completed 12 December 2026 01:25:55 UTC.
+- Exact deployed GitHub main commit: `94b0ec186e94d7ead5c8ea9259cf5dd2a953d0ac` (merge of PR #610). PR #608's account-scoped private-memory protection is included in its parent release `a556d76fb91bd25079219b4553df12f7804160ad`.
+- The configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. Render's deployment for the exact main commit completed and is `live`.
+- Post-merge GitHub DarkFinMo CI [48912195140](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195140), browser/workspace/auth acceptance [48912195127](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195127), Android Companion [48912195157](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195157), GitLab mirror [48912195115](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195115), CircleCI and the isolated Function bundle/standalone-entry artifact job all passed on `94b0ec18`. The Function was published as a build artifact only; no hosted worker was activated.
+- Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment started automatically after checks passed; no manual deploy or gate override was used.
+- Automated browser acceptance and built-server smoke passed. A human owner has not yet performed an actual production-session backup followed by a restore onto another device/profile; do not represent the CI fixtures or mocked account flow as that owner-run recovery acceptance.
+- No hosted worker, recurring task, always-on worker or scheduled department is commissioned. No real-money or paper trading is enabled.
+
+## Latest continuation update — PR #610 (12 December 2026)
+
+**Merged and live:** [PR #610 — Add encrypted account-bound Entity Core recovery](https://github.com/mixmasti12-create/darkfinmo/pull/610) merged as `94b0ec186e94d7ead5c8ea9259cf5dd2a953d0ac`. Render deployment [`dep-dcea4imq1p3s73c9c5l0`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcea4imq1p3s73c9c5l0) is `live` on that exact SHA.
+
+**Capability delivered in the existing Entity Core command centre:** the owner can create a passphrase-encrypted JSON backup and inspect/restore it after signing in to the same owning account. The v1 backup covers account-owned Entity Core tasks, linked evidence memories, account-scoped private employee memories, task trace, employee checkpoints/workspaces, and task-linked tool invocation, Risk verification and owner claim-disposition records. It uses Web Crypto PBKDF2-HMAC-SHA256 (310,000 iterations) and AES-256-GCM; DarkFinMo does not store the passphrase.
+
+- Export filters to the currently signed-in account and linked task identities; other-account and legacy unscoped private data are excluded.
+- Restore validates the current authenticated owner, file format, structure, ownership, task/trace lineage and authenticated ciphertext before preview. The IndexedDB read/merge/write is atomic. Existing records and identities take priority; data that cannot fit existing bounded stores is reported as skipped rather than evicting current records.
+- Tasks that were `running` in the backup are restored as `interrupted`; started tool calls associated with those runs are marked interrupted. No task is silently restarted or automatically re-executed.
+- Before importing, the owner must close other DarkFinMo tabs/windows and avoid starting new work until the restore finishes. The IndexedDB transaction is atomic, but another still-open tab could later persist stale in-memory state.
+
+**Validation:** exact PR-head `7063936e92df1879c428bfd942ca107ce6373a85` passed typecheck, the full default test suite, production build, built-server/API smoke, full browser regression, browser/workspace/auth acceptance (including mock-auth sign-up/sign-in/persistence/sign-out/account isolation), signed-in owner-review browser acceptance, Android debug build, CircleCI and isolated Function bundle/standalone-entry artifact validation. The post-merge main workflows above all passed as well.
+
+**Recovery acceptance boundary:** this is a manual encrypted file backup/restore layer, not automatic cloud sync, a hosted database, a background worker or complete runtime reconstruction. It excludes shared/global Entity Core observations, role pause/resume state, browser Model Centre invocation history, separate Quant benchmark receipts, cached model weights and provider credentials. It does not export other accounts or unscoped legacy records. Node Agent OS and Browser Agent OS stores are not merged into Entity Core. A real owner-created backup and an actual transfer/restore onto a separate device/browser profile remain to be demonstrated. Consequently, Stage 4 is improved but full host-loss/cross-device recovery is not yet accepted.
+
+**Scope and governance:** no new provider, permission, secret, paid service, hosting upgrade, worker, recurring schedule or trading capability was introduced. Evolution remains advisory and owner-controlled; L3 autonomous departments and L4 governed-organization autonomy remain uncommissioned.
 
 ## Latest continuation update — PR #605 (12 December 2026)
 
