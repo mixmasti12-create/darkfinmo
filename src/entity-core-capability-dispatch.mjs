@@ -1312,7 +1312,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome(input), options.executorId);
+    return capabilityOutput(await readOutcome(input), id);
   };
 }
 
