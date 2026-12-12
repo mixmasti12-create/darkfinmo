@@ -34,6 +34,12 @@ import {
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import {
+  filterEntityCoreAgentWorkspaces,
+  filterEntityCoreTaskTraceByAccount,
+  filterEntityCoreTasksByAccount,
+  normalizeEntityCoreAccountScope,
+} from "./entity-core-account-scope.mjs";
+import {
   detectEntityConnectorIntent,
   getEntityConnectorAvailability,
   runEntityConnectorRead,
@@ -1636,6 +1642,7 @@ export function EntityCoreChat() {
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
+  const activeEntityCoreAccountIdRef = useRef<string | null | undefined>(undefined);
   const canonicalTaskVersionsRef = useRef(new Map<string, number>());
   const taskRecoveryGenerationRef = useRef(0);
   const entityOutcomeRefreshSequenceRef = useRef(0);
@@ -1646,6 +1653,49 @@ export function EntityCoreChat() {
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
   const activeTaskCancellationRef = useRef<(() => Promise<unknown>) | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    let authRevision = 0;
+    let authSubscription: { unsubscribe: () => void } | null = null;
+    const applyAccountScope = (value: unknown) => {
+      const accountId = normalizeEntityCoreAccountScope(value);
+      activeEntityCoreAccountIdRef.current = accountId;
+      const state = entityStateRef.current;
+      setEntityTasks(filterEntityCoreTasksByAccount(state?.tasks, accountId));
+      setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state?.taskTrace, state?.tasks, accountId));
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(state?.agentWorkspaces, accountId));
+    };
+
+    if (!authConfigured || !neonClient) {
+      applyAccountScope(null);
+      return () => { mounted = false; };
+    }
+
+    try {
+      const authChanges = neonClient.auth.onAuthStateChange((_event, session) => {
+        authRevision += 1;
+        applyAccountScope(session?.user?.id ?? null);
+      });
+      authSubscription = authChanges.data?.subscription ?? null;
+    } catch {
+      authRevision += 1;
+      applyAccountScope("");
+    }
+
+    const initialRevision = authRevision;
+    void neonClient.auth.getSession().then((session) => {
+      if (!mounted || authRevision !== initialRevision) return;
+      applyAccountScope(session.error ? "" : session.data?.user?.id ?? null);
+    }).catch(() => {
+      if (mounted && authRevision === initialRevision) applyAccountScope("");
+    });
+
+    return () => {
+      mounted = false;
+      authSubscription?.unsubscribe();
+    };
+  }, []);
 
   const requestActiveTaskCancellation = useCallback(async () => {
     const requestCancellation = activeTaskCancellationRef.current;
@@ -2193,9 +2243,10 @@ export function EntityCoreChat() {
     };
 
     entityStateRef.current = persistedState;
-    setEntityTasks(persistedState.tasks ?? []);
-    setEntityTaskTrace(next.taskTrace ?? []);
-    setEntityAgentWorkspaces(persistedState.agentWorkspaces ?? []);
+    const ownerAccountId = activeEntityCoreAccountIdRef.current;
+    setEntityTasks(filterEntityCoreTasksByAccount(persistedState.tasks, ownerAccountId));
+    setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(next.taskTrace, persistedState.tasks, ownerAccountId));
+    setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(persistedState.agentWorkspaces, ownerAccountId));
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
     if (!result.supported) {
@@ -2372,7 +2423,7 @@ export function EntityCoreChat() {
         };
         persistedState = mergedState;
         entityStateRef.current = mergedState;
-        setEntityTasks(mergedState.tasks ?? []);
+        setEntityTasks(filterEntityCoreTasksByAccount(mergedState.tasks, activeEntityCoreAccountIdRef.current));
         const mergedPersistence = await saveEntityState(mergedState);
         setTaskStorageNotice(mergedPersistence.message);
         if (!mergedPersistence.supported) {
@@ -2526,7 +2577,7 @@ export function EntityCoreChat() {
       }
       if (nextState !== state) {
         entityStateRef.current = nextState;
-        setEntityTasks(nextState.tasks ?? []);
+        setEntityTasks(filterEntityCoreTasksByAccount(nextState.tasks, activeEntityCoreAccountIdRef.current));
         await saveEntityState(nextState);
       }
         if (!canonicalTaskSyncDisabledRef.current) {
@@ -2767,9 +2818,10 @@ export function EntityCoreChat() {
       if (!mounted) return;
       entityStateRef.current = state ?? null;
       void refreshEntityOutcomeReport(state ?? null);
-      setEntityTasks(state?.tasks ?? []);
-      setEntityTaskTrace(state?.taskTrace ?? []);
-      setEntityAgentWorkspaces(state?.agentWorkspaces ?? []);
+      const ownerAccountId = activeEntityCoreAccountIdRef.current;
+      setEntityTasks(filterEntityCoreTasksByAccount(state?.tasks, ownerAccountId));
+      setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state?.taskTrace, state?.tasks, ownerAccountId));
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(state?.agentWorkspaces, ownerAccountId));
     };
     const onEntityStateChanged = (event: Event) => {
       const next = (event as CustomEvent<EntityState>).detail;
@@ -2940,8 +2992,9 @@ export function EntityCoreChat() {
           const state = await synchronizeAcceptedFinanceHandoffs();
           if (mounted && state) {
             entityStateRef.current = state;
-            setEntityTasks(state.tasks ?? []);
-            setEntityTaskTrace(state.taskTrace ?? []);
+            const ownerAccountId = activeEntityCoreAccountIdRef.current;
+            setEntityTasks(filterEntityCoreTasksByAccount(state.tasks, ownerAccountId));
+            setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state.taskTrace, state.tasks, ownerAccountId));
           }
         } catch (caught) {
           if (!(caught instanceof EntityTaskExecutionLockError && caught.code === "already_running")) {
@@ -7572,9 +7625,9 @@ export function EntityCoreChat() {
           activeState = nextState;
           taskState = nextState;
           entityStateRef.current = nextState;
-          setEntityTasks(nextState.tasks ?? []);
-          setEntityTaskTrace(nextState.taskTrace ?? []);
-          setEntityAgentWorkspaces(nextState.agentWorkspaces ?? []);
+          setEntityTasks(filterEntityCoreTasksByAccount(nextState.tasks, activeEntityCoreAccountIdRef.current));
+          setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(nextState.taskTrace, nextState.tasks, activeEntityCoreAccountIdRef.current));
+          setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(nextState.agentWorkspaces, activeEntityCoreAccountIdRef.current));
           const persistence = await saveEntityState(nextState);
           setTaskStorageNotice(persistence.message);
           if (!persistence.supported) {
@@ -8141,9 +8194,10 @@ export function EntityCoreChat() {
           if (latestState && latestTask) {
             taskState = latestState;
             entityStateRef.current = latestState;
-            setEntityTasks(latestState.tasks ?? []);
-            setEntityTaskTrace(latestState.taskTrace ?? []);
-            setEntityAgentWorkspaces(latestState.agentWorkspaces ?? []);
+            const ownerAccountId = activeEntityCoreAccountIdRef.current;
+            setEntityTasks(filterEntityCoreTasksByAccount(latestState.tasks, ownerAccountId));
+            setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(latestState.taskTrace, latestState.tasks, ownerAccountId));
+            setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(latestState.agentWorkspaces, ownerAccountId));
           }
         } catch { /* The active tab remains the task owner; do not create a local failure. */ }
         return;
@@ -8324,7 +8378,7 @@ export function EntityCoreChat() {
         entries: review.artifacts,
       });
       const persisted = await persistSharedEntityState(nextState);
-      setEntityAgentWorkspaces(persisted.agentWorkspaces ?? []);
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(persisted.agentWorkspaces, activeEntityCoreAccountIdRef.current));
       setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Evolution review could not be saved.");
