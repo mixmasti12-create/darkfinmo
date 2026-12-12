@@ -4,6 +4,8 @@ import { buildEvidenceReview } from "./evidence-review.mjs";
 
 const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
 const MAX_RESULT_BYTES = 32 * 1024;
+// Stay below the worker's minimum 30-second lease, leaving time for safe failure recording.
+const MAX_TASK_EXECUTION_MS = 20_000;
 const IDENTITY_SQL = `
 /*agent_os_worker_identity*/
 SELECT
@@ -173,7 +175,7 @@ async function collectResearchSource(job, query, sourceUrl, index, fetchImpl, co
     objective: job.objective,
     query,
     sourceUrl,
-  }, { fetchImpl });
+  }, { fetchImpl, signal: context?.signal });
   if (typeof context?.checkpoint === "function") {
     try {
       await context.checkpoint(stepId, "completed", 100, sourceCheckpointState(source));
@@ -519,6 +521,7 @@ function assertWorkerIdentity(row) {
 }
 
 function taskFailureCode(error) {
+  if (error?.code === "budget_exhausted") return "budget_exhausted";
   if (error?.code === "provider_unavailable") return "provider_unavailable";
   if (error?.code === "provider_rate_limited") return "provider_rate_limited";
   if (error?.code === "source_timeout") return "source_timeout";
@@ -606,9 +609,13 @@ export function createPersistentAgentOSWorker({
   executeTask,
   fetchImpl = globalThis.fetch,
   logger = null,
+  taskTimeoutMs = MAX_TASK_EXECUTION_MS,
 } = {}) {
   if (typeof parseTriggerDelivery !== "function") throw new TypeError("parseTriggerDelivery is required.");
   if (typeof createPool !== "function") throw new TypeError("createPool is required.");
+  if (!Number.isInteger(taskTimeoutMs) || taskTimeoutMs < 1 || taskTimeoutMs > MAX_TASK_EXECUTION_MS) {
+    throw new TypeError("The worker task execution deadline must be between 1 and 20,000 milliseconds.");
+  }
 
   let pool;
   let poolConnectionString;
@@ -815,12 +822,20 @@ export function createPersistentAgentOSWorker({
       });
 
       let resultArtifact;
+      const taskController = new AbortController();
+      const taskTimeoutTimer = setTimeout(() => taskController.abort(), taskTimeoutMs);
+      taskTimeoutTimer.unref?.();
+      const taskSignal = taskController.signal;
       try {
         resultArtifact = await (executeTask ?? ((job, clock, context) => executePersistentAgentOSTask(job, clock, fetchImpl, context)))(claimedJob, now, {
           checkpoint: saveCheckpoint,
           previousCheckpoints,
           attemptCount: claimedJob.attempt_count,
+          signal: taskSignal,
         });
+        if (taskSignal.aborted) {
+          throw makeError("budget_exhausted", "The task exceeded its fixed 20-second execution budget.");
+        }
       } catch (error) {
         const stopAfterError = await queryBoolean(
           client,
@@ -838,7 +853,7 @@ export function createPersistentAgentOSWorker({
           });
           return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
         }
-        const failureCode = taskFailureCode(error);
+        const failureCode = taskSignal.aborted ? "budget_exhausted" : taskFailureCode(error);
         const failed = await queryBoolean(
           client,
           "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
@@ -850,6 +865,8 @@ export function createPersistentAgentOSWorker({
         }
         log("job_failed", { outcome: "failed", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode });
+      } finally {
+        clearTimeout(taskTimeoutTimer);
       }
 
       const stopBeforeCompletion = await queryBoolean(
