@@ -102,7 +102,7 @@ function calculationJob(overrides = {}) {
   };
 }
 
-function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, checkpoints = [], checkpointSaved = true, fetchImpl = globalThis.fetch } = {}) {
+function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, checkpoints = [], checkpointSaved = true, fetchImpl = globalThis.fetch, executeTask, taskTimeoutMs } = {}) {
   const calls = [];
   const released = [];
   let stopIndex = 0;
@@ -142,6 +142,8 @@ function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = []
     },
     now: () => new Date("2026-12-02T12:00:00.000Z"),
     fetchImpl,
+    executeTask,
+    taskTimeoutMs,
   });
   return { worker, calls, released, createdPools };
 }
@@ -711,6 +713,30 @@ test("Quant Strategist reuses a completed deterministic calculation checkpoint",
 });
 
 
+
+
+test("worker enforces a bounded per-task deadline and fails without saving a completed result", async () => {
+  let observedSignal;
+  const h = harness({
+    taskTimeoutMs: 10,
+    executeTask: async (_job, _clock, context) => {
+      observedSignal = context.signal;
+      // Deliberately ignore cancellation to prove the worker itself enforces the deadline.
+      return await new Promise(() => {});
+    },
+  });
+
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "failed");
+  assert.equal(body.failureCode, "budget_exhausted");
+  assert.equal(observedSignal.aborted, true);
+  const failed = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
+  assert.ok(failed);
+  assert.equal(failed.values[3], "budget_exhausted");
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
 
 test("worker identity preflight treats an absent optional snapshot table as no granted access", async () => {
   const source = await readFile(new URL("./persistent-worker.mjs", import.meta.url), "utf8");
