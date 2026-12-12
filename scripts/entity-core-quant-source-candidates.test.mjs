@@ -7,6 +7,7 @@ import {
   getEntityTaskCapabilityCheckpoint,
   recordEntityTaskCapabilityCheckpoint,
 } from "../src/autonomous-entity-core.ts";
+import { summarizeFinanceSourceDomainGroups } from "../agent-os/finance-source-identity.mjs";
 import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
@@ -19,6 +20,39 @@ import {
 } from "../src/entity-core-quant-source-candidates.mjs";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+test("source-origin grouping is bounded and never represents domain labels as publisher independence", () => {
+  const review = summarizeFinanceSourceDomainGroups([
+    "https://www.reuters.com/markets/example",
+    "https://reuters.com/world/example",
+    "https://www.bbc.co.uk/news/example",
+    "https://www.bbc.com/news/example",
+    "https://research.example.org/report",
+    "http://insecure.example.net/report",
+  ]);
+
+  assert.equal(review.version, 1);
+  assert.equal(review.reviewedSourceCount, 6);
+  assert.equal(review.validSourceCount, 5);
+  assert.equal(review.invalidSourceCount, 1);
+  assert.equal(review.registeredIdentityGroupCount, 2);
+  assert.equal(review.unregisteredHostnameGroupCount, 1);
+  assert.deepEqual(review.groups.map((group) => [group.canonicalName, group.sourceCount]), [
+    ["BBC", 2],
+    ["Reuters", 2],
+    [null, 1],
+  ]);
+  assert.deepEqual(review.groups[0].domains, ["bbc.com", "bbc.co.uk"]);
+  assert.deepEqual(review.groups[1].hostnames, ["reuters.com", "www.reuters.com"]);
+  assert.equal(review.publisherAuthenticityStatus, "not_assessed");
+  assert.equal(review.sourceIndependenceStatus, "not_assessed");
+  assert.equal(review.claimTruthStatus, "not_assessed");
+
+  const bounded = summarizeFinanceSourceDomainGroups(Array.from({ length: 8 }, (_, index) =>
+    "https://host" + index + ".example/news"));
+  assert.equal(bounded.reviewedSourceCount, 6, "the diagnostic must not inspect more than six sources");
+  assert.equal(bounded.unregisteredHostnameGroupCount, 6);
+});
 
 async function capturedSource(pageExcerpt, overrides = {}) {
   const capturedAt = overrides.pageRetrievedAt ?? new Date().toISOString();
