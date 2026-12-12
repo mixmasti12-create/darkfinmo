@@ -42,7 +42,7 @@ export function createEntityCoreRecoverySnapshot(
   state: unknown,
   accountId: string,
   createdAt?: string,
-  sidecars?: { modelInvocations?: Record<string, unknown>[]; taskBenchmarkReceipts?: Record<string, unknown>[] },
+  sidecars?: { modelInvocations?: unknown[]; taskBenchmarkReceipts?: unknown[] },
 ): EntityCoreRecoverySnapshot;
 export function validateEntityCoreRecoverySnapshot(input: unknown, expectedAccountId: string): EntityCoreRecoverySnapshot;
 export function encryptEntityCoreRecoverySnapshot(input: EntityCoreRecoverySnapshot, passphrase: string, cryptoProvider?: Crypto): Promise<string>;
