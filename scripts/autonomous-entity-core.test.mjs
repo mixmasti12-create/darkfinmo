@@ -584,6 +584,41 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
   assert.deepEqual(childRecord.childTaskIds, []);
   assert.equal(child.state.taskTrace.at(-1).parentTaskId, root.task.taskId);
   assert.equal(child.state.taskTrace.at(-1).taskId, child.task.taskId);
+
+  assert.throws(
+    () => transitionEntityTaskRecord(child.state, root.task.taskId, "completed"),
+    /direct child task is still active or waiting/,
+  );
+  const childRunning = transitionEntityTaskRecord(child.state, child.task.taskId, "running");
+  const withChildEvent = appendEntityTaskExecutionEvents(childRunning, child.task.taskId, [{
+    eventId: "child-event-1",
+    taskId: child.task.taskId,
+    traceId: child.task.traceId,
+    type: "step_started",
+    occurredAt: "2026-12-13T08:02:00.000Z",
+    summary: "Data Scout child started its research step.",
+    agentId: "data-scout",
+    stepId: "collect-finance-evidence",
+  }]);
+  assert.equal(withChildEvent.taskTrace.at(-1).parentTaskId, root.task.taskId);
+  assert.throws(
+    () => transitionEntityTaskRecord(withChildEvent, root.task.taskId, "completed"),
+    /direct child task is still active or waiting/,
+  );
+  const childCompleted = transitionEntityTaskRecord(
+    withChildEvent,
+    child.task.taskId,
+    "completed",
+    { summary: "Data Scout child completed its bounded source collection." },
+  );
+  assert.equal(childCompleted.taskTrace.at(-1).parentTaskId, root.task.taskId);
+  const parentCompleted = transitionEntityTaskRecord(
+    childCompleted,
+    root.task.taskId,
+    "completed",
+    { summary: "UX Intelligence parent completed after the verified child deliverable." },
+  );
+  assert.equal(parentCompleted.tasks.find((item) => item.taskId === root.task.taskId).status, "completed");
 });
 
 test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domain and nested child tasks", () => {
@@ -625,6 +660,40 @@ test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domai
     traceId: "grandchild-trace",
     parentTaskId: "child-first",
   }), /single child level/);
+});
+
+test("Entity Core refuses a child task when its active parent would be evicted from the bounded ledger", () => {
+  let state = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "old-active-parent",
+    traceId: "old-active-parent-trace",
+    conversationId: "conversation-ledger-bound",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }).state;
+  state = transitionEntityTaskRecord(state, "old-active-parent", "running");
+  for (let index = 0; index < 79; index++) {
+    state = createEntityTaskRecord(state, {
+      taskId: "filler-" + index,
+      traceId: "filler-trace-" + index,
+      query: "Explain a general scientific concept",
+      domain: "general",
+      capabilityId: "general.public-web-research",
+    }).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks[0].taskId, "old-active-parent");
+  assert.throws(() => createEntityTaskRecord(state, {
+    taskId: "orphan-if-accepted",
+    traceId: "orphan-if-accepted-trace",
+    parentTaskId: "old-active-parent",
+    conversationId: "conversation-ledger-bound",
+    query: "Collect public finance evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }), /parent would be pruned/);
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks.some((item) => item.taskId === "orphan-if-accepted"), false);
 });
 
 test("Entity Core bounds child task count and removes orphaned children when the parent is pruned", () => {
