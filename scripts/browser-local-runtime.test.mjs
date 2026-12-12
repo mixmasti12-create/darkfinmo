@@ -252,7 +252,9 @@ test("browser-local inference deadline preserves successful and failed provider 
 test("shared browser model kernel applies the deadline to both streaming and non-streaming inference", async () => {
   const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
   assert.equal((kernel.match(/runWithBrowserModelInferenceDeadline\(/g) ?? []).length, 2);
-  assert.equal((kernel.match(/engine\.interruptGenerate\?\.\(\)/g) ?? []).length, 2);
+  assert.equal((kernel.match(/stopBrowserModelWorkerAfterDeadline\(\)/g) ?? []).length, 3);
+  assert.match(kernel, /worker\?\.terminate\(\)/);
+  assert.match(kernel, /cached files remain in browser storage/);
 });
 
 test("one shared WebLLM worker serves both systems", async () => {
