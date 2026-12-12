@@ -73,10 +73,15 @@ export class BrowserModelWorkerClient {
     this.rejectPending(new Error("The browser model worker returned an unreadable message."));
   };
 
+  private readonly worker: Worker;
+  private readonly onProgress?: (report: BrowserModelWorkerProgress) => void;
+
   constructor(
-    private readonly worker: Worker,
-    private readonly onProgress?: (report: BrowserModelWorkerProgress) => void,
+    worker: Worker,
+    onProgress?: (report: BrowserModelWorkerProgress) => void,
   ) {
+    this.worker = worker;
+    this.onProgress = onProgress;
     worker.addEventListener("message", this.onMessage);
     worker.addEventListener("error", this.onWorkerError);
     worker.addEventListener("messageerror", this.onWorkerMessageError);
