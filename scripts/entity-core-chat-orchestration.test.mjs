@@ -1030,7 +1030,6 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     "./entity-core-capability-dispatch.mjs",
     "./entity-core-agent-dispatch.mjs",
     "./entity-core-orchestrator.mjs",
-    "./entity-core-outcome-report.mjs",
     "./entity-core-finance-summary",
     "./entity-core-experience-review",
     "../shared/business-capability-contract.mjs",
@@ -1045,6 +1044,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
   assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
   assert.ok(chat.includes('import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";'));
   assert.ok(chat.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(chat.includes('import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";'));
   assert.ok(capabilityDispatch.includes('from "./entity-core-instrument-request.mjs"'));
   assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
   assert.ok(documentParser.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
