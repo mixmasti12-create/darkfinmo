@@ -20,7 +20,12 @@ function fixture() {
     domain: "finance-news",
     capabilityId: "finance-news.direct-research",
     canonicalAccountId: "account-1",
-    capabilityInputFingerprint: "parent-fingerprint",
+    capabilityInputFingerprint: "aabbccdd",
+    executionPlan: { steps: [{
+      stepId: "review-finance-report-ux",
+      agentId: "ux-intelligence",
+      executorId: "entity-core-finance-news-ux-review",
+    }] },
     capabilityCheckpoints: [],
   };
   const dataScoutTask = {
@@ -34,7 +39,12 @@ function fixture() {
     domain: parentTask.domain,
     capabilityId: parentTask.capabilityId,
     canonicalAccountId: parentTask.canonicalAccountId,
-    capabilityInputFingerprint: "scout-fingerprint",
+    capabilityInputFingerprint: "a1b2c3d4",
+    executionPlan: { steps: [{
+      stepId: "collect-finance-evidence",
+      agentId: "data-scout",
+      executorId: "entity-core-finance-news",
+    }] },
     capabilityCheckpoints: [],
   };
   const riskTask = {
@@ -48,7 +58,12 @@ function fixture() {
     domain: parentTask.domain,
     capabilityId: parentTask.capabilityId,
     canonicalAccountId: parentTask.canonicalAccountId,
-    capabilityInputFingerprint: "risk-fingerprint",
+    capabilityInputFingerprint: "e5f6a7b8",
+    executionPlan: { steps: [{
+      stepId: "audit-finance-evidence",
+      agentId: "risk-auditor",
+      executorId: "entity-core-finance-news-risk-audit",
+    }] },
     capabilityCheckpoints: [],
   };
   const dataScoutOutput = {
@@ -76,19 +91,24 @@ function fixture() {
     evidenceRefs: ["evidence-1"],
     entityCoreToolInvocation: { invocationId: "risk-invocation", outputHash: hash("risk") },
   };
+  const persistedScoutOutput = structuredClone(dataScoutOutput);
+  delete persistedScoutOutput.entityCoreToolInvocation;
+  const persistedRiskOutput = structuredClone(riskOutput);
+  delete persistedRiskOutput.entityCoreToolInvocation;
+  delete persistedRiskOutput.sourceProvenanceStatus;
   dataScoutTask.capabilityCheckpoints = [{
     stageId: "collect-finance-evidence",
     agentId: "data-scout",
     status: "completed",
     inputFingerprint: dataScoutTask.capabilityInputFingerprint,
-    output: structuredClone(dataScoutOutput),
+    output: persistedScoutOutput,
   }];
   riskTask.capabilityCheckpoints = [{
     stageId: "audit-finance-evidence",
     agentId: "risk-auditor",
     status: "completed",
     inputFingerprint: riskTask.capabilityInputFingerprint,
-    output: structuredClone(riskOutput),
+    output: persistedRiskOutput,
   }];
   const toolInvocations = [
     {
@@ -155,8 +175,10 @@ async function prepareValidHashes(input) {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stableJson(value)));
     return "sha256:" + Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
   };
+  const riskReviewOutput = { ...input.riskOutput };
+  delete riskReviewOutput.entityCoreToolInvocation;
   input.verifications[0].reviewedOutputHash = await digest(input.dataScoutOutput);
-  input.verifications[0].reviewOutputHash = await digest(input.riskOutput);
+  input.verifications[0].reviewOutputHash = await digest(riskReviewOutput);
   return input;
 }
 
@@ -185,6 +207,8 @@ test("child brief fails closed when parent, child, conversation, domain, account
     ["account differs", (x) => { x.riskTask.canonicalAccountId = "another-account"; }],
     ["run identity is reused", (x) => { x.riskTask.executionRunId = x.dataScoutTask.executionRunId; }],
     ["child remains active", (x) => { x.dataScoutTask.status = "running"; }],
+    ["Data Scout executor assignment differs", (x) => { x.dataScoutTask.executionPlan.steps[0].executorId = "entity-core-finance-news-quant"; }],
+    ["Risk child contains an unplanned second role", (x) => { x.riskTask.executionPlan.steps.push({ stepId: "extra", agentId: "commander", executorId: "entity-core-finance-news-synthesis" }); }],
     ["nested child exists", (x) => { x.riskTask.childTaskIds = ["grandchild"]; }],
     ["parent child index is duplicated", (x) => { x.parentTask.childTaskIds = ["data-scout-child", "data-scout-child"]; }],
   ];
@@ -199,7 +223,7 @@ test("child brief fails closed when parent, child, conversation, domain, account
 
 test("child brief rejects stale checkpoints, tampered outputs and non-matching invocation rows", async (t) => {
   const cases = [
-    ["stale Data Scout checkpoint", (x) => { x.dataScoutTask.capabilityInputFingerprint = "different"; }],
+    ["stale Data Scout checkpoint", (x) => { x.dataScoutTask.capabilityInputFingerprint = "deadbeef"; }],
     ["tampered Data Scout output", (x) => { x.dataScoutOutput.sources[0].title = "changed"; }],
     ["tampered Risk output", (x) => { x.riskOutput.evidenceRefs = ["other-evidence"]; }],
     ["wrong tool run", (x) => { x.toolInvocations[0].executionRunId = "wrong-run"; }],

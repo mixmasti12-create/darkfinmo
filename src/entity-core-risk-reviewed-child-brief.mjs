@@ -77,9 +77,13 @@ function checkpointOutput(task, stageId, agentId, label) {
     throw new Error("Risk-reviewed child brief blocked: " + label + " task has no persisted capability checkpoints.");
   }
   const checkpoint = exactOne(task.capabilityCheckpoints.filter((item) =>
-    item?.stageId === stageId && item?.agentId === agentId && item?.status === "completed"),
-  label + " completed " + stageId + " checkpoint");
-  if (typeof task.capabilityInputFingerprint !== "string" || !task.capabilityInputFingerprint
+    item?.stageId === stageId && item?.agentId === agentId),
+  label + " " + stageId + " checkpoint");
+  if (checkpoint.status !== "completed") {
+    throw new Error("Risk-reviewed child brief blocked: " + label + " checkpoint is not completed.");
+  }
+  if (typeof task.capabilityInputFingerprint !== "string"
+    || !/^[a-f0-9]{8}$/i.test(task.capabilityInputFingerprint)
     || checkpoint.inputFingerprint !== task.capabilityInputFingerprint) {
     throw new Error("Risk-reviewed child brief blocked: " + label + " checkpoint is stale or belongs to another task input.");
   }
@@ -89,9 +93,27 @@ function checkpointOutput(task, stageId, agentId, label) {
   return checkpoint.output;
 }
 
+function withoutToolReceipt(value, additionalWrapperFields = []) {
+  const output = { ...value };
+  delete output.entityCoreToolInvocation;
+  for (const field of additionalWrapperFields) delete output[field];
+  return output;
+}
+
 function sameOutput(left, right, label) {
   if (stableJson(left) !== stableJson(right)) {
     throw new Error("Risk-reviewed child brief blocked: " + label + " output differs from its persisted task checkpoint.");
+  }
+}
+
+function validatePlannedStep(task, stepId, agentId, executorId, label, singleStep = false) {
+  const steps = task.executionPlan?.steps;
+  if (!Array.isArray(steps) || (singleStep && steps.length !== 1)) {
+    throw new Error("Risk-reviewed child brief blocked: " + label + " task has no bounded immutable execution plan.");
+  }
+  const step = exactOne(steps.filter((item) => item?.stepId === stepId), label + " planned " + stepId + " step");
+  if (step.agentId !== agentId || step.executorId !== executorId) {
+    throw new Error("Risk-reviewed child brief blocked: " + label + " plan does not bind the exact specialist identity and executor.");
   }
 }
 
@@ -184,13 +206,18 @@ export async function createEntityCoreRiskReviewedChildBrief({
     throw new Error("Risk-reviewed child brief blocked: parent task index must contain exactly the Data Scout and Risk Auditor child IDs.");
   }
 
+  validatePlannedStep(parentTask, "review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review", "Commander parent");
+  validatePlannedStep(dataScoutTask, "collect-finance-evidence", "data-scout", "entity-core-finance-news", "Data Scout", true);
+  validatePlannedStep(riskTask, "audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", "Risk Auditor", true);
   const persistedScoutOutput = checkpointOutput(dataScoutTask, "collect-finance-evidence", "data-scout", "Data Scout");
   const persistedRiskOutput = checkpointOutput(riskTask, "audit-finance-evidence", "risk-auditor", "Risk Auditor");
   if (!isRecord(dataScoutOutput) || !isRecord(riskOutput)) {
     throw new Error("Risk-reviewed child brief blocked: both specialist outputs must be structured records.");
   }
-  sameOutput(persistedScoutOutput, dataScoutOutput, "Data Scout");
-  sameOutput(persistedRiskOutput, riskOutput, "Risk Auditor");
+  // Agent dispatch appends the invocation receipt after the capability checkpoint
+  // is saved. Risk dispatch also adds its derived sourceProvenanceStatus there.
+  sameOutput(persistedScoutOutput, withoutToolReceipt(dataScoutOutput), "Data Scout");
+  sameOutput(persistedRiskOutput, withoutToolReceipt(riskOutput, ["sourceProvenanceStatus"]), "Risk Auditor");
 
   if (riskOutput.taskDisposition !== "completed" || riskOutput.sourceProvenanceStatus !== "passed") {
     throw new Error("Risk-reviewed child brief blocked: the Risk Auditor child did not complete a passing source-provenance review.");
@@ -225,7 +252,9 @@ export async function createEntityCoreRiskReviewedChildBrief({
   "cross-task Data Scout/Risk source-provenance verification");
 
   const scoutOutputHash = await sha256Json(dataScoutOutput);
-  const riskOutputHash = await sha256Json(riskOutput);
+  // The Risk dispatch wrapper adds the final tool receipt only after it has
+  // computed and persisted the reviewer output hash.
+  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput));
   if (verification.verificationStatus !== "passed"
     || verification.claimsIndependentlyVerified !== false
     || verification.reviewedToolInvocationId !== scoutInvocation.invocationId

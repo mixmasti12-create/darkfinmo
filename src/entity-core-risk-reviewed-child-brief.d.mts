@@ -10,6 +10,7 @@ export interface EntityCoreChildTaskRecord {
   capabilityId: string;
   canonicalAccountId?: string | null;
   capabilityInputFingerprint: string | null;
+  executionPlan?: { steps: ReadonlyArray<{ stepId: string; agentId: string; executorId: string }> } | null;
   capabilityCheckpoints: ReadonlyArray<{
     stageId: string;
     agentId?: string | null;
