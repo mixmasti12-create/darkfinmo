@@ -95,6 +95,10 @@ import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entit
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import {
+  assessEntityCoreSourceDiversity,
+  type EntityCoreSourceDiversity,
+} from "./entity-core-source-diversity.mjs";
+import {
   createEntityCoreQuantitativeReviewMaterial,
   reviewEntityCoreQuantitativeOutput,
 } from "./entity-core-quantitative-review.mjs";
@@ -3627,6 +3631,7 @@ export function EntityCoreChat() {
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
+        sourceDiversity?: EntityCoreSourceDiversity;
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -3806,6 +3811,9 @@ export function EntityCoreChat() {
               acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : evidenceMemoryIds.length,
               rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
               evidenceMemoryIds,
+              ...(savedAudit?.sourceDiversity && typeof savedAudit.sourceDiversity === "object"
+                ? { sourceDiversity: savedAudit.sourceDiversity as EntityCoreSourceDiversity }
+                : {}),
             };
           }
         }
@@ -4688,13 +4696,27 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const sourceDiversity = assessEntityCoreSourceDiversity(acceptedSources);
           const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
+          const sourceDiversitySummary = [
+            "Source diversity screen: " + sourceDiversity.sourceCount + " unique URL(s) across "
+              + sourceDiversity.uniqueHostCount + " hostname(s).",
+            sourceDiversity.registeredIdentityCount + " curated domain identity label(s) recognised ("
+              + sourceDiversity.registeredPublisherCount + " publisher label(s), "
+              + sourceDiversity.registeredOfficialCount + " official-entity label(s)); "
+              + sourceDiversity.unregisteredHostCount + " hostname(s) are not in the registry.",
+            sourceDiversity.registeredIdentities.length
+              ? "Recognised labels: " + sourceDiversity.registeredIdentities.map((item) => item.canonicalName).join(", ") + "."
+              : "No curated domain identity labels were recognised.",
+            "This is a hostname and directory-label diversity screen only. Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed.",
+          ].join(" ");
           const auditSummary = [
             quantSourceCandidateReview.summary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
-            "These checks validate source metadata only; they do not independently verify publisher claims or market-data accuracy.",
+            sourceDiversitySummary,
+            "Source metadata checks do not independently verify publisher claims or market-data accuracy.",
             ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
           ].join(" ");
 
@@ -4724,6 +4746,7 @@ export function EntityCoreChat() {
                 acceptedSourceCount: acceptedSources.length,
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
+                sourceDiversity,
               },
               quantSourceCandidateReview,
             },
@@ -4744,6 +4767,7 @@ export function EntityCoreChat() {
             acceptedSourceCount: acceptedSources.length,
             rejectedSourceCount,
             evidenceMemoryIds,
+            sourceDiversity,
           };
           await recordCapabilityProgress(
             "evidence-ledger",
@@ -4758,6 +4782,7 @@ export function EntityCoreChat() {
                 acceptedSourceCount: acceptedSources.length,
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
+                sourceDiversity,
               },
               evidenceMemoryIds,
             },
