@@ -4,6 +4,7 @@ import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
 import {
   BrowserModelInferenceDeadlineError,
   BrowserModelLoadDeadlineError,
+  MAX_BROWSER_MODEL_LOAD_MS,
   runWithBrowserModelInferenceDeadline,
   runWithBrowserModelLoadDeadline,
 } from "./browser-inference-deadline";
