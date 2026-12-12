@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   planMissionWithCommander,
   runBrowserAgentTask,
+  assertQueuedTaskInferenceAuthorization,
+  revalidateQueuedBrowserAgentRoleInference,
 } from "../src/browser-agent-os/execution-runtime.ts";
 import { resolveBrowserAgentTool } from "../src/browser-agent-os/tool-manifest.mjs";
 
@@ -67,6 +69,9 @@ test("Commander may plan UX Intelligence news triage as a separate bounded resea
     if (path === "/models/assignments") {
       return { assignments: [{ agentId: "commander", modelName: modelId }] };
     }
+    if (path === "/agents") {
+      return { agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign", "tasks.review"] }] };
+    }
     if (path === "/missions?limit=120") {
       return { missions: [{ missionId, objective: "Review issuer facts, calculations, UX and relevant financial news.", tasks: [] }] };
     }
@@ -76,14 +81,19 @@ test("Commander may plan UX Intelligence news triage as a separate bounded resea
   };
   const modelKernel = {
     getStatus: () => ({ loaded: true, modelId }),
-    generate: async () => ({
-      content: JSON.stringify({ tasks: [
-        { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
-        { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
-        { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
-        { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
-      ] }),
-    }),
+    generate: async (_messages, _options, authorize) => {
+      await authorize?.();
+      const result = {
+        content: JSON.stringify({ tasks: [
+          { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
+          { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
+          { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
+          { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
+        ] }),
+      };
+      await authorize?.();
+      return result;
+    },
   };
 
   const plan = await planMissionWithCommander(api, modelKernel, missionId);
@@ -1890,4 +1900,97 @@ test("Browser task, role and model-assignment authorization is wired into every 
     assert.ok(firstAuthorization < provider && provider < secondAuthorization,
       label + " authorization must run both before provider use and after generation settles");
   }
+});
+
+
+test("Browser Agent OS rejects queued task inference when the exact execution run or model assignment changed", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const context = {
+    agent: { agentId: "data-scout", status: "active", permissions: ["tasks.execute", "tools.execute"] },
+    task: {
+      taskId: "task-queue-identity", missionId: "mission-queue-identity",
+      agentId: "data-scout", taskType: "finance_research", status: "running",
+    },
+    modelAssignment: { agentId: "data-scout", modelName: modelId },
+  };
+  const makeApi = (runs) => async (path) => {
+    if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/runs?agentId=data-scout") return { runs };
+    throw new Error("Unexpected queue authorization route: " + path);
+  };
+  const kernel = { getStatus: () => ({ loaded: true, modelId }) };
+  const exactRun = {
+    runId: "run-queue-identity", taskId: "task-queue-identity",
+    missionId: "mission-queue-identity", agentId: "data-scout", status: "running",
+  };
+  await assertQueuedTaskInferenceAuthorization(
+    makeApi([exactRun]), "data-scout", "task-queue-identity",
+    "mission-queue-identity", "run-queue-identity", modelId, kernel,
+  );
+  await assert.rejects(
+    assertQueuedTaskInferenceAuthorization(
+      makeApi([{ ...exactRun, runId: "replacement-run" }]),
+      "data-scout", "task-queue-identity", "mission-queue-identity",
+      "run-queue-identity", modelId, kernel,
+    ),
+    /exact Browser Agent OS task run is no longer active/,
+  );
+  await assert.rejects(
+    assertQueuedTaskInferenceAuthorization(
+      makeApi([exactRun]), "data-scout", "task-queue-identity",
+      "mission-queue-identity", "run-queue-identity", "different-model", kernel,
+    ),
+    /model assignment changed/,
+  );
+});
+
+test("Browser Agent OS rechecks queued role permissions and keeps Evolution advisory-only", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const kernel = { getStatus: () => ({ loaded: true, modelId }) };
+  const commanderApi = async (path) => {
+    if (path === "/agents") return {
+      agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign", "tasks.review"] }],
+    };
+    if (path === "/models/assignments") return {
+      assignments: [{ agentId: "commander", modelName: modelId }],
+    };
+    throw new Error("Unexpected Commander authorization route: " + path);
+  };
+  await revalidateQueuedBrowserAgentRoleInference(
+    commanderApi, kernel, "commander", modelId, ["tasks.assign", "tasks.review"],
+  );
+  await assert.rejects(
+    revalidateQueuedBrowserAgentRoleInference(
+      async (path) => path === "/agents"
+        ? { agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign"] }] }
+        : { assignments: [{ agentId: "commander", modelName: modelId }] },
+      kernel, "commander", modelId, ["tasks.assign", "tasks.review"],
+    ),
+    /lacks the permissions required/,
+  );
+  let evolutionAssignmentRead = false;
+  const evolutionApi = async (path) => {
+    if (path === "/agents") return { agents: [{
+      agentId: "evolution-agent", status: "active",
+      permissions: ["learning.review"],
+    }] };
+    if (path === "/models/assignments") evolutionAssignmentRead = true;
+    throw new Error("Evolution must not require an ordinary model assignment.");
+  };
+  await revalidateQueuedBrowserAgentRoleInference(
+    evolutionApi, kernel, "evolution-agent", modelId,
+    ["learning.review"], false,
+  );
+  assert.equal(evolutionAssignmentRead, false);
+  await assert.rejects(
+    revalidateQueuedBrowserAgentRoleInference(
+      async () => ({ agents: [{
+        agentId: "evolution-agent", status: "paused",
+        permissions: ["learning.review"],
+      }] }),
+      kernel, "evolution-agent", modelId,
+      ["learning.review"], false,
+    ),
+    /inactive or lacks the permissions required/,
+  );
 });
