@@ -10,7 +10,7 @@ export async function readLimitedResponseText(response, maxBytes, message = "Ups
   };
   const declaredLength = Number(response.headers?.get?.("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    try { await response.body?.cancel?.(); } catch {}
+    try { void response.body?.cancel?.(); } catch {}
     throw error();
   }
 
@@ -31,7 +31,7 @@ export async function readLimitedResponseText(response, maxBytes, message = "Ups
       const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
       totalBytes += chunk.byteLength;
       if (totalBytes > maxBytes) {
-        try { await reader.cancel(); } catch {}
+        try { void reader.cancel().catch(() => {}); } catch {}
         throw error();
       }
       chunks.push(chunk);
