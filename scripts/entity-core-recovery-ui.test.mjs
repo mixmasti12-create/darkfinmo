@@ -14,6 +14,8 @@ test("encrypted recovery is exposed from the single Entity Core command centre",
   assert.match(component, /getSignedInAccountId/);
   assert.match(component, /inspectEntityPersistence/);
   assert.match(component, /restoreEntityModelInvocations/);
+  assert.match(component, /existingInvocations\.length > 0/);
+  assert.match(component, /originating chat transcript is not included/);
 });
 
 test("recovery requires encrypted export, same-account verification, and an empty destination", async () => {
