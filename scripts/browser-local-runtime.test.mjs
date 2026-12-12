@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { BrowserInferenceClient, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { BrowserInferenceClient, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -276,9 +276,16 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
 });
 
 
-test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 without shader-f16", () => {
-  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
-  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+test("browser model selector requires shader-f16 and at least 6 GiB before recommending the 1B model", () => {
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 6), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID,
+    "Unknown device memory must use the conservative compact recommendation.");
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(COMPATIBLE_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), true);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), false);
+  assert.equal(isBrowserModelWithinDeviceRecommendation("Llama-3.2-1B-Instruct-q4f32_1-MLC", COMPATIBLE_BROWSER_MODEL_ID), false);
   assert.equal(DEFAULT_BROWSER_MODEL_ID, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
@@ -528,4 +535,26 @@ test("browser model diagnostics bound both asset reads and device capability pro
   assert.match(runtime, /worker\.terminate\(\)/);
   assert.match(worker, /PROBE_TIMEOUT_MS = 12_000/);
   assert.match(worker, /signal: controller\.signal/);
+});
+
+
+test("browser-local model inference and unload have hard time limits that terminate the worker", async () => {
+  const [kernel, runtime, mission] = await Promise.all([
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MS = 120_000/);
+  assert.match(kernel, /MODEL_CLEANUP_TIMEOUT_MS = 15_000/);
+  assert.match(kernel, /timeoutMs: MODEL_INFERENCE_TIMEOUT_MS/);
+  assert.match(kernel, /timeoutMs: MODEL_CLEANUP_TIMEOUT_MS/);
+  assert.match(kernel, /previousEngine\.unload\(\)/);
+  assert.match(kernel, /engine\.unload\(\)/);
+  assert.match(kernel, /previousWorker\?\.terminate\(\)/);
+  assert.match(kernel, /worker\?\.terminate\(\)/);
+  assert.match(kernel, /interruptInference\(engine: SharedEngine\)/);
+  assert.match(runtime, /deviceMemoryGiB/);
+  assert.match(runtime, /deviceMemoryGiB >= 6/);
+  assert.match(mission, /isBrowserModelWithinDeviceRecommendation/);
+  assert.match(mission, /selected model exceeds this device's conservative memory recommendation/);
 });

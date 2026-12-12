@@ -83,8 +83,9 @@ function extractPartialJsonString(raw: string, key: string): string | null {
 
 const STARTER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 const MODEL_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
-const MODEL_INFERENCE_TIMEOUT_MS = 5 * 60 * 1000;
-const MODEL_INFERENCE_TIMEOUT_MESSAGE = "Browser model inference timed out after 5 minutes. The generation was interrupted; retry with a smaller task or a compatible device.";
+const MODEL_CLEANUP_TIMEOUT_MS = 15_000;
+const MODEL_INFERENCE_TIMEOUT_MS = 120_000;
+const MODEL_INFERENCE_TIMEOUT_MESSAGE = "Browser model inference timed out after 120 seconds. The generation was interrupted; retry with a smaller task or the compact model.";
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
 
 function initialStatus(): BrowserModelKernelStatus {
@@ -143,7 +144,21 @@ export class BrowserModelKernel {
       let workerClient: BrowserModelWorkerClient | null = null;
       try {
         if (this.engine) {
-          await this.engine.unload().catch(() => undefined);
+          const previousEngine = this.engine;
+          const previousWorker = this.worker;
+          await runWithTimeout(
+            () => previousEngine.unload(),
+            {
+              timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
+              errorMessage: "Unloading the previous browser model timed out after 15 seconds. The worker was stopped; retry model loading.",
+              onTimeout: () => {
+                try { previousEngine.dispose?.(new Error("Previous browser model cleanup exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
+                if (this.engine === previousEngine) this.engine = null;
+                if (this.worker === previousWorker) this.worker = null;
+                try { previousWorker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+              },
+            },
+          );
           this.engine = null;
         }
         this.worker?.terminate();
@@ -239,10 +254,25 @@ export class BrowserModelKernel {
   async unload(): Promise<void> {
     await this.serialize(async () => {
       const engine = this.engine;
+      const worker = this.worker;
       this.engine = null;
-      try { await engine?.unload(); }
-      finally {
-        this.worker?.terminate();
+      this.worker = null;
+      try {
+        if (engine) {
+          await runWithTimeout(
+            () => engine.unload(),
+            {
+              timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
+              errorMessage: "Unloading the browser-local model timed out after 15 seconds. The worker was stopped; retry if the model remains unavailable.",
+              onTimeout: () => {
+                try { engine.dispose?.(new Error("Browser model unload exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
+                try { worker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+              },
+            },
+          );
+        }
+      } finally {
+        try { worker?.terminate(); } catch { /* A closed worker does not prevent the unloaded state. */ }
         this.worker = null;
         this.publish({
           ...initialStatus(),
