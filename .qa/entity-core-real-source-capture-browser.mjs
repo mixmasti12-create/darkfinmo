@@ -727,11 +727,23 @@ try {
   assert.equal(await readyEvolutionAction.isDisabled(), false,
     "The owner review action must become available only after the explicit local-model load.");
   const evolutionSaved = page.getByRole("button", { name: "Evolution review saved", exact: true });
+  const evolutionRunning = page.getByRole("button", { name: "Evolution review running…", exact: true });
   const evolutionError = page.getByRole("alert");
   let evolutionAccepted = false;
   let transientLockRetryCount = 0;
   for (let attempt = 0; attempt < 3 && !evolutionAccepted; attempt += 1) {
+    await readyEvolutionAction.waitFor({ state: "visible" });
     await readyEvolutionAction.click();
+    // Wait for this click's running state first so a previous attempt's
+    // already-rendered alert cannot be mistaken for the new attempt's result.
+    await Promise.race([
+      evolutionRunning.waitFor({ state: "visible" }),
+      evolutionSaved.waitFor({ state: "visible" }),
+    ]);
+    if (await evolutionSaved.count() > 0) {
+      evolutionAccepted = true;
+      break;
+    }
     await Promise.race([
       evolutionSaved.waitFor({ state: "visible" }),
       evolutionError.waitFor({ state: "visible" }),
