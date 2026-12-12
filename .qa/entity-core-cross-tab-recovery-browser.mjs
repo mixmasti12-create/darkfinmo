@@ -250,6 +250,138 @@ try {
   await secondPage.evaluate(() => {
     window.__darkfinmoPeerUnsubscribe?.();
   });
+
+  // Transfer the encrypted backup through a real file input into an isolated browser profile.
+  const recoveryPassphrase = "darkfinmo-independent-profile-recovery-test";
+  const encryptedBackup = await firstPage.evaluate(async (passphrase) => {
+    const runtime = globalThis.__darkfinmoEntityCoreCrossTabRecoveryAcceptance;
+    return runtime.encryptEntityCoreRecoverySnapshot(window.__darkfinmoRecoverySnapshot, passphrase);
+  }, recoveryPassphrase);
+  assert.equal(typeof encryptedBackup, "string");
+  assert.ok(encryptedBackup.length > 100, "The exported backup must contain an encrypted envelope.");
+
+  const independentContext = await browser.newContext();
+  try {
+    await independentContext.route(acceptanceUrl, (route) => route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: "<!doctype html><html><head><meta charset='utf-8'><title>Independent Entity Core recovery profile</title></head><body></body></html>",
+    }));
+    const independentPage = await independentContext.newPage();
+    independentPage.setDefaultTimeout(15_000);
+    const independentResponse = await independentPage.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
+    assert.equal(independentResponse?.status(), 200);
+    await independentPage.addScriptTag({ content: runtimeSource, type: "module" });
+
+    const destinationSeed = await independentPage.evaluate(async ({ ownerAccountId, fixtureTime }) => {
+      const runtime = globalThis.__darkfinmoEntityCoreCrossTabRecoveryAcceptance;
+      const timestamp = new Date(fixtureTime);
+      const taskId = "task-independent-profile-local";
+      const created = runtime.createEntityTaskRecord(runtime.createInitialEntityState(), {
+        taskId,
+        traceId: "trace-" + taskId,
+        conversationId: "conversation-" + taskId,
+        query: "Review the destination profile's existing local task.",
+        domain: "finance-news",
+        capabilityId: "finance-news.direct-research",
+        complexity: "standard",
+      }, timestamp, (prefix) => prefix + "-" + taskId);
+      let next = runtime.transitionEntityTaskRecord(created.state, taskId, "running", {
+        summary: "A task that exists only in the destination browser profile.",
+        executionRunId: "run-" + taskId,
+      }, timestamp, (prefix) => prefix + "-running-" + taskId);
+      next = runtime.transitionEntityTaskRecord(next, taskId, "completed", {
+        summary: "Destination-only task retained across recovery import.",
+        evidenceMemoryIds: [],
+      }, timestamp, (prefix) => prefix + "-completed-" + taskId);
+      const ownedState = {
+        ...next,
+        tasks: next.tasks.map((task) => task.taskId === taskId
+          ? { ...task, canonicalAccountId: ownerAccountId }
+          : task),
+      };
+      const saved = await runtime.saveEntityState(ownedState);
+      if (!saved.supported || saved.backend !== "indexeddb") {
+        throw new Error("The independent profile's local task was not persisted to its own IndexedDB.");
+      }
+      const state = await runtime.loadEntityState();
+      return (state?.tasks ?? []).map((task) => task.taskId);
+    }, { ownerAccountId, fixtureTime });
+    assert.deepEqual(destinationSeed, ["task-independent-profile-local"],
+      "The second browser context must begin with its own isolated IndexedDB state.");
+
+    await independentPage.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.id = "entity-core-recovery-backup";
+      input.accept = "application/json,.json";
+      document.body.append(input);
+    });
+    await independentPage.locator("#entity-core-recovery-backup").setInputFiles({
+      name: "darkfinmo-entity-core-recovery.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(encryptedBackup, "utf8"),
+    });
+
+    const imported = await independentPage.evaluate(async ({ ownerAccountId, otherAccountId, passphrase }) => {
+      const runtime = globalThis.__darkfinmoEntityCoreCrossTabRecoveryAcceptance;
+      const file = document.querySelector("#entity-core-recovery-backup")?.files?.[0];
+      if (!file) throw new Error("The encrypted backup file was not selected.");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+
+      let wrongPassphraseRejected = false;
+      try {
+        await runtime.decryptEntityCoreRecoverySnapshot(bytes, "incorrect-recovery-passphrase", ownerAccountId);
+      } catch {
+        wrongPassphraseRejected = true;
+      }
+
+      let wrongAccountRejected = false;
+      try {
+        await runtime.decryptEntityCoreRecoverySnapshot(bytes, passphrase, otherAccountId);
+      } catch {
+        wrongAccountRejected = true;
+      }
+
+      const snapshot = await runtime.decryptEntityCoreRecoverySnapshot(bytes, passphrase, ownerAccountId);
+      const restored = await runtime.restoreEntityCoreAccountRecoverySnapshot(snapshot, {
+        getCurrentAccountId: async () => ownerAccountId,
+      });
+      const state = await runtime.loadEntityState();
+      const modelInvocations = await runtime.listEntityModelInvocations({ taskId: "task-from-backup" });
+      return {
+        wrongPassphraseRejected,
+        wrongAccountRejected,
+        importedTaskCount: restored.counts.importedTasks,
+        taskIds: (state?.tasks ?? []).map((task) => task.taskId),
+        restoredTaskStatus: state?.tasks?.find((task) => task.taskId === "task-from-backup")?.status ?? null,
+        modelInvocationIds: modelInvocations.map((item) => item.invocationId),
+      };
+    }, {
+      ownerAccountId,
+      otherAccountId: "22222222-2222-4222-8222-222222222222",
+      passphrase: recoveryPassphrase,
+    });
+
+    assert.equal(imported.wrongPassphraseRejected, true,
+      "An encrypted backup must reject an incorrect passphrase before writing destination state.");
+    assert.equal(imported.wrongAccountRejected, true,
+      "An encrypted backup must reject a different signed-in account before writing destination state.");
+    assert.equal(imported.importedTaskCount, 2);
+    assert.deepEqual(imported.taskIds, [
+      "task-independent-profile-local",
+      "task-existing",
+      "task-from-backup",
+    ], "Recovery must merge into the destination profile without dropping its pre-existing task.");
+    assert.equal(imported.restoredTaskStatus, "completed",
+      "A terminal task imported into another profile must remain terminal and must not be re-executed.");
+    assert.deepEqual(imported.modelInvocationIds, ["model-invocation-from-backup"],
+      "The separate Entity Core model-invocation evidence must travel with the encrypted backup.");
+  } finally {
+    await independentContext.close();
+  }
+
+  console.log("PASS: encrypted Entity Core backup transferred through a file input into a separate Chromium profile; wrong-passphrase/account rejection, task merge and model-evidence restore verified.");
   console.log("PASS: actual two-tab IndexedDB recovery, profile-lock exclusion, model-evidence restore and BroadcastChannel refresh.");
 } finally {
   await context.close();
