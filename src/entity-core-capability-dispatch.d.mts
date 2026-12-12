@@ -19,6 +19,8 @@ export interface EntityCoreCapabilityTaskOutcome {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
+  /** Bounded metadata-only source manifest preserved in the Data Scout tool receipt. */
+  sources?: unknown[];
   sourceProvenanceStatus?: "passed";
   quantitativeReviewMaterial?: unknown;
   quantitativeSynthesis?: unknown;
