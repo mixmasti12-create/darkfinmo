@@ -98,27 +98,48 @@ async function readFinanceTask() {
         request.onsuccess = () => resolve(request.result?.state ?? null);
         request.onerror = () => reject(request.error);
       });
-      const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+      const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+      const parent = [...tasks].reverse().find((item) =>
         item.capabilityId === "finance-news.direct-research"
+        && !item.parentTaskId
         && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
-      if (!task) return null;
-      const checkpoints = task.capabilityCheckpoints ?? [];
-      const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
-      const sourceReviewCheckpoint = checkpoint("risk-review");
-      const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
-      const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
-      const instrumentCheckpoint = checkpoint("instrument-research");
+      if (!parent) return null;
+      const indexedChildIds = new Set(Array.isArray(parent.childTaskIds) ? parent.childTaskIds : []);
+      const children = tasks.filter((item) =>
+        item.parentTaskId === parent.taskId && indexedChildIds.has(item.taskId));
+      const childForAgent = (agentId) => children.find((item) =>
+        item.executionPlan?.steps?.some((step) => step.agentId === agentId)) ?? null;
+      const dataScoutTask = childForAgent("data-scout");
+      const sourceRiskTask = childForAgent("risk-auditor");
+      // This process-kill scenario deliberately stops during Data Scout page
+      // capture. Keep that exact child as the primary identity while also
+      // reconstructing its bounded Commander parent and any direct Risk child.
+      if (!dataScoutTask) return null;
+      const workflowTasks = [parent, dataScoutTask, sourceRiskTask].filter(Boolean);
+      const workflowTaskIds = new Set(workflowTasks.map((item) => item.taskId));
+      const checkpointsFor = (record) => (record?.capabilityCheckpoints ?? [])
+        .map((item) => ({ ...item, taskId: record.taskId }));
+      const scoutCheckpoints = checkpointsFor(dataScoutTask);
+      const sourceRiskCheckpoints = checkpointsFor(sourceRiskTask);
+      const parentCheckpoints = checkpointsFor(parent);
+      const checkpoints = [...scoutCheckpoints, ...sourceRiskCheckpoints, ...parentCheckpoints];
+      const checkpoint = (rows, stageId) => rows.find((item) => item.stageId === stageId) ?? null;
+      const instrumentCheckpoint = checkpoint(scoutCheckpoints, "instrument-research");
+      const sourceReviewCheckpoint = checkpoint(sourceRiskCheckpoints, "risk-review");
+      const sensitivityCheckpoint = checkpoint(parentCheckpoints, "quantitative-sensitivity");
+      const quantRiskCheckpoint = checkpoint(parentCheckpoints, "quantitative-integrity-review");
       const instrumentSources = Array.isArray(instrumentCheckpoint?.output?.sources)
         ? instrumentCheckpoint.output.sources : [];
       const capturedPage = instrumentSources.find((item) => item?.pageStatus === "retrieved-unverified") ?? null;
       const verifications = (state?.executionVerifications ?? [])
-        .filter((item) => item.taskId === task.taskId);
+        .filter((item) => workflowTaskIds.has(item.taskId) || workflowTaskIds.has(item.reviewedTaskId));
       const invocations = (state?.executionToolInvocations ?? [])
-        .filter((item) => item.taskId === task.taskId)
+        .filter((item) => workflowTaskIds.has(item.taskId))
         .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
       const events = (state?.taskTrace ?? [])
-        .filter((event) => event.taskId === task.taskId)
+        .filter((event) => workflowTaskIds.has(event.taskId))
         .map((event) => ({
+          taskId: event.taskId,
           eventType: event.orchestrationEventType,
           agentId: event.agentId,
           stepId: event.stepId,
@@ -126,8 +147,9 @@ async function readFinanceTask() {
           sequence: event.sequence,
         }));
       const agentCheckpoints = (state?.agentCheckpoints ?? [])
-        .filter((item) => item.taskId === task.taskId)
+        .filter((item) => workflowTaskIds.has(item.taskId))
         .map((item) => ({
+          taskId: item.taskId,
           agentId: item.agentId,
           stepId: item.stepId,
           phase: item.phase,
@@ -136,13 +158,13 @@ async function readFinanceTask() {
           checkpointId: item.checkpointId ?? null,
         }));
       const agentWorkspaces = (state?.agentWorkspaces ?? [])
-        .filter((item) => item.taskId === task.taskId)
-        .map((item) => ({
-          agentId: item.agentId,
-          taskId: item.taskId,
-          traceId: item.traceId,
-          updatedAt: item.updatedAt,
-          artifacts: (Array.isArray(item.artifacts) ? item.artifacts : []).map((artifact) => ({
+        .filter((workspace) => workflowTaskIds.has(workspace.taskId))
+        .map((workspace) => ({
+          agentId: workspace.agentId,
+          taskId: workspace.taskId,
+          traceId: workspace.traceId,
+          updatedAt: workspace.updatedAt,
+          artifacts: (Array.isArray(workspace.artifacts) ? workspace.artifacts : []).map((artifact) => ({
             id: artifact.id,
             stepId: artifact.stepId,
             title: artifact.title,
@@ -151,28 +173,34 @@ async function readFinanceTask() {
             recordedAt: artifact.recordedAt,
           })),
         }))
-        .sort((left, right) => left.agentId.localeCompare(right.agentId));
+        .sort((left, right) => left.agentId.localeCompare(right.agentId) || left.taskId.localeCompare(right.taskId));
       return {
-        taskId: task.taskId,
-        query: task.query,
-        capabilityInputFingerprint: task.capabilityInputFingerprint ?? null,
-        traceId: task.traceId,
-        executionRunId: task.executionRunId,
-        status: task.status,
-        summary: task.summary,
-        resumeAttempts: task.resumeAttempts ?? 0,
-        executionHeartbeatAt: task.executionHeartbeatAt ?? null,
-        agentCheckpoints,
-        agentWorkspaces,
-        checkpoints: checkpoints.map((item) => ({
-          stageId: item.stageId,
+        taskId: dataScoutTask.taskId,
+        traceId: dataScoutTask.traceId,
+        executionRunId: dataScoutTask.executionRunId,
+        status: dataScoutTask.status,
+        summary: dataScoutTask.summary,
+        query: dataScoutTask.query,
+        resumeAttempts: dataScoutTask.resumeAttempts ?? 0,
+        capabilityInputFingerprint: dataScoutTask.capabilityInputFingerprint ?? null,
+        parentTaskId: parent.taskId,
+        parentTraceId: parent.traceId,
+        parentExecutionRunId: parent.executionRunId,
+        parentStatus: parent.status,
+        parentResumeAttempts: parent.resumeAttempts ?? 0,
+        dataScoutTaskId: dataScoutTask.taskId,
+        dataScoutTraceId: dataScoutTask.traceId,
+        dataScoutExecutionRunId: dataScoutTask.executionRunId,
+        riskTaskId: sourceRiskTask?.taskId ?? null,
+        riskTraceId: sourceRiskTask?.traceId ?? null,
+        riskExecutionRunId: sourceRiskTask?.executionRunId ?? null,
+        childTasks: children.map((item) => ({
+          taskId: item.taskId,
+          parentTaskId: item.parentTaskId,
           status: item.status,
-          inputFingerprint: item.inputFingerprint ?? null,
-          agentId: item.agentId,
-          executorId: item.executorId,
-          summary: item.summary,
-          output: item.output ?? null,
+          agentIds: item.executionPlan?.steps?.map((step) => step.agentId) ?? [],
         })),
+        checkpoints,
         sourcePageExcerpt: capturedPage?.pageExcerpt ?? null,
         sourcePageHash: capturedPage?.pageExcerptSha256 ?? null,
         candidateReview: sourceReviewCheckpoint?.output?.quantSourceCandidateReview ?? null,
@@ -181,6 +209,8 @@ async function readFinanceTask() {
         verifications,
         invocations,
         events,
+        agentCheckpoints,
+        agentWorkspaces,
       };
     } finally {
       db.close();
@@ -368,13 +398,22 @@ try {
       "The exact Data Scout private workspace artifact written before SIGKILL must survive fresh-process recovery.");
     assert.equal(restoredArtifact.content, process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT);
     assert.equal(restoredArtifact.stepId, "process-recovery-fixture");
-    const interruptedTaskRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.taskId}"]`);
-    await interruptedTaskRow.waitFor({ state: "visible" });
-    const resumeTaskButton = interruptedTaskRow.getByRole("button", { name: "Resume task", exact: true });
+    assert.equal(interruptedBeforeResume.parentTaskId, process.env.DARKFINMO_EXPECTED_PARENT_TASK_ID,
+      "The interrupted Data Scout child must retain its exact Commander parent identity.");
+    assert.equal(interruptedBeforeResume.parentStatus, "interrupted",
+      "The Commander parent must also be marked interrupted after the process restart.");
+    const childRecoveryRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.taskId}"]`);
+    await childRecoveryRow.waitFor({ state: "visible" });
+    const childResumeButton = childRecoveryRow.getByRole("button", { name: "Resume task", exact: true });
+    assert.equal(await childResumeButton.isEnabled(), false,
+      "A specialist child without a separate owner message must not be resumed outside its Commander parent.");
+    const parentRecoveryRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.parentTaskId}"]`);
+    await parentRecoveryRow.waitFor({ state: "visible" });
+    const resumeTaskButton = parentRecoveryRow.getByRole("button", { name: "Resume task", exact: true });
     assert.equal(await resumeTaskButton.count(), 1,
-      "Recovery must expose exactly one resume action for the selected Commander task.");
+      "Recovery must expose exactly one resume action for the originating Commander parent.");
     assert.equal(await resumeTaskButton.isEnabled(), true,
-      "The original Commander task must be resumable without selecting a disabled child action.");
+      "The owner-originated Commander task must be resumable and responsible for recovering its bounded child.");
     await resumeTaskButton.click();
   } else {
     const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
@@ -446,8 +485,12 @@ try {
     assert.equal(beforeReload.taskId, interruptedBeforeResume.taskId);
     assert.equal(beforeReload.traceId, interruptedBeforeResume.traceId);
     assert.notEqual(beforeReload.executionRunId, interruptedBeforeResume.executionRunId,
-      "Resume must keep task/trace identity and create a new execution-run ID.");
+      "The resumed Data Scout child must keep task/trace identity and create a new execution-run ID.");
     assert.equal(beforeReload.resumeAttempts, 1);
+    assert.equal(beforeReload.parentTaskId, interruptedBeforeResume.parentTaskId);
+    assert.notEqual(beforeReload.parentExecutionRunId, interruptedBeforeResume.parentExecutionRunId,
+      "The Commander parent must keep its task/trace identity and create its own new execution run.");
+    assert.equal(beforeReload.parentResumeAttempts, 1);
     const publicSearchBefore = interruptedBeforeResume.checkpoints.find((item) => item.stageId === "public-search");
     const publicSearchAfter = beforeReload.checkpoints.find((item) => item.stageId === "public-search");
     console.log("ENTITY_CORE_PROCESS_RECOVERY_DIAGNOSTIC " + JSON.stringify({
@@ -493,14 +536,17 @@ try {
     item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
 
   const expectedWorkspaceAgents = ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
-  assert.deepEqual(
-    beforeReload.agentWorkspaces.map((workspace) => workspace.agentId).sort(),
-    expectedWorkspaceAgents,
-    "The resumed Entity Core Finance & News workflow must persist a private task workspace for every participating employee.",
-  );
+  const observedWorkspaceAgents = [...new Set(beforeReload.agentWorkspaces.map((workspace) => workspace.agentId))].sort();
+  assert.deepEqual(observedWorkspaceAgents, expectedWorkspaceAgents,
+    "The resumed Finance & News task tree must persist private workspaces for every participating employee.");
+  const taskTraceById = new Map([
+    [beforeReload.parentTaskId, beforeReload.parentTraceId],
+    [beforeReload.dataScoutTaskId, beforeReload.dataScoutTraceId],
+    [beforeReload.riskTaskId, beforeReload.riskTraceId],
+  ].filter(([taskId]) => typeof taskId === "string"));
   for (const workspace of beforeReload.agentWorkspaces) {
-    assert.equal(workspace.taskId, beforeReload.taskId);
-    assert.equal(workspace.traceId, beforeReload.traceId);
+    assert.ok(taskTraceById.has(workspace.taskId), workspace.agentId + " workspace must belong to a persisted task in this exact task tree.");
+    assert.equal(workspace.traceId, taskTraceById.get(workspace.taskId));
     assert.ok(workspace.artifacts.length > 0, workspace.agentId + " must persist at least one task-local workspace artifact.");
     for (const artifact of workspace.artifacts) {
       assert.ok(artifact.id && artifact.stepId && artifact.title && artifact.content && artifact.recordedAt);
@@ -508,22 +554,33 @@ try {
     }
   }
   const workspaceSteps = new Map(beforeReload.agentWorkspaces.map((workspace) => [
-    workspace.agentId, new Set(workspace.artifacts.map((artifact) => artifact.stepId)),
+    workspace.agentId + ":" + workspace.taskId, new Set(workspace.artifacts.map((artifact) => artifact.stepId)),
   ]));
-  assert.ok(workspaceSteps.get("data-scout").has("collect-finance-evidence"));
-  assert.ok(workspaceSteps.get("quant-strategist").has("analyze-finance-instrument"));
-  assert.ok(workspaceSteps.get("commander").has("synthesize-finance-report"));
-  assert.ok(workspaceSteps.get("commander").has("publish-finance-report"));
-  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-evidence"));
-  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-quantitative-output"));
-  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-report"));
-  assert.ok(workspaceSteps.get("ux-intelligence").has("review-finance-report-ux"),
+  assert.ok(workspaceSteps.get("data-scout:" + beforeReload.dataScoutTaskId)?.has("collect-finance-evidence"));
+  assert.ok(workspaceSteps.get("quant-strategist:" + beforeReload.parentTaskId)?.has("analyze-finance-instrument"));
+  assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("synthesize-finance-report"));
+  assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("publish-finance-report"));
+  assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.riskTaskId)?.has("audit-finance-evidence"));
+  assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-quantitative-output"));
+  assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-report"));
+  assert.ok(workspaceSteps.get("ux-intelligence:" + beforeReload.parentTaskId)?.has("review-finance-report-ux"),
     "UX Intelligence must persist a task-local artifact for the exact Commander draft it reviews.");
 
-  const invocationFor = (stepId, agentId) => beforeReload.invocations.find((item) =>
-    item.stepId === stepId
-      && item.agentId === agentId
-      && item.executionRunId === beforeReload.executionRunId);
+  const invocationFor = (stepId, agentId) => {
+    const childOwnedStep = agentId === "data-scout"
+      || (agentId === "risk-auditor" && stepId === "audit-finance-evidence");
+    const expectedTaskId = agentId === "data-scout" ? beforeReload.dataScoutTaskId
+      : (agentId === "risk-auditor" && stepId === "audit-finance-evidence") ? beforeReload.riskTaskId
+        : beforeReload.parentTaskId;
+    const expectedRunId = agentId === "data-scout" ? beforeReload.dataScoutExecutionRunId
+      : (agentId === "risk-auditor" && stepId === "audit-finance-evidence") ? beforeReload.riskExecutionRunId
+        : beforeReload.parentExecutionRunId;
+    return beforeReload.invocations.find((item) =>
+      item.taskId === expectedTaskId
+        && item.executionRunId === expectedRunId
+        && item.stepId === stepId
+        && item.agentId === agentId);
+  };
   const requiredInvocations = [
     ["collect-finance-evidence", "data-scout", "entity-core-finance-news"],
     ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit"],
@@ -641,6 +698,7 @@ function startWorker(mode, profileDir, expectedTask = null) {
       DARKFINMO_RECOVERY_PROFILE: profileDir,
       ...(expectedTask ? {
         DARKFINMO_EXPECTED_TASK_ID: expectedTask.taskId,
+        DARKFINMO_EXPECTED_PARENT_TASK_ID: expectedTask.parentTaskId,
         DARKFINMO_EXPECTED_TRACE_ID: expectedTask.traceId,
         DARKFINMO_EXPECTED_RUN_ID: expectedTask.executionRunId,
         DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID: expectedTask.workspaceArtifactId,
