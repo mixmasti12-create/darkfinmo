@@ -554,9 +554,23 @@ try {
   assert.ok(calls.publicSearch <= 1, "The general-search adapter must remain bounded to at most one deterministic call.");
   assert.equal(calls.actualPageReader.length, 1,
     "The app must call its production same-origin page reader for the fixed SEC filing exhibit.");
-  const sourceCaptureCheckpoint = result.checkpoints.find((item) => item.stageId === "instrument-research");
+  assert.equal(result.children.length, 2,
+    "Commander must persist exactly two direct specialist children for the Finance & News source mission.");
+  const dataScoutChild = result.dataScoutChild;
+  const riskAuditorChild = result.riskAuditorChild;
+  assert.ok(dataScoutChild && riskAuditorChild,
+    "The parent task must retain distinct Data Scout and Risk Auditor child-task records.");
+  for (const child of [dataScoutChild, riskAuditorChild]) {
+    assert.equal(child.parentTaskId, result.task.taskId);
+    assert.equal(child.capabilityId, result.task.capabilityId);
+    assert.equal(child.status, "completed");
+    assert.ok(child.taskId && child.traceId && child.executionRunId);
+  }
+  assert.notEqual(dataScoutChild.taskId, riskAuditorChild.taskId);
+  assert.notEqual(dataScoutChild.executionRunId, riskAuditorChild.executionRunId);
+  const sourceCaptureCheckpoint = result.dataScoutCheckpoints.find((item) => item.stageId === "instrument-research");
   assert.equal(sourceCaptureCheckpoint?.status, "completed",
-    "The instrument-research stage must persist the bounded SEC page-capture manifest.");
+    "The Data Scout child must persist the bounded SEC page-capture manifest.");
   assert.equal(sourceCaptureCheckpoint?.agentId, "data-scout",
     "Data Scout must own the actual public-source capture stage.");
   assert.ok(Array.isArray(result.dataScoutOutput.sources));
@@ -585,8 +599,15 @@ try {
   assert.match(secRelease.pageFinalUrl, /^https:\/\//);
   assert.ok(["declared_unverified", "not_reported", "declared_unusable"].includes(secRelease.pageCanonicalUrlStatus));
 
-  const sourceRisk = result.verifications.find((item) => item.reviewScope === "source-provenance");
-  assert.ok(sourceRisk, "A separate Risk Auditor source-provenance receipt must exist.");
+  const sourceRisk = result.verifications.find((item) =>
+    item.taskId === riskAuditorChild.taskId
+    && item.traceId === riskAuditorChild.traceId
+    && item.executionRunId === riskAuditorChild.executionRunId
+    && item.reviewScope === "source-provenance");
+  assert.ok(sourceRisk, "A separate Risk Auditor source-provenance receipt must exist on the Risk child task.");
+  assert.equal(sourceRisk.reviewedTaskId, dataScoutChild.taskId);
+  assert.equal(sourceRisk.reviewedTraceId, dataScoutChild.traceId);
+  assert.equal(sourceRisk.reviewedExecutionRunId, dataScoutChild.executionRunId);
   assert.equal(sourceRisk.verificationStatus, "passed");
   assert.equal(sourceRisk.reviewedAgentId, "data-scout");
   assert.equal(sourceRisk.reviewedStepId, "collect-finance-evidence");
@@ -597,9 +618,15 @@ try {
   assert.match(sourceRisk.reviewOutputHash ?? "", /^sha256:[a-f0-9]{64}$/);
 
   const dataScoutInvocation = result.invocations.find((item) =>
-    item.agentId === "data-scout" && item.stepId === "collect-finance-evidence");
+    item.taskId === dataScoutChild.taskId
+    && item.traceId === dataScoutChild.traceId
+    && item.executionRunId === dataScoutChild.executionRunId
+    && item.agentId === "data-scout" && item.stepId === "collect-finance-evidence");
   const riskInvocation = result.invocations.find((item) =>
-    item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
+    item.taskId === riskAuditorChild.taskId
+    && item.traceId === riskAuditorChild.traceId
+    && item.executionRunId === riskAuditorChild.executionRunId
+    && item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
   assert.ok(dataScoutInvocation && riskInvocation,
     "Data Scout and independent Risk Auditor must each have a persisted tool invocation.");
   assert.equal(dataScoutInvocation.status, "succeeded");
@@ -609,6 +636,9 @@ try {
   assert.equal(sourceRisk.reviewerToolInvocationId, riskInvocation.invocationId);
   assert.equal(sourceRisk.reviewerToolOutputHash, riskInvocation.outputHash);
 
+  assert.ok(result.riskAuditorCheckpoints.some((item) =>
+    item.stageId === "evidence-ledger" && item.status === "completed"),
+  "Risk Auditor must persist its evidence-ledger checkpoint on its own child task.");
   assert.ok(result.evidenceLedgerMemoryIds.length >= 1,
     "Risk must link at least one persisted source-memory ID into its evidence-ledger checkpoint.");
   assert.ok(result.memoryIds.length >= 1, "The completed task must retain source-linked evidence memory.");
@@ -662,7 +692,10 @@ try {
   assert.ok(financeReportUxReview.checks.every((item) => item.status === "passed"));
 
   const financeInvocation = (agentId, stepId) => result.invocations.find((item) =>
-    item.agentId === agentId && item.stepId === stepId);
+    item.taskId === result.task.taskId
+    && item.traceId === result.task.traceId
+    && item.executionRunId === result.task.executionRunId
+    && item.agentId === agentId && item.stepId === stepId);
   const commanderDraftInvocation = financeInvocation("commander", "synthesize-finance-report");
   const uxReviewInvocation = financeInvocation("ux-intelligence", "review-finance-report-ux");
   const reportRiskInvocation = financeInvocation("risk-auditor", "audit-finance-report");
@@ -851,12 +884,23 @@ try {
     ["commander", "publish-finance-report", reportPublishInvocation],
   ]) {
     const restored = afterReload.invocations.find((item) =>
-      item.agentId === agentId && item.stepId === stepId);
+      item.taskId === result.task.taskId
+      && item.traceId === result.task.traceId
+      && item.executionRunId === result.task.executionRunId
+      && item.agentId === agentId && item.stepId === stepId);
     assert.equal(restored?.invocationId, original.invocationId);
     assert.equal(restored?.outputHash, original.outputHash);
   }
   const restoredRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
   assert.equal(restoredRisk.reviewOutputHash, sourceRisk.reviewOutputHash);
+  assert.equal(afterReload.dataScoutChild.taskId, dataScoutChild.taskId);
+  assert.equal(afterReload.dataScoutChild.traceId, dataScoutChild.traceId);
+  assert.equal(afterReload.dataScoutChild.executionRunId, dataScoutChild.executionRunId);
+  assert.equal(afterReload.riskAuditorChild.taskId, riskAuditorChild.taskId);
+  assert.equal(afterReload.riskAuditorChild.traceId, riskAuditorChild.traceId);
+  assert.equal(afterReload.riskAuditorChild.executionRunId, riskAuditorChild.executionRunId);
+  assert.deepEqual(afterReload.dataScoutCheckpoints, beforeReload.dataScoutCheckpoints);
+  assert.deepEqual(afterReload.riskAuditorCheckpoints, beforeReload.riskAuditorCheckpoints);
   assert.deepEqual(
     { publicSearch: calls.publicSearch, instrumentSearch: calls.instrumentSearch, pageCaptureCount: calls.actualPageReader.length },
     callsBeforeReload,
