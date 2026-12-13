@@ -594,7 +594,8 @@ test("interrupted tasks can be resumed only from their originating chat and requ
 test("the chat reuses completed public search and evidence checkpoints for an unchanged request", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
-  assert.match(chat, /fingerprintEntityCapabilityInput\(userText, attachmentsForPrompt\)/);
+  assert.match(chat, /fingerprintEntityCapabilityInput\(activeTask\.query, attachmentsForPrompt\)/,
+    "capability checkpoint fingerprints must follow the exact active root or child task input");
   assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
   assert.match(chat, /savedSearch\?\.status === "completed" && savedSearch\.output\?\.sources/);
   assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
@@ -1182,11 +1183,13 @@ test("Entity Core assigns ordered retention priority to final Finance & News che
 
 
 test("Finance & News Commander executes Data Scout and Risk Auditor as separate bounded child tasks", async () => {
-  const [chat, dispatch, taskCore, brief] = await Promise.all([
+  const [chat, dispatch, taskCore, brief, agentDispatch, stateAdapters] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-risk-reviewed-child-brief.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-state-adapters.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(dispatch, /createEntityCoreFinanceNewsChildDispatchPlans/);
   assert.match(dispatch, /dataScoutPlan/);
@@ -1203,7 +1206,9 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
   assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
   assert.match(chat, /entityCoreReviewedChildTask/);
-  assert.match(chat, /reviewedTaskId/);
+  assert.match(agentDispatch, /reviewedTaskId/);
+  assert.match(stateAdapters, /reviewedTaskId/);
+  assert.match(stateAdapters, /Cross-task Risk verification requires two completed-scope sibling children/);
   assert.match(chat, /createEntityCoreRiskReviewedChildBrief\(/);
   assert.match(chat, /financeNewsRiskReviewedChildBrief/);
   assert.match(chat, /UX Intelligence requires a completed Commander draft[\s\S]*validated persisted Data Scout\/Risk child brief/);
