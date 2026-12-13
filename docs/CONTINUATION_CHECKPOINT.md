@@ -1,41 +1,67 @@
-# DarkFinMo continuation checkpoint
+## Verified mainline and Digital Workforce update — 13 December 2026
 
-## Verified mainline and production update — 13 December 2026
+**Current GitHub main:** `9f78ee26f6d1f63ef36d895d5580261dde5d06e3` (PR #676).
 
-**Current GitHub main:** `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`.
-
-**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dcert1mk1f9s73a6rjn0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcert1mk1f9s73a6rjn0). The existing Free Singapore web service completed its configured `npm ci`, typecheck, full repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [`dep-dcfae5nlk1mc73afq9sg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfae5nlk1mc73afq9sg). The existing Free Singapore service has one instance, `autoDeploy=yes` and `autoDeployTrigger=checksPass`. Render reports the deployment as `live` on `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`.
 
 ### Merged implementation
 
-- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads now complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints have retention priority above generic work.
-- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local streaming and non-streaming inference have a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control and Entity Core use the shared recommendation to prevent over-budget model selection.
-- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`. The existing Risk source-diversity record distinguishes page content retrieved but still unverified, search-snippet-only leads and legacy/unclassified capture status. Older checkpoints remain readable without inventing historical capture counts. Risk and the owner-facing Finance & News report state explicitly that retrieval does not prove claim truth, publisher authenticity, authorship, source independence or reuse rights.
-- PRs #656, #657 and #658 were superseded by the integrated #659/#660 branches and closed unmerged. Their carried-forward implementation was merged in #659/#660.
+### New implementation merged
 
-### Exact-main verification
+- **PR #666 — bounded Entity Core parent/child task relationships:** merged into main. The existing task store now records parent and direct-child identities with bounded nesting, account/conversation scope and parent closeout protection.
+- **PR #667 — Risk-reviewed child brief:** merged into main. Child handoffs preserve exact task, trace, execution-run, checkpoint and evidence lineage.
+- **PR #673 — cross-task Risk receipts:** merged into main. Risk Auditor can verify the exact completed Data Scout sibling task and its successful tool invocation within the same running Commander parent and account.
+- **PR #674 — bounded source manifests and checkpoints:** merged into main. Child briefs retain a bounded, validated source manifest with retrieval metadata and fail closed on unsafe or incomplete inputs.
+- **PR #676 — coordinated Finance & News specialist child tasks:** merged as `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`. Commander owns one parent task; Data Scout and Risk Auditor execute in two direct child tasks with separate task IDs, traces, execution runs, invocations, evidence and checkpoints. Commander keeps Quant, UX, report-level Risk and publication work on the parent. Entity Core closes the parent only after the publisher invocation succeeds and verifies both completed child tasks, the exact source Risk receipt, the final report Risk receipt and saved-report checkpoints.
 
-The post-merge mainline workflows for `61a8b2b` passed:
-- DarkFinMo CI run [49029028059](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028059): typecheck, full repository tests, production build, built-server smoke, full Chromium regression and isolated Agent OS Function bundle/publish.
-- Browser/workspace/account smoke run [49029028092](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028092).
-- Real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification run [49029028056](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028056).
-- GitLab backup mirror run [49029028060](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028060).
-- CircleCI verification passed.
+### Exact PR-head verification for #676
 
-The real-source qualification retrieved and hash-bound an actual SEC filing page and verified the tested Finance & News task, persisted evidence and separate Evolution/Risk review flow. Its Evolution Worker responses were deterministic synthetic fixtures; they do **not** prove real local-model reasoning quality or replace a human owner-operated run.
+Exact PR head `8220a5b73bf37dc9e8b0ba2078bcf2ca725f9ba9` passed:
+- DarkFinMo CI: typecheck, repository tests, production build, built-server smoke and isolated Agent OS Function package validation.
+- Authenticated browser/workspace/account smoke.
+- Entity Core real SEC page-capture, five-specialist Finance & News control-flow and owner-triggered Evolution qualification.
+- Signed-in owner-review click-through and reload recovery.
+- CircleCI.
+
+The real-source qualification used a real SEC source page and verifies workflow, evidence and receipt integrity. Evolution Worker responses are deterministic synthetic fixtures; the test does not establish real local-model reasoning quality, a human owner-operated session or financial predictive performance. Post-merge mainline checks and the Render release still require separate verification.
+
+### Digital Workforce stage assessment
+
+| Stage | Current status |
+|---|---|
+| 1. Entity Core command centre | The website-native Entity Core, six role identities and owner controls are established. Full end-to-end command-centre acceptance across every role and work unit remains open. |
+| 2. Six employees operational | Role-specific tool paths and execution records exist. PR #676 strengthens real task separation for Data Scout and Risk Auditor. All six are not yet accepted as independently operational on real owner work. |
+| 3. Collaborative finance mission | Automated real-source qualification now exercises Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence, with Evolution as a separate owner-triggered terminal review. A real owner-operated, attested-model mission remains unverified. |
+| 4. Persistence and recovery | Browser-profile reload, process-kill and bounded checkpoint recovery have test coverage. Physical host/power-loss and second-device recovery are not proven. |
+| 5. Bounded autonomy | L1 and selected L2 workflows only. Work remains owner-initiated and foreground. No always-on worker or recurring schedule is commissioned. |
+| 6. Measurable improvement | Evolution remains advisory and owner-triggered. Proposal/control-flow persistence is tested; measured improvement against settled outcomes is not established. |
+| 7. Autonomous departments | Not commissioned. |
+| 8. Governed AI organization | Not accepted; remains a future target subject to governance and reliability gates. |
+
+**Definition of success is not yet met.** A six-employee UI, test fixture or role manifest is not proof of six operational digital employees. The remaining critical proof is one human owner-initiated website mission using an actually loaded and attested local model, with all permitted employee work, handoffs, persisted evidence and independent reviews visible and inspectable.
 
 ### Remaining acceptance gates
 
-- Human owner-run, signed-in Entity Core Finance & News using an actually loaded and attested browser-local model, followed by the separate Evolution review on the same task/trace.
-- Physical second-device encrypted recovery and host/power-loss recovery. Separate Chromium profile tests are not physical-device acceptance.
-- Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
-- Settled Quant benchmark cohorts for each exact runtime/profile.
-- Physical Android pairing, model loading, throughput and foreground execution. The Android Companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
-- Free-tier stop/pause/resource monitoring and budget evidence.
-- L3 departments and L4 governed organization management remain uncommissioned.
+1. Conduct a real signed-in owner session for Finance & News using an already-loaded and attested browser-local model; inspect the parent and both child tasks, exact tool receipts, Risk findings, Quant result, UX report review, publication and the separate Evolution review on the same completed task/trace.
+2. Complete work-unit-specific negative-path acceptance: paused/revoked employee, unavailable tool, malformed or stale evidence, Risk veto, cancellation, interruption, idempotent retry and child recovery.
+3. Prove physical host/power-loss and second-device encrypted recovery. Chromium profile tests are not physical-device proof.
+4. Establish source authenticity, claim-level corroboration, publisher/authorship, editorial independence and content-reuse rights separately from retrieval and hash integrity.
+5. Complete settled Quant benchmark cohorts for each exact runtime/profile before any quality recommendation is qualified.
+6. Measure Evolution proposal impact against a baseline only after a separate owner-approved change path. Evolution cannot apply production changes or grant itself permission.
+7. Keep L3/L4, recurring schedules and hosted workers disabled until all L2, monitoring, stop/pause, rollback, restart and free-tier budget evidence is accepted.
 
-No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
+### Non-negotiable boundaries
 
+- Existing DarkFinMo repository and one website only; Entity Core remains the central owner-facing command centre.
+- Preserve Universal Agent Runtime, Model Centre, Business Capability Layer and separate Node Agent OS, Browser Agent OS and Entity Core stores/private-memory boundaries.
+- Free-first. No paid always-on worker, paid API, hosting upgrade or recurring background schedule without explicit approval.
+- No real-money trading and no paper-trading workflow.
+- No Termux, Device Runner or external device setup requirement for the website-native path.
+- High-impact financial actions, external communications, permission/security changes, production deployment and destructive operations remain owner-approval gated.
+- Evolution remains advisory; it cannot grant itself permissions or change production.
+- Do not promote synthetic test outcomes to claims of real inference or real-world capability.
+
+**Last verified source checkpoint:** GitHub main `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`; production remained on `a427ae350d2667be65541c98d4868e904af60989` pending post-merge checks and deployment verification.
 ## Previous verified mainline snapshot — 13 December 2026 (superseded by the latest update above)
 
 **Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
