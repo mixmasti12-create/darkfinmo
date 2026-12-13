@@ -183,6 +183,8 @@ async function readFinanceTask() {
         summary: dataScoutTask.summary,
         query: dataScoutTask.query,
         resumeAttempts: dataScoutTask.resumeAttempts ?? 0,
+        executionSessionId: dataScoutTask.executionSessionId ?? null,
+        parentExecutionSessionId: parent.executionSessionId ?? null,
         capabilityInputFingerprint: dataScoutTask.capabilityInputFingerprint ?? null,
         parentTaskId: parent.taskId,
         parentTraceId: parent.traceId,
@@ -383,7 +385,9 @@ try {
         readFinanceTask().catch((caught) => ({ readError: caught instanceof Error ? caught.message : String(caught) })),
         page.locator(".entity-chat").evaluate((element) => ({
           activeConversationId: element.getAttribute("data-active-conversation-id"),
+          documentExecutionSessionId: element.getAttribute("data-document-execution-session-id"),
           interruptedRecoveryCount: element.getAttribute("data-interrupted-recovery-count"),
+          taskStorageNotice: element.querySelector(".entity-chat-local-note")?.textContent ?? null,
           bodyText: document.body.innerText.slice(-4_000),
         })).catch((caught) => ({ readError: caught instanceof Error ? caught.message : String(caught) })),
       ]);
