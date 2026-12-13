@@ -259,20 +259,36 @@ export async function createEntityCoreRiskReviewedChildBrief({
   "cross-task Data Scout/Risk source-provenance verification");
 
   const scoutOutputHash = await sha256Json(dataScoutOutput);
-  // The Risk dispatch wrapper adds the final tool receipt only after it has
-  // computed and persisted the reviewer output hash.
-  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput));
-  if (verification.verificationStatus !== "passed"
-    || verification.claimsIndependentlyVerified !== false
-    || verification.reviewedToolInvocationId !== scoutInvocation.invocationId
-    || verification.reviewedToolOutputHash !== scoutInvocation.outputHash
-    || verification.reviewerToolInvocationId !== riskInvocation.invocationId
-    || verification.reviewerToolOutputHash !== riskInvocation.outputHash
-    || verification.reviewedOutputHash !== scoutOutputHash
-    || riskInvocation.outputHash !== riskOutputHash
-    || typeof verification.reviewOutputHash !== "string"
-    || !/^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) {
-    throw new Error("Risk-reviewed child brief blocked: the persisted Risk receipt does not verify both exact child outputs and tool invocations.");
+  // The Universal Agent Runtime decorates the handler result after the
+  // capability invocation hash is recorded. Exclude only those runtime-owned
+  // envelope fields; preserve the actual Risk result, sources and evidence.
+  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput, [
+    "agentId",
+    "memoryWriteStatus",
+    "workspaceWriteStatus",
+    "memoryWriteError",
+    "workspaceWriteError",
+  ]));
+  const receiptFailures = [
+    ...(verification.verificationStatus !== "passed" ? ["verificationStatus"] : []),
+    ...(verification.claimsIndependentlyVerified !== false ? ["claimsIndependentlyVerified"] : []),
+    ...(verification.reviewedToolInvocationId !== scoutInvocation.invocationId ? ["reviewedToolInvocationId"] : []),
+    ...(verification.reviewedToolOutputHash !== scoutInvocation.outputHash ? ["reviewedToolOutputHash"] : []),
+    ...(verification.reviewerToolInvocationId !== riskInvocation.invocationId ? ["reviewerToolInvocationId"] : []),
+    ...(verification.reviewerToolOutputHash !== riskInvocation.outputHash ? ["reviewerToolOutputHash"] : []),
+    ...(verification.reviewedOutputHash !== scoutOutputHash ? ["reviewedOutputHash"] : []),
+    ...(riskInvocation.outputHash !== riskOutputHash ? ["riskOutputHash"] : []),
+    ...(!(typeof verification.reviewOutputHash === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) ? ["reviewOutputHash"] : []),
+  ];
+  if (receiptFailures.length) {
+    const riskOutputKeys = Object.keys(withoutToolReceipt(riskOutput)).sort();
+    throw new Error(
+      "Risk-reviewed child brief blocked: persisted Risk receipt mismatch in " + receiptFailures.join(", ")
+      + ". Risk tool hash=" + riskInvocation.outputHash
+      + "; recomputed output hash=" + riskOutputHash
+      + "; Risk output fields=" + riskOutputKeys.join(",") + ".",
+    );
   }
 
   if (!Array.isArray(dataScoutOutput.sources) || dataScoutOutput.sources.length < 1 || dataScoutOutput.sources.length > 6
