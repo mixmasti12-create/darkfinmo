@@ -176,48 +176,72 @@ async function readFinanceTask() {
         request.onerror = () => reject(request.error);
       });
       const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
-      // This browser context is created for one fresh qualification task. Match
-      // the recorded task contract, not the unbounded UI input (task queries
-      // are intentionally normalized and length-limited before persistence).
+      // The Commander task is the root; Data Scout and Risk Auditor now own
+      // separate direct children, so never select a child as the mission root.
       const task = [...tasks].reverse().find((item) =>
         item.domain === "finance-news"
-        && item.capabilityId === "finance-news.direct-research");
+        && item.capabilityId === "finance-news.direct-research"
+        && !item.parentTaskId);
       if (!task) return {
         task: null,
         recentTasks: tasks.slice(-5).map((item) => ({
           taskId: item.taskId,
+          parentTaskId: item.parentTaskId ?? null,
           domain: item.domain,
           capabilityId: item.capabilityId,
           query: item.query,
           status: item.status,
         })),
       };
-      const checkpoints = task.capabilityCheckpoints ?? [];
-      const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
-      const verifications = (state?.executionVerifications ?? [])
-        .filter((item) => item.taskId === task.taskId);
-      const invocations = (state?.executionToolInvocations ?? [])
-        .filter((item) => item.taskId === task.taskId)
-        .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
-      const dataScoutOutput = checkpoint("data-scout-agent-output");
-      const publicSearchCheckpoint = checkpoint("public-search");
-      const sourceRiskCheckpoint = checkpoint("risk-review");
-      const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
-      const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
-      const financeReportUxCheckpoint = checkpoint("finance-report-ux-review");
-      const commanderReportRiskCheckpoint = checkpoint("commander-report-risk-review");
-      const financeReportPublishedCheckpoint = checkpoint("finance-report-published");
-      const instrumentCheckpoint = checkpoint("instrument-research");
-      const sourceOutput = instrumentCheckpoint?.output ?? dataScoutOutput?.output ?? null;
-      const evidenceCheckpoint = checkpoint("evidence-ledger");
+      const children = tasks.filter((item) => item.parentTaskId === task.taskId);
+      const childAgentId = (item) => item?.executionPlan?.steps?.length === 1
+        ? item.executionPlan.steps[0].agentId : null;
+      const dataScoutTask = children.find((item) => childAgentId(item) === "data-scout") ?? null;
+      const riskAuditorTask = children.find((item) => childAgentId(item) === "risk-auditor") ?? null;
+      const parentCheckpoints = task.capabilityCheckpoints ?? [];
+      const scoutCheckpoints = dataScoutTask?.capabilityCheckpoints ?? [];
+      const riskCheckpoints = riskAuditorTask?.capabilityCheckpoints ?? [];
+      const checkpoint = (rows, stageId) => rows.find((item) => item.stageId === stageId) ?? null;
+      const parentCheckpoint = (stageId) => checkpoint(parentCheckpoints, stageId);
+      const scoutCheckpoint = (stageId) => checkpoint(scoutCheckpoints, stageId);
+      const riskCheckpoint = (stageId) => checkpoint(riskCheckpoints, stageId);
+      const publicSearchCheckpoint = scoutCheckpoint("public-search");
+      const dataScoutOutputCheckpoint = scoutCheckpoint("data-scout-agent-output");
+      const instrumentCheckpoint = scoutCheckpoint("instrument-research");
+      const sourceRiskCheckpoint = riskCheckpoint("risk-review");
+      const evidenceCheckpoint = riskCheckpoint("evidence-ledger");
+      const sensitivityCheckpoint = parentCheckpoint("quantitative-sensitivity");
+      const quantRiskCheckpoint = parentCheckpoint("quantitative-integrity-review");
+      const financeReportUxCheckpoint = parentCheckpoint("finance-report-ux-review");
+      const commanderReportRiskCheckpoint = parentCheckpoint("commander-report-risk-review");
+      const financeReportPublishedCheckpoint = parentCheckpoint("finance-report-published");
+      const sourceOutput = instrumentCheckpoint?.output ?? dataScoutOutputCheckpoint?.output ?? null;
       const sources = Array.isArray(sourceOutput?.sources) ? sourceOutput.sources : [];
+      const taskRows = [task, dataScoutTask, riskAuditorTask].filter(Boolean);
+      const taskIds = new Set(taskRows.map((item) => item.taskId));
+      const allCheckpoints = taskRows.flatMap((item) => item.capabilityCheckpoints ?? []);
       const memoryIds = [...new Set([
-        ...(task.evidenceMemoryIds ?? []),
-        ...(evidenceCheckpoint?.evidenceMemoryIds ?? []),
-        ...(dataScoutOutput?.evidenceMemoryIds ?? []),
+        ...taskRows.flatMap((item) => item.evidenceMemoryIds ?? []),
+        ...allCheckpoints.flatMap((item) => item.evidenceMemoryIds ?? []),
       ])];
       const memories = (state?.memories ?? []).filter((item) => memoryIds.includes(item.id));
-      const traceEvents = (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId);
+      const verifications = (state?.executionVerifications ?? [])
+        .filter((item) => taskIds.has(item.taskId));
+      const invocations = (state?.executionToolInvocations ?? [])
+        .filter((item) => taskIds.has(item.taskId))
+        .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
+      const traceEvents = (state?.taskTrace ?? [])
+        .filter((event) => taskIds.has(event.taskId));
+      const childSummary = (child) => child ? ({
+        taskId: child.taskId,
+        parentTaskId: child.parentTaskId ?? null,
+        traceId: child.traceId,
+        executionRunId: child.executionRunId,
+        status: child.status,
+        agentId: childAgentId(child),
+        capabilityId: child.capabilityId,
+        evidenceMemoryIds: child.evidenceMemoryIds ?? [],
+      }) : null;
       return {
         task: {
           taskId: task.taskId,
@@ -230,7 +254,24 @@ async function readFinanceTask() {
           summary: task.summary,
           evidenceMemoryIds: task.evidenceMemoryIds ?? [],
         },
-        checkpoints: checkpoints.map((item) => ({
+        dataScoutChild: childSummary(dataScoutTask),
+        riskAuditorChild: childSummary(riskAuditorTask),
+        children: children.map(childSummary),
+        checkpoints: parentCheckpoints.map((item) => ({
+          stageId: item.stageId,
+          status: item.status,
+          agentId: item.agentId,
+          executorId: item.executorId,
+          evidenceMemoryIds: item.evidenceMemoryIds ?? [],
+        })),
+        dataScoutCheckpoints: scoutCheckpoints.map((item) => ({
+          stageId: item.stageId,
+          status: item.status,
+          agentId: item.agentId,
+          executorId: item.executorId,
+          evidenceMemoryIds: item.evidenceMemoryIds ?? [],
+        })),
+        riskAuditorCheckpoints: riskCheckpoints.map((item) => ({
           stageId: item.stageId,
           status: item.status,
           agentId: item.agentId,
@@ -261,8 +302,8 @@ async function readFinanceTask() {
         } : null,
         publicSearchOutput: publicSearchCheckpoint?.output ?? null,
         publicSearchEvidenceMemoryIds: publicSearchCheckpoint?.evidenceMemoryIds ?? [],
-        dataScoutOutput: sourceOutput,
-        quantitativeReviewMaterial: instrumentCheckpoint?.output?.quantitativeReviewMaterial ?? null,
+        dataScoutOutput: dataScoutOutputCheckpoint?.output ?? null,
+        quantitativeReviewMaterial: sourceOutput?.quantitativeReviewMaterial ?? dataScoutOutputCheckpoint?.output?.quantitativeReviewMaterial ?? null,
         quantitativeSensitivity: sensitivityCheckpoint?.output?.quantSourceSensitivity ?? null,
         quantitativeRiskReview: quantRiskCheckpoint?.output?.quantitativeReview ?? null,
         sources: sources.map((source) => ({
@@ -289,9 +330,8 @@ async function readFinanceTask() {
         verifications,
         invocations,
         evolutionArtifacts: (state?.agentWorkspaces ?? [])
-          .filter((workspace) => workspace.agentId === "evolution-agent"
-            && workspace.taskId === task.taskId
-            && workspace.traceId === task.traceId)
+          .filter((workspace) => taskIds.has(workspace.taskId)
+            && workspace.agentId === "evolution-agent")
           .flatMap((workspace) => workspace.artifacts ?? [])
           .filter((artifact) => artifact.stepId === "evolution-review")
           .map((artifact) => ({
@@ -301,6 +341,7 @@ async function readFinanceTask() {
             evidenceRefs: artifact.evidenceRefs ?? [],
           })),
         traceEvents: traceEvents.map((event) => ({
+          taskId: event.taskId,
           eventType: event.orchestrationEventType,
           agentId: event.agentId,
           stepId: event.stepId,
