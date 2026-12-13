@@ -8080,8 +8080,48 @@ export function EntityCoreChat() {
           if (!initialParent || initialParent.status !== "running" || initialParent.parentTaskId) {
             throw new Error("Commander cannot dispatch child specialists without the exact running root task.");
           }
-          if ((initialParent.childTaskIds ?? []).length > 0) {
-            throw new Error("Commander child dispatch stopped because this parent already contains child tasks. It will not create duplicate specialist work; resume requires explicit child-task recovery.");
+          const childRoleFor = (child: EntityTaskRecord): EntityCoreAgentId | null => {
+            const steps = child.executionPlan?.steps ?? [];
+            if (steps.length !== 1) return null;
+            const step = steps[0];
+            if (step.stepId === "collect-finance-evidence"
+              && step.agentId === "data-scout" && step.executorId === "entity-core-finance-news") return "data-scout";
+            if (step.stepId === "audit-finance-evidence"
+              && step.agentId === "risk-auditor" && step.executorId === "entity-core-finance-news-risk-audit") return "risk-auditor";
+            return null;
+          };
+          const readDirectChildren = (parent: EntityTaskRecord, state: EntityState): EntityTaskRecord[] => {
+            const childIds = Array.isArray(parent.childTaskIds) ? parent.childTaskIds : [];
+            if (childIds.length > 2 || new Set(childIds).size !== childIds.length) {
+              throw new Error("Commander child recovery stopped because its bounded child-task index is invalid.");
+            }
+            const children = childIds.map((childId) =>
+              state.tasks?.find((item) => item.taskId === childId && item.parentTaskId === parent.taskId));
+            if (children.some((child) => !child)) {
+              throw new Error("Commander child recovery stopped because a direct child record is missing or has a mismatched parent.");
+            }
+            const rows = children as EntityTaskRecord[];
+            const roles = rows.map(childRoleFor);
+            if (roles.some((role) => role === null) || new Set(roles).size !== roles.length
+              || rows.some((child) => child.domain !== "finance-news"
+                || child.capabilityId !== parent.capabilityId
+                || child.conversationId !== parent.conversationId
+                || child.childTaskIds?.length)) {
+              throw new Error("Commander child recovery stopped because an existing child does not match the two immutable specialist bindings.");
+            }
+            const scout = rows.find((child) => childRoleFor(child) === "data-scout");
+            const risk = rows.find((child) => childRoleFor(child) === "risk-auditor");
+            if (risk && (!scout || scout.status !== "completed")) {
+              throw new Error("Commander child recovery stopped because the Risk Auditor child has no completed Data Scout prerequisite.");
+            }
+            if (rows.some((child) => child.status !== "completed" && child.status !== "interrupted")) {
+              throw new Error("Commander child recovery stopped because an existing specialist task is not safely reusable.");
+            }
+            return rows;
+          };
+          const initialChildren = readDirectChildren(initialParent, taskState!);
+          if (!initialChildren.length && (initialParent.childTaskIds ?? []).length) {
+            throw new Error("Commander child recovery stopped because the direct child ledger could not be reloaded.");
           }
           // Persist the actual capability dispatch plan on the existing root task.
           // The intake plan can be broader; the child brief must validate the
@@ -8112,27 +8152,100 @@ export function EntityCoreChat() {
               throw new Error("Commander child dispatch refused a specialist plan that does not match its immutable role, step and executor binding.");
             }
             const parent = taskState.tasks?.find((item) => item.taskId === parentTaskId);
-            if (!parent || parent.status !== "running" || parent.parentTaskId
-              || (parent.childTaskIds ?? []).length !== (reviewedChild ? 1 : 0)) {
-              throw new Error("Commander child dispatch refused a changed parent or unexpected child count.");
+            if (!parent || parent.status !== "running" || parent.parentTaskId) {
+              throw new Error("Commander child dispatch refused a changed parent.");
             }
-            const created = createEntityTaskRecord(taskState, {
-              conversationId,
-              executionSessionId: parent.executionSessionId ?? undefined,
-              query: parent.query,
-              domain: "finance-news",
-              capabilityId: "finance-news.direct-research",
-              parentTaskId,
-              executionPlan: childPlan,
-            });
-            taskState = await persistSharedEntityState(created.state);
-            taskState = transitionEntityTaskRecord(taskState, created.task.taskId, "running", {
-              summary: agentId === "data-scout"
-                ? "Data Scout child task is collecting the bounded Finance & News source manifest."
-                : "Risk Auditor child task is independently reviewing the exact Data Scout child output.",
-            });
-            taskState = await persistSharedEntityState(taskState);
-            const childTask = taskState.tasks?.find((item) => item.taskId === created.task.taskId);
+            const directChildren = readDirectChildren(parent, taskState);
+            const matchingChildren = directChildren.filter((child) => childRoleFor(child) === agentId);
+            if (matchingChildren.length > 1) {
+              throw new Error("Commander child recovery stopped because a specialist role has duplicate direct child tasks.");
+            }
+            const priorScout = directChildren.find((child) => childRoleFor(child) === "data-scout");
+            const priorRisk = directChildren.find((child) => childRoleFor(child) === "risk-auditor");
+            if (agentId === "data-scout" && priorRisk) {
+              throw new Error("Commander cannot recover Data Scout after Risk Auditor has already started.");
+            }
+            if (agentId === "risk-auditor" && (!priorScout || priorScout.status !== "completed")) {
+              throw new Error("Risk Auditor child dispatch requires the exact completed Data Scout child.");
+            }
+
+            const existingChild = matchingChildren[0];
+            let childTask: EntityTaskRecord | undefined;
+            if (existingChild) {
+              const persistedStep = existingChild.executionPlan?.steps?.[0];
+              if (existingChild.executionPlan?.version !== 1
+                || existingChild.executionPlan.capabilityId !== "finance-news.direct-research"
+                || existingChild.executionPlan.steps.length !== 1
+                || persistedStep?.stepId !== stepId
+                || persistedStep.agentId !== agentId
+                || persistedStep.executorId !== executorId
+                || existingChild.canonicalAccountId !== (trackedTask.canonicalAccountId ?? null)) {
+                throw new Error("Commander child recovery refused an existing specialist record with altered plan or owner-account lineage.");
+              }
+              if (existingChild.status === "completed") {
+                const storedOutput = existingChild.completedChildOutput;
+                const serializedOutput = storedOutput && JSON.stringify(storedOutput);
+                const receipt = storedOutput?.entityCoreToolInvocation as
+                  | { invocationId?: unknown; outputHash?: unknown } | undefined;
+                const invocation = (taskState.executionToolInvocations ?? []).find((item) =>
+                  item.invocationId === receipt?.invocationId
+                  && item.taskId === existingChild.taskId
+                  && item.traceId === existingChild.traceId
+                  && item.executionRunId === existingChild.executionRunId
+                  && item.stepId === stepId
+                  && item.agentId === agentId
+                  && item.toolId === executorId
+                  && item.status === "succeeded"
+                  && item.resultDisposition === "completed"
+                  && item.outputHash === receipt?.outputHash);
+                if (!storedOutput || typeof storedOutput !== "object" || Array.isArray(storedOutput)
+                  || typeof serializedOutput !== "string" || serializedOutput.length > 32_000
+                  || storedOutput.taskDisposition !== "completed"
+                  || typeof receipt?.invocationId !== "string" || typeof receipt.outputHash !== "string"
+                  || !invocation || !existingChild.executionRunId) {
+                  throw new Error("Commander cannot reuse a completed specialist child without its exact bounded output and persisted invocation receipt.");
+                }
+                return { task: existingChild, output: storedOutput };
+              }
+              if (existingChild.status !== "interrupted") {
+                throw new Error("Commander can resume only a previously interrupted specialist child.");
+              }
+              taskState = resumeInterruptedEntityTask(
+                taskState,
+                existingChild.taskId,
+                conversationId,
+                new Date(),
+                undefined,
+                executionSessionId,
+              );
+              taskState = await persistSharedEntityState(taskState);
+              childTask = taskState.tasks?.find((item) => item.taskId === existingChild.taskId);
+            } else {
+              if (agentId === "data-scout" && directChildren.length !== 0) {
+                throw new Error("Commander cannot create Data Scout because the parent already contains unexpected specialist children.");
+              }
+              if (agentId === "risk-auditor"
+                && (directChildren.length !== 1 || !priorScout || priorScout.status !== "completed")) {
+                throw new Error("Commander cannot create Risk Auditor before exactly one completed Data Scout child exists.");
+              }
+              const created = createEntityTaskRecord(taskState, {
+                conversationId,
+                executionSessionId: parent.executionSessionId ?? undefined,
+                query: parent.query,
+                domain: "finance-news",
+                capabilityId: "finance-news.direct-research",
+                parentTaskId,
+                executionPlan: childPlan,
+              });
+              taskState = await persistSharedEntityState(created.state);
+              taskState = transitionEntityTaskRecord(taskState, created.task.taskId, "running", {
+                summary: agentId === "data-scout"
+                  ? "Data Scout child task is collecting the bounded Finance & News source manifest."
+                  : "Risk Auditor child task is independently reviewing the exact Data Scout child output.",
+              });
+              taskState = await persistSharedEntityState(taskState);
+              childTask = taskState.tasks?.find((item) => item.taskId === created.task.taskId);
+            }
             if (!childTask?.executionRunId || childTask.status !== "running"
               || childTask.parentTaskId !== parentTaskId
               || childTask.canonicalAccountId !== (trackedTask.canonicalAccountId ?? null)) {
@@ -8200,6 +8313,32 @@ export function EntityCoreChat() {
                 throw new Error(agentId + " child task did not complete: " + reason);
               }
               const output = stepOutput as Record<string, unknown>;
+              const serializedOutput = JSON.stringify(output);
+              const receipt = output.entityCoreToolInvocation as
+                | { invocationId?: unknown; outputHash?: unknown } | undefined;
+              const invocation = (taskState.executionToolInvocations ?? []).find((item) =>
+                item.invocationId === receipt?.invocationId
+                && item.taskId === childTask.taskId
+                && item.traceId === childTask.traceId
+                && item.executionRunId === childTask.executionRunId
+                && item.stepId === stepId
+                && item.agentId === agentId
+                && item.toolId === executorId
+                && item.status === "succeeded"
+                && item.resultDisposition === "completed"
+                && item.outputHash === receipt?.outputHash);
+              if (typeof serializedOutput !== "string" || serializedOutput.length > 32_000
+                || typeof receipt?.invocationId !== "string" || typeof receipt.outputHash !== "string"
+                || !invocation) {
+                throw new Error(agentId + " child output cannot be retained without a bounded exact invocation receipt.");
+              }
+              taskState = {
+                ...taskState,
+                tasks: (taskState.tasks ?? []).map((item) => item.taskId === childTask.taskId
+                  ? { ...item, completedChildOutput: output, updatedAt: new Date().toISOString() }
+                  : item),
+              };
+              taskState = await persistSharedEntityState(taskState);
               taskState = transitionEntityTaskRecord(taskState, childTask.taskId, "completed", {
                 summary: typeof output.summary === "string" ? output.summary.slice(0, 480) : agentId + " child task completed.",
                 evidenceMemoryIds: Array.isArray(output.evidenceRefs)
