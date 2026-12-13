@@ -31,6 +31,7 @@ async function readFinanceTask() {
       });
       const task = [...(state?.tasks ?? [])].reverse().find((item) =>
         item.capabilityId === "finance-news.direct-research"
+        && !item.parentTaskId
         && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
       if (!task) return null;
       const checkpoints = task.capabilityCheckpoints ?? [];
@@ -246,7 +247,7 @@ try {
   // Evolution is a separate owner-triggered terminal review, not part of the
   // Finance & News task dispatch. With no browser-local model loaded, the
   // completed task must expose the next action but keep it disabled.
-  const recentTask = page.locator(".entity-chat-recent-tasks > div[data-task-id]").filter({ has: page.locator(`.entity-chat-recent-tasks > div[data-task-id="${currentFinanceTask.taskId}"]`) });
+  const recentTask = page.locator(`.entity-chat-recent-tasks > div[data-task-id="${currentFinanceTask.taskId}"]`);
   await recentTask.waitFor({ state: "visible" });
   const evolutionAction = recentTask.getByRole("button", { name: "Load local model to review", exact: true });
   await evolutionAction.waitFor({ state: "visible" });
@@ -272,6 +273,7 @@ try {
       });
       const task = [...(state?.tasks ?? [])].reverse().find((item) =>
         item.capabilityId === "finance-news.direct-research"
+        && !item.parentTaskId
         && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
       return task?.status === "completed";
     } finally {
