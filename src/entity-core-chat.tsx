@@ -4695,6 +4695,19 @@ export function EntityCoreChat() {
               dataScoutSynthesis,
             },
           );
+          await recordCapabilityProgress(
+            "collect-finance-evidence",
+            "data-scout",
+            "entity-core-finance-news",
+            dataScoutSummary,
+            [],
+            "completed",
+            {
+              sources: research.sources,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+              dataScoutSynthesis,
+            },
+          );
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -4946,6 +4959,27 @@ export function EntityCoreChat() {
               evidenceMemoryIds,
             },
           );
+          if (activeTask.parentTaskId === trackedTask!.taskId) {
+            await recordCapabilityProgress(
+              "audit-finance-evidence",
+              "risk-auditor",
+              "entity-core-finance-news-risk-audit",
+              auditSummary,
+              evidenceMemoryIds,
+              "completed",
+              {
+                sources: acceptedSources,
+                audit: {
+                  reviewedSourceCount,
+                  acceptedSourceCount: acceptedSources.length,
+                  rejectedSourceCount,
+                  sourceClaimsIndependentlyVerified: false,
+                  sourceDiversity,
+                },
+                evidenceMemoryIds,
+              },
+            );
+          }
           taskState = activeState;
         } finally {
           taskState = activeState;
@@ -7790,6 +7824,17 @@ export function EntityCoreChat() {
                   verificationStatus: entityCoreQuantComplexBenchmarkRiskResult.verificationStatus,
                 };
               }
+              if (input.step.stepId === "coordinate-finance-child-tasks" && financeNewsRiskReviewedChildBrief) {
+                return {
+                  status: "completed",
+                  taskDisposition: "completed",
+                  summary: "Commander completed separate Data Scout and Risk Auditor child tasks and persisted a validated source-provenance brief.",
+                  sourceProvenanceStatus: "passed",
+                  quantSourceCandidateReview: financeResearchResult?.quantSourceCandidateReview ?? null,
+                  evidenceRefs: Array.isArray(financeNewsRiskReviewedChildBrief.evidenceRefs)
+                    ? financeNewsRiskReviewedChildBrief.evidenceRefs : [],
+                };
+              }
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
                 const savedDataScoutOutput = getSavedCheckpoint("data-scout-agent-output");
                 const savedOutput = savedDataScoutOutput?.output;
@@ -7843,6 +7888,7 @@ export function EntityCoreChat() {
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
                   quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
+                  acceptedSources: financeResearchResult.sources,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                   evidenceRefs: researchAuditResult.evidenceMemoryIds,
                 };
@@ -8026,6 +8072,189 @@ export function EntityCoreChat() {
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
         },
       });
+      if (financeNewsChildPlans) {
+        executeFinanceNewsChildCoordinator = async (coordinatorInput: UniversalEntityExecutorInput) => {
+          beginCapabilityExecution();
+          const parentTaskId = trackedTask!.taskId;
+          const initialParent = taskState?.tasks?.find((item) => item.taskId === parentTaskId);
+          if (!initialParent || initialParent.status !== "running" || initialParent.parentTaskId) {
+            throw new Error("Commander cannot dispatch child specialists without the exact running root task.");
+          }
+          if ((initialParent.childTaskIds ?? []).length > 0) {
+            throw new Error("Commander child dispatch stopped because this parent already contains child tasks. It will not create duplicate specialist work; resume requires explicit child-task recovery.");
+          }
+          const runChild = async (
+            childPlan: EntityExecutionPlan,
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            executorId: string,
+            reviewedChild?: {
+              taskId: string;
+              traceId: string;
+              executionRunId: string;
+              stepId: string;
+              output: Record<string, unknown>;
+            },
+          ) => {
+            if (!taskState || !trackedTask) throw new Error("Entity Core child task state is unavailable.");
+            const parent = taskState.tasks?.find((item) => item.taskId === parentTaskId);
+            if (!parent || parent.status !== "running" || parent.parentTaskId
+              || (parent.childTaskIds ?? []).length !== (reviewedChild ? 1 : 0)) {
+              throw new Error("Commander child dispatch refused a changed parent or unexpected child count.");
+            }
+            const created = createEntityTaskRecord(taskState, {
+              conversationId,
+              executionSessionId: parent.executionSessionId ?? undefined,
+              query: parent.query,
+              domain: "finance-news",
+              capabilityId: "finance-news.direct-research",
+              parentTaskId,
+              executionPlan: childPlan,
+            });
+            taskState = await persistSharedEntityState(created.state);
+            taskState = transitionEntityTaskRecord(taskState, created.task.taskId, "running", {
+              summary: agentId === "data-scout"
+                ? "Data Scout child task is collecting the bounded Finance & News source manifest."
+                : "Risk Auditor child task is independently reviewing the exact Data Scout child output.",
+            });
+            taskState = await persistSharedEntityState(taskState);
+            const childTask = taskState.tasks?.find((item) => item.taskId === created.task.taskId);
+            if (!childTask?.executionRunId || childTask.status !== "running"
+              || childTask.parentTaskId !== parentTaskId
+              || childTask.canonicalAccountId !== (trackedTask.canonicalAccountId ?? null)) {
+              throw new Error("Entity Core child task did not persist its exact running task, trace, run and owner-account lineage.");
+            }
+            authorizedChildTaskIds.set(childTask.taskId, {
+              traceId: childTask.traceId,
+              executionRunId: childTask.executionRunId,
+              stepIds: [stepId],
+            });
+            const previousTask = activeTask;
+            const previousFingerprint = capabilityInputFingerprint;
+            activeTask = childTask;
+            activeState = taskState;
+            capabilityInputFingerprint = fingerprintEntityCapabilityInput(childTask.query, attachmentsForPrompt);
+            let cancellationSignal: AbortSignal | undefined;
+            const abortChild = () => orchestrator.cancelActive(
+              planned.task,
+              "The Commander parent task was cancelled by its owner.",
+            );
+            try {
+              const initialEventSequence = (taskState.taskTrace ?? []).reduce((maximum, event) =>
+                event.taskId === childTask.taskId ? Math.max(maximum, event.sequence ?? 0) : maximum, 0);
+              const planned = orchestrator.plan({
+                query: childTask.query,
+                taskId: childTask.taskId,
+                traceId: childTask.traceId,
+                executionRunId: childTask.executionRunId,
+                conversationId,
+                initialEventSequence,
+              });
+              taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+                taskState,
+                childTask.taskId,
+                planned.events,
+              ));
+              activeState = taskState;
+              cancellationSignal = coordinatorInput.context.signal as AbortSignal | undefined;
+              if (cancellationSignal?.aborted) {
+                throw new Error("Commander parent task was cancelled before child execution began.");
+              }
+              cancellationSignal?.addEventListener("abort", abortChild, { once: true });
+              const result = await orchestrator.execute(planned.task, {
+                userInitiated: true,
+                entityCoreParentTaskId: parentTaskId,
+                entityCoreCanonicalAccountId: trackedTask.canonicalAccountId ?? null,
+                ...(reviewedChild ? { entityCoreReviewedChildTask: reviewedChild } : {}),
+              });
+              await flushOrchestrationEvents();
+              const outputRow = result.outputs.find((item) => item.stepId === stepId && item.agentId === agentId);
+              const stepOutput = outputRow?.output
+                ?? result.task.steps.find((item) => item.stepId === stepId)?.output;
+              if (result.status !== "completed" || !stepOutput || typeof stepOutput !== "object"
+                || Array.isArray(stepOutput) || (stepOutput as Record<string, unknown>).taskDisposition !== "completed") {
+                const reason = typeof result.task.error === "string" ? result.task.error
+                  : "The specialist did not return a completed, structured child-task deliverable.";
+                const latestChild = taskState.tasks?.find((item) => item.taskId === childTask.taskId);
+                if (latestChild?.status === "running") {
+                  taskState = transitionEntityTaskRecord(taskState, childTask.taskId,
+                    result.status === "cancelled" ? "cancelled" : "failed", { summary: reason.slice(0, 480) });
+                  taskState = await persistSharedEntityState(taskState);
+                }
+                throw new Error(agentId + " child task did not complete: " + reason);
+              }
+              const output = stepOutput as Record<string, unknown>;
+              taskState = transitionEntityTaskRecord(taskState, childTask.taskId, "completed", {
+                summary: typeof output.summary === "string" ? output.summary.slice(0, 480) : agentId + " child task completed.",
+                evidenceMemoryIds: Array.isArray(output.evidenceRefs)
+                  ? output.evidenceRefs.filter((item): item is string => typeof item === "string") : [],
+              });
+              taskState = await persistSharedEntityState(taskState);
+              const completedChild = taskState.tasks?.find((item) => item.taskId === childTask.taskId);
+              if (!completedChild || completedChild.status !== "completed") {
+                throw new Error(agentId + " child task completion was not durably recorded.");
+              }
+              return { task: completedChild, output };
+            } catch (error) {
+              const latestChild = taskState?.tasks?.find((item) => item.taskId === childTask.taskId);
+              if (latestChild?.status === "running") {
+                taskState = transitionEntityTaskRecord(taskState!, childTask.taskId, "failed", {
+                  summary: error instanceof Error ? error.message.slice(0, 480) : "Specialist child task failed.",
+                });
+                taskState = await persistSharedEntityState(taskState);
+              }
+              throw error;
+            } finally {
+              cancellationSignal?.removeEventListener("abort", abortChild);
+              authorizedChildTaskIds.delete(childTask.taskId);
+              activeTask = previousTask;
+              capabilityInputFingerprint = previousFingerprint;
+              activeState = taskState ?? activeState;
+            }
+          };
+
+          const scout = await runChild(
+            financeNewsChildPlans.dataScoutPlan,
+            "collect-finance-evidence",
+            "data-scout",
+            "entity-core-finance-news",
+          );
+          const risk = await runChild(
+            financeNewsChildPlans.riskAuditorPlan,
+            "audit-finance-evidence",
+            "risk-auditor",
+            "entity-core-finance-news-risk-audit",
+            {
+              taskId: scout.task.taskId,
+              traceId: scout.task.traceId,
+              executionRunId: scout.task.executionRunId!,
+              stepId: "collect-finance-evidence",
+              output: scout.output,
+            },
+          );
+          const parentTask = taskState?.tasks?.find((item) => item.taskId === parentTaskId);
+          const scoutTask = taskState?.tasks?.find((item) => item.taskId === scout.task.taskId);
+          const riskTask = taskState?.tasks?.find((item) => item.taskId === risk.task.taskId);
+          if (!parentTask || !scoutTask || !riskTask) {
+            throw new Error("Commander could not reload both persisted specialist child task records.");
+          }
+          const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
+          financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
+            parentTask,
+            dataScoutTask: scoutTask,
+            riskTask,
+            dataScoutOutput: scout.output,
+            riskOutput: risk.output,
+            verifications: taskState.executionVerifications ?? [],
+            toolInvocations: taskState.executionToolInvocations ?? [],
+          }) as unknown as Record<string, unknown>;
+          if (!financeNewsRiskReviewedChildBrief || financeNewsRiskReviewedChildBrief.parentTaskId !== parentTaskId) {
+            throw new Error("Commander child brief did not validate against the exact persisted parent and specialist records.");
+          }
+          taskState = await persistSharedEntityState(taskState);
+        };
+      }
+
       const lastOrchestrationSequence = (taskState?.taskTrace ?? []).reduce((maximum, item) =>
         item.taskId === trackedTask!.taskId ? Math.max(maximum, item.sequence ?? 0) : maximum, 0);
       const dispatchedTask = orchestrator.plan({
