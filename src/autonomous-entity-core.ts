@@ -1253,6 +1253,7 @@ export function createEntityTaskRecord(
     traceId,
     ...(parentTaskId ? { parentTaskId } : {}),
     childTaskIds: [],
+    completedChildOutput: null,
     conversationId,
     query,
     domain: draft.domain,
