@@ -8220,13 +8220,13 @@ export function EntityCoreChat() {
           };
 
           const scout = await runChild(
-            financeNewsChildPlans.dataScoutPlan,
+            financeNewsChildPlans.dataScoutPlan as unknown as EntityExecutionPlan,
             "collect-finance-evidence",
             "data-scout",
             "entity-core-finance-news",
           );
           const risk = await runChild(
-            financeNewsChildPlans.riskAuditorPlan,
+            financeNewsChildPlans.riskAuditorPlan as unknown as EntityExecutionPlan,
             "audit-finance-evidence",
             "risk-auditor",
             "entity-core-finance-news-risk-audit",
@@ -8244,14 +8244,15 @@ export function EntityCoreChat() {
           const scoutTask = completedState.tasks?.find((item) => item.taskId === scout.task.taskId);
           const riskTask = completedState.tasks?.find((item) => item.taskId === risk.task.taskId);
           if (!parentTask || !scoutTask || !riskTask
-            || !parentTask.executionRunId || !scoutTask.executionRunId || !riskTask.executionRunId) {
+            || !parentTask.executionRunId || !scoutTask.executionRunId || !riskTask.executionRunId
+            || !parentTask.conversationId || !scoutTask.conversationId || !riskTask.conversationId) {
             throw new Error("Commander could not reload both persisted specialist child task records with exact execution-run identities.");
           }
           const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
           financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
-            parentTask: { ...parentTask, executionRunId: parentTask.executionRunId },
-            dataScoutTask: { ...scoutTask, executionRunId: scoutTask.executionRunId },
-            riskTask: { ...riskTask, executionRunId: riskTask.executionRunId },
+            parentTask: { ...parentTask, executionRunId: parentTask.executionRunId, conversationId: parentTask.conversationId },
+            dataScoutTask: { ...scoutTask, executionRunId: scoutTask.executionRunId, conversationId: scoutTask.conversationId },
+            riskTask: { ...riskTask, executionRunId: riskTask.executionRunId, conversationId: riskTask.conversationId },
             dataScoutOutput: scout.output,
             riskOutput: risk.output,
             verifications: completedState.executionVerifications ?? [],
