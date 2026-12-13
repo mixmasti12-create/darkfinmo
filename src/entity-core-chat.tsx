@@ -8080,6 +8080,9 @@ export function EntityCoreChat() {
           if (!initialParent || initialParent.status !== "running" || initialParent.parentTaskId) {
             throw new Error("Commander cannot dispatch child specialists without the exact running root task.");
           }
+          if ((initialParent.childTaskIds ?? []).length > 0) {
+            throw new Error("Commander child dispatch stopped because this parent already contains child tasks. It will not create duplicate specialist work; resume requires explicit child-task recovery.");
+          }
           // Persist the actual capability dispatch plan on the existing root task.
           // The intake plan can be broader; the child brief must validate the
           // exact UX step that will run after both specialist children complete.
@@ -8089,10 +8092,7 @@ export function EntityCoreChat() {
               ? { ...item, executionPlan: dispatcherPlan as unknown as EntityExecutionPlan, updatedAt: new Date().toISOString() }
               : item),
           });
-          trackedTask = taskState.tasks?.find((item) => item.taskId === parentTaskId) ?? trackedTask;
-          if ((initialParent.childTaskIds ?? []).length > 0) {
-            throw new Error("Commander child dispatch stopped because this parent already contains child tasks. It will not create duplicate specialist work; resume requires explicit child-task recovery.");
-          }
+          trackedTask = taskState?.tasks?.find((item) => item.taskId === parentTaskId) ?? trackedTask;
           const runChild = async (
             childPlan: EntityExecutionPlan,
             stepId: string,
