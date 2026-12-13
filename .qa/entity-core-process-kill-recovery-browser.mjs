@@ -368,7 +368,14 @@ try {
       "The exact Data Scout private workspace artifact written before SIGKILL must survive fresh-process recovery.");
     assert.equal(restoredArtifact.content, process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT);
     assert.equal(restoredArtifact.stepId, "process-recovery-fixture");
-    await recovery.getByRole("button", { name: "Resume task", exact: true }).click();
+    const interruptedTaskRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.taskId}"]`);
+    await interruptedTaskRow.waitFor({ state: "visible" });
+    const resumeTaskButton = interruptedTaskRow.getByRole("button", { name: "Resume task", exact: true });
+    assert.equal(await resumeTaskButton.count(), 1,
+      "Recovery must expose exactly one resume action for the selected Commander task.");
+    assert.equal(await resumeTaskButton.isEnabled(), true,
+      "The original Commander task must be resumable without selecting a disabled child action.");
+    await resumeTaskButton.click();
   } else {
     const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
     await page.getByRole("textbox", { name: "Message Entity Core" }).fill(request);
