@@ -177,6 +177,7 @@ async function prepareValidHashes(input) {
   };
   const riskReviewOutput = { ...input.riskOutput };
   delete riskReviewOutput.entityCoreToolInvocation;
+  delete riskReviewOutput.sourceProvenanceStatus;
   input.verifications[0].reviewedOutputHash = await digest(input.dataScoutOutput);
   input.verifications[0].reviewOutputHash = await digest({
     reviewSummary: "Risk verification receipt metadata.",
