@@ -543,6 +543,17 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity", "public-research-output-integrity", "connected-system-report-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
+        const reviewedTaskId = input.reviewedTaskId == null ? null : requiredText(input.reviewedTaskId, "Reviewed task ID", 120);
+        const reviewedTraceId = input.reviewedTraceId == null ? null : requiredText(input.reviewedTraceId, "Reviewed trace ID", 120);
+        const reviewedExecutionRunId = input.reviewedExecutionRunId == null
+          ? null : requiredText(input.reviewedExecutionRunId, "Reviewed execution-run ID", 180);
+        const hasCrossTaskLineage = reviewedTaskId !== null || reviewedTraceId !== null || reviewedExecutionRunId !== null;
+        if (hasCrossTaskLineage && (!reviewedTaskId || !reviewedTraceId || !reviewedExecutionRunId)) {
+          throw new Error("Cross-task Risk verification requires the exact reviewed task, trace and execution-run identities.");
+        }
+        if (hasCrossTaskLineage && (reviewScope !== "source-provenance" || reviewedAgentId !== "data-scout")) {
+          throw new Error("Cross-task verification is restricted to Risk Auditor review of a Data Scout source-provenance child task.");
+        }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
           throw new Error("Independent Entity Core verification requires Risk Auditor reviewing a different agent.");
         }
@@ -669,6 +680,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId,
           reviewedStepId,
+          ...(hasCrossTaskLineage ? { reviewedTaskId, reviewedTraceId, reviewedExecutionRunId } : {}),
           reviewScope,
           verificationStatus,
           reviewedOutputHash,
@@ -690,6 +702,39 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         return updateState(async (state) => {
           const toolRows = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
           const accountMatches = (row) => (row?.accountId ?? null) === accountId;
+          if (hasCrossTaskLineage) {
+            const taskRows = Array.isArray(state.tasks) ? state.tasks : [];
+            const reviewerTask = taskRows.find((item) => item.taskId === taskId) ?? null;
+            const reviewedTask = taskRows.find((item) => item.taskId === reviewedTaskId) ?? null;
+            const parentTaskId = reviewerTask?.parentTaskId ?? null;
+            const parentTask = parentTaskId
+              ? taskRows.find((item) => item.taskId === parentTaskId) ?? null
+              : null;
+            if (!reviewerTask || !reviewedTask || !parentTask
+              || reviewerTask.traceId !== traceId
+              || reviewerTask.executionRunId !== executionRunId
+              || reviewerTask.status !== "running"
+              || reviewedTask.traceId !== reviewedTraceId
+              || reviewedTask.executionRunId !== reviewedExecutionRunId
+              || reviewedTask.status !== "completed"
+              || reviewedTask.parentTaskId !== parentTaskId
+              || parentTask.parentTaskId
+              || parentTask.status !== "running"
+              || !Array.isArray(parentTask.childTaskIds)
+              || !parentTask.childTaskIds.includes(taskId)
+              || !parentTask.childTaskIds.includes(reviewedTaskId)
+              || reviewerTask.domain !== "finance-news"
+              || reviewedTask.domain !== reviewerTask.domain
+              || reviewerTask.capabilityId !== "finance-news.direct-research"
+              || reviewedTask.capabilityId !== reviewerTask.capabilityId
+              || reviewerTask.conversationId !== reviewedTask.conversationId
+              || reviewerTask.conversationId !== parentTask.conversationId
+              || (reviewerTask.canonicalAccountId ?? null) !== accountId
+              || (reviewedTask.canonicalAccountId ?? null) !== accountId
+              || (parentTask.canonicalAccountId ?? null) !== accountId) {
+              throw new Error("Cross-task Risk verification requires two completed-scope sibling children under the same running Finance & News Commander parent and account.");
+            }
+          }
           const reviewerInvocation = toolRows.find((item) => item.invocationId === reviewerToolInvocationId);
           if (!reviewerInvocation
             || reviewerInvocation.taskId !== taskId
@@ -720,9 +765,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           if (reviewedToolInvocationId) {
             reviewedToolInvocation = toolRows.find((item) => item.invocationId === reviewedToolInvocationId) ?? null;
             if (!reviewedToolInvocation
-              || reviewedToolInvocation.taskId !== taskId
-              || reviewedToolInvocation.traceId !== traceId
-              || reviewedToolInvocation.executionRunId !== executionRunId
+              || reviewedToolInvocation.taskId !== (reviewedTaskId ?? taskId)
+              || reviewedToolInvocation.traceId !== (reviewedTraceId ?? traceId)
+              || reviewedToolInvocation.executionRunId !== (reviewedExecutionRunId ?? executionRunId)
               || reviewedToolInvocation.stepId !== reviewedStepId
               || reviewedToolInvocation.agentId !== reviewedAgentId
               || reviewedToolInvocation.status !== "succeeded"
@@ -779,6 +824,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           const current = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
           const duplicate = current.find((item) => item.taskId === taskId
             && item.executionRunId === executionRunId
+            && (item.reviewedTaskId ?? null) === reviewedTaskId
             && item.reviewedStepId === reviewedStepId
             && item.reviewedAgentId === reviewedAgentId
             && item.reviewerAgentId === reviewerAgentId
@@ -790,6 +836,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               && duplicate.reviewedToolInvocationId === reviewedToolInvocationId
               && duplicate.reviewedToolOutputHash === reviewedToolOutputHash
               && duplicate.reviewerToolInvocationId === reviewerToolInvocationId
+              && (duplicate.reviewedTaskId ?? null) === reviewedTaskId
+              && (duplicate.reviewedTraceId ?? null) === reviewedTraceId
+              && (duplicate.reviewedExecutionRunId ?? null) === reviewedExecutionRunId
               && (duplicate.accountId ?? null) === accountId) return state;
             throw new Error("Entity Core refuses a conflicting independent-verification retry.");
           }
