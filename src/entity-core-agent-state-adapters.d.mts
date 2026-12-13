@@ -76,7 +76,11 @@ export function createEntityCoreAgentStateAdapters(options: {
       reviewerAgentId: "risk-auditor";
       reviewedAgentId: EntityCoreAgentId;
       reviewedStepId: string;
-      reviewScope?: "source-provenance" | "quantitative-output-integrity";
+      /** Exact reviewed sibling task identity when Risk validates a Data Scout child task. */
+      reviewedTaskId?: string;
+      reviewedTraceId?: string;
+      reviewedExecutionRunId?: string;
+      reviewScope?: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity" | "connected-system-report-integrity";
       reviewedOutput: Record<string, unknown>;
       reviewSummary: string;
       reviewChecks?: Array<{
