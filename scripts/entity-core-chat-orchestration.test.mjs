@@ -1179,3 +1179,40 @@ test("Entity Core assigns ordered retention priority to final Finance & News che
   assert.ok(saved > 90,
     "Final Finance & News checkpoints must sort after generic stage-90 work under the bounded checkpoint policy.");
 });
+
+
+test("Finance & News Commander executes Data Scout and Risk Auditor as separate bounded child tasks", async () => {
+  const [chat, dispatch, taskCore, brief] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-risk-reviewed-child-brief.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(dispatch, /createEntityCoreFinanceNewsChildDispatchPlans/);
+  assert.match(dispatch, /dataScoutPlan/);
+  assert.match(dispatch, /riskAuditorPlan/);
+  assert.match(dispatch, /coordinate-finance-child-tasks/);
+  assert.match(chat, /createEntityCoreFinanceNewsChildDispatchPlans\(baseDispatcherPlan\)/);
+  assert.match(chat, /createEntityTaskRecord\(taskState, \{/);
+  assert.match(chat, /parentTaskId,/);
+  assert.match(chat, /transitionEntityTaskRecord\(taskState, created\.task\.taskId, "running"/);
+  assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
+  assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
+  assert.match(chat, /entityCoreReviewedChildTask/);
+  assert.match(chat, /reviewedTaskId/);
+  assert.match(chat, /createEntityCoreRiskReviewedChildBrief\(/);
+  assert.match(chat, /financeNewsRiskReviewedChildBrief/);
+  assert.match(chat, /UX Intelligence requires a completed Commander draft[\s\S]*validated persisted Data Scout\/Risk child brief/);
+  assert.match(chat, /appendEntityTaskExecutionEvents\(nextState, taskId, events\)/);
+  assert.match(chat, /isAuthorizedTaskStep/);
+  assert.match(chat, /parent\?\.status === "running"/);
+  assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
+  assert.match(chat, /if \(\(initialParent\.childTaskIds \?\? \[\]\)\.length > 0\)/);
+  assert.match(chat, /does not create duplicate specialist work/);
+  assert.match(taskCore, /parentTask\.status !== "running"/);
+  assert.match(taskCore, /parentTask\.parentTaskId/);
+  assert.match(taskCore, /canonicalAccountId: parentTask\?\.canonicalAccountId \?\? null/);
+  assert.match(brief, /task\.parentTaskId !== parent\.taskId/);
+  assert.match(brief, /reviewedTaskId === scoutTask\.taskId/);
+  assert.match(brief, /dataScoutTask\.status !== "completed" \|\| riskTask\.status !== "completed"/);
+});
