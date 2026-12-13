@@ -1221,7 +1221,8 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(taskCore, /parentTask\.status !== "running"/);
   assert.match(taskCore, /parentTask\.parentTaskId/);
   assert.match(taskCore, /canonicalAccountId: parentTask\?\.canonicalAccountId \?\? null/);
-  assert.match(brief, /task\.parentTaskId !== parent\.taskId/);
+  assert.match(brief, /dataScoutTask\.parentTaskId !== parent\.taskId/);
+  assert.match(brief, /riskTask\.parentTaskId !== parent\.taskId/);
   assert.match(brief, /reviewedTaskId === scoutTask\.taskId/);
   assert.match(brief, /dataScoutTask\.status !== "completed" \|\| riskTask\.status !== "completed"/);
 });
