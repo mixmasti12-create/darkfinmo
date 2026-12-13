@@ -50,6 +50,17 @@ export function createEntityCoreCapabilityDispatchPlan(
   now?: Date,
 ): UniversalEntityExecutionPlan;
 
+export interface EntityCoreFinanceNewsChildDispatchPlans {
+  parentPlan: UniversalEntityExecutionPlan;
+  dataScoutPlan: UniversalEntityExecutionPlan;
+  riskAuditorPlan: UniversalEntityExecutionPlan;
+  agentDispatchPlan: UniversalEntityExecutionPlan;
+}
+
+export function createEntityCoreFinanceNewsChildDispatchPlans(
+  parentPlan: UniversalEntityExecutionPlan,
+): EntityCoreFinanceNewsChildDispatchPlans | null;
+
 export function createEntityCoreCapabilityExecutor(
   options: EntityCoreCapabilityExecutorOptions,
 ): UniversalEntityExecutor;
