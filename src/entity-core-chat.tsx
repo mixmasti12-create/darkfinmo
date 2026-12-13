@@ -8264,6 +8264,7 @@ export function EntityCoreChat() {
             executionRunId: task.executionRunId!,
             conversationId: task.conversationId!,
             capabilityInputFingerprint: task.capabilityInputFingerprint ?? null,
+            capabilityCheckpoints: task.capabilityCheckpoints ?? [],
             executionPlan: task.executionPlan ? {
               steps: task.executionPlan.steps.map((step) => ({
                 stepId: step.stepId,
