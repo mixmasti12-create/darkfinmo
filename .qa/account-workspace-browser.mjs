@@ -942,7 +942,13 @@ async function submitFinanceChat(page, prompt) {
   const task = await latestConnectorTask(page, "finance-news.direct-research", prompt);
   assert.ok(task, "Finance & News must retain the original Entity Core task.");
   assert.equal(task.status, "completed", "The dedicated Finance & News handler must complete its deterministic report.");
-  assert.ok(task.evidenceMemoryIds.length >= 2, "Public and structured macro sources must be linked to the same task.");
+  assert.equal(task.childTasks.length, 2,
+    "The Finance & News Commander task must own two distinct specialist child tasks.");
+  assert.deepEqual(task.childTasks.map((item) => item.agentId).sort(), ["data-scout", "risk-auditor"]);
+  assert.ok(task.childTasks.every((item) => item.parentTaskId === task.taskId && item.status === "completed"),
+    "Both specialist child tasks must complete under the one Commander parent.");
+  assert.notEqual(task.childTasks[0].taskId, task.childTasks[1].taskId);
+  assert.ok(task.evidenceMemoryIds.length >= 2, "Public and structured macro sources must be linked to the mission task tree.");
   assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/IND/")),
     "The task evidence ledger must retain the India World Bank source URL.");
   assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/USA/")),
