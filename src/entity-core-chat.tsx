@@ -8080,6 +8080,16 @@ export function EntityCoreChat() {
           if (!initialParent || initialParent.status !== "running" || initialParent.parentTaskId) {
             throw new Error("Commander cannot dispatch child specialists without the exact running root task.");
           }
+          // Persist the actual capability dispatch plan on the existing root task.
+          // The intake plan can be broader; the child brief must validate the
+          // exact UX step that will run after both specialist children complete.
+          taskState = await persistSharedEntityState({
+            ...taskState!,
+            tasks: (taskState!.tasks ?? []).map((item) => item.taskId === parentTaskId
+              ? { ...item, executionPlan: dispatcherPlan as unknown as EntityExecutionPlan, updatedAt: new Date().toISOString() }
+              : item),
+          });
+          trackedTask = taskState.tasks?.find((item) => item.taskId === parentTaskId) ?? trackedTask;
           if ((initialParent.childTaskIds ?? []).length > 0) {
             throw new Error("Commander child dispatch stopped because this parent already contains child tasks. It will not create duplicate specialist work; resume requires explicit child-task recovery.");
           }
@@ -8249,25 +8259,23 @@ export function EntityCoreChat() {
             throw new Error("Commander could not reload both persisted specialist child task records with exact execution-run identities.");
           }
           const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
+          const toRiskBriefTaskRecord = (task: EntityTaskRecord) => ({
+            ...task,
+            executionRunId: task.executionRunId!,
+            conversationId: task.conversationId!,
+            capabilityInputFingerprint: task.capabilityInputFingerprint ?? null,
+            executionPlan: task.executionPlan ? {
+              steps: task.executionPlan.steps.map((step) => ({
+                stepId: step.stepId,
+                agentId: step.agentId ?? "",
+                executorId: step.executorId ?? "",
+              })),
+            } : null,
+          });
           financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
-            parentTask: {
-              ...parentTask,
-              executionRunId: parentTask.executionRunId,
-              conversationId: parentTask.conversationId,
-              capabilityInputFingerprint: parentTask.capabilityInputFingerprint ?? null,
-            },
-            dataScoutTask: {
-              ...scoutTask,
-              executionRunId: scoutTask.executionRunId,
-              conversationId: scoutTask.conversationId,
-              capabilityInputFingerprint: scoutTask.capabilityInputFingerprint ?? null,
-            },
-            riskTask: {
-              ...riskTask,
-              executionRunId: riskTask.executionRunId,
-              conversationId: riskTask.conversationId,
-              capabilityInputFingerprint: riskTask.capabilityInputFingerprint ?? null,
-            },
+            parentTask: toRiskBriefTaskRecord(parentTask),
+            dataScoutTask: toRiskBriefTaskRecord(scoutTask),
+            riskTask: toRiskBriefTaskRecord(riskTask),
             dataScoutOutput: scout.output,
             riskOutput: risk.output,
             verifications: completedState.executionVerifications ?? [],
