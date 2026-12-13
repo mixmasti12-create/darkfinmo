@@ -178,7 +178,15 @@ async function prepareValidHashes(input) {
   const riskReviewOutput = { ...input.riskOutput };
   delete riskReviewOutput.entityCoreToolInvocation;
   input.verifications[0].reviewedOutputHash = await digest(input.dataScoutOutput);
-  input.verifications[0].reviewOutputHash = await digest(riskReviewOutput);
+  input.verifications[0].reviewOutputHash = await digest({
+    reviewSummary: "Risk verification receipt metadata.",
+    reviewerToolOutputHash: input.verifications[0].reviewerToolOutputHash,
+    evidenceRefs: input.verifications[0].evidenceRefs,
+  });
+  input.riskOutput.entityCoreToolInvocation.outputHash = await digest(riskReviewOutput);
+  input.verifications[0].reviewerToolOutputHash = input.riskOutput.entityCoreToolInvocation.outputHash;
+  input.toolInvocations.find((item) => item.invocationId === input.verifications[0].reviewerToolInvocationId).outputHash =
+    input.riskOutput.entityCoreToolInvocation.outputHash;
   return input;
 }
 
