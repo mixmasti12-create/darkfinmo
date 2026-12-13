@@ -1216,8 +1216,16 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /isAuthorizedTaskStep/);
   assert.match(chat, /parent\?\.status === "running"/);
   assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
-  assert.match(chat, /if \(\(initialParent\.childTaskIds \?\? \[\]\)\.length > 0\)/);
-  assert.match(chat, /will not create duplicate specialist work; resume requires explicit child-task recovery/);
+  assert.match(chat, /const childRoleFor = \(child: EntityTaskRecord\)/);
+  assert.match(chat, /const readDirectChildren = \(parent: EntityTaskRecord, state: EntityState\)/);
+  assert.match(chat, /childIds\.length > 2/);
+  assert.match(chat, /new Set\(childIds\)\.size !== childIds\.length/);
+  assert.match(chat, /existingChild\.status !== "interrupted"/);
+  assert.match(chat, /resumeInterruptedEntityTask\(/);
+  assert.match(chat, /completedChildOutput/);
+  assert.match(chat, /serializedOutput\.length > 32_000/);
+  assert.match(chat, /resultDisposition === "completed"/);
+  assert.match(chat, /completedChildOutput: output/);
   assert.match(taskCore, /parentTask\.status !== "running"/);
   assert.match(taskCore, /parentTask\.parentTaskId/);
   assert.match(taskCore, /canonicalAccountId: parentTask\?\.canonicalAccountId \?\? null/);
