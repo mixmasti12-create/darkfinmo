@@ -9306,7 +9306,7 @@ export function EntityCoreChat() {
           <section className="entity-chat-recent-tasks" aria-label="Shared Entity Core activity">
             <strong>Recent activity</strong>
             {entityTasks.slice().reverse().slice(0, 4).map((task) => (
-              <div key={task.taskId}>
+              <div key={task.taskId} data-task-id={task.taskId}>
                 <span>{task.query}</span>
                 <small>{task.status}{task.linkedMissionId ? " · Finance mission " + (task.linkedMissionProgress?.missionStatus ?? "linked") : ""}</small>
                 {task.linkedMissionProgress ? (
