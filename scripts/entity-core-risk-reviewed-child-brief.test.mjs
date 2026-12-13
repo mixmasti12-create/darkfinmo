@@ -80,6 +80,9 @@ function fixture() {
   const riskOutput = {
     taskDisposition: "completed",
     sourceProvenanceStatus: "passed",
+    agentId: "risk-auditor",
+    memoryWriteStatus: "not-requested",
+    workspaceWriteStatus: "not-requested",
     acceptedSources: [{
       title: "Official filing",
       url: "https://www.example.gov/filing",
@@ -176,7 +179,10 @@ async function prepareValidHashes(input) {
     return "sha256:" + Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
   };
   const riskReviewOutput = { ...input.riskOutput };
-  delete riskReviewOutput.entityCoreToolInvocation;
+  for (const key of [
+    "entityCoreToolInvocation", "agentId", "memoryWriteStatus",
+    "workspaceWriteStatus", "memoryWriteError", "workspaceWriteError",
+  ]) delete riskReviewOutput[key];
   input.verifications[0].reviewedOutputHash = await digest(input.dataScoutOutput);
   input.verifications[0].reviewOutputHash = await digest({
     reviewSummary: "Risk verification receipt metadata.",
@@ -203,6 +209,17 @@ test("UX child brief accepts exactly linked Data Scout and Risk children with ex
   assert.equal(brief.claimTruthStatus, "not_assessed");
   assert.equal(brief.publisherAuthenticityStatus, "not_authenticated");
   assert.equal(brief.sourceIndependenceStatus, "not_assessed");
+});
+
+
+test("Risk child brief hashes the handler result without Universal Agent Runtime envelope metadata", async () => {
+  const input = await prepareValidHashes(fixture());
+  input.riskOutput.agentId = "risk-auditor";
+  input.riskOutput.memoryWriteStatus = "saved";
+  input.riskOutput.workspaceWriteStatus = "not-requested";
+  const result = await createEntityCoreRiskReviewedChildBrief(input);
+  assert.equal(result.riskTaskId, input.riskTask.taskId);
+  assert.equal(result.sourceCount, 1);
 });
 
 test("child brief fails closed when parent, child, conversation, domain, account or run lineage differs", async (t) => {
