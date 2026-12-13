@@ -8250,9 +8250,24 @@ export function EntityCoreChat() {
           }
           const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
           financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
-            parentTask: { ...parentTask, executionRunId: parentTask.executionRunId, conversationId: parentTask.conversationId },
-            dataScoutTask: { ...scoutTask, executionRunId: scoutTask.executionRunId, conversationId: scoutTask.conversationId },
-            riskTask: { ...riskTask, executionRunId: riskTask.executionRunId, conversationId: riskTask.conversationId },
+            parentTask: {
+              ...parentTask,
+              executionRunId: parentTask.executionRunId,
+              conversationId: parentTask.conversationId,
+              capabilityInputFingerprint: parentTask.capabilityInputFingerprint ?? null,
+            },
+            dataScoutTask: {
+              ...scoutTask,
+              executionRunId: scoutTask.executionRunId,
+              conversationId: scoutTask.conversationId,
+              capabilityInputFingerprint: scoutTask.capabilityInputFingerprint ?? null,
+            },
+            riskTask: {
+              ...riskTask,
+              executionRunId: riskTask.executionRunId,
+              conversationId: riskTask.conversationId,
+              capabilityInputFingerprint: riskTask.capabilityInputFingerprint ?? null,
+            },
             dataScoutOutput: scout.output,
             riskOutput: risk.output,
             verifications: completedState.executionVerifications ?? [],
