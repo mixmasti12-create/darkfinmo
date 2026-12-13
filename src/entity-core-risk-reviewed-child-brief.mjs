@@ -262,7 +262,9 @@ export async function createEntityCoreRiskReviewedChildBrief({
     || verification.reviewerToolInvocationId !== riskInvocation.invocationId
     || verification.reviewerToolOutputHash !== riskInvocation.outputHash
     || verification.reviewedOutputHash !== scoutOutputHash
-    || verification.reviewOutputHash !== riskOutputHash) {
+    || riskInvocation.outputHash !== riskOutputHash
+    || typeof verification.reviewOutputHash !== "string"
+    || !/^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) {
     throw new Error("Risk-reviewed child brief blocked: the persisted Risk receipt does not verify both exact child outputs and tool invocations.");
   }
 

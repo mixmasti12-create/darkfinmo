@@ -626,6 +626,29 @@ try {
   const uxReviewInvocation = financeInvocation("ux-intelligence", "review-finance-report-ux");
   const reportRiskInvocation = financeInvocation("risk-auditor", "audit-finance-report");
   const reportPublishInvocation = financeInvocation("commander", "publish-finance-report");
+  if (reportPublishInvocation && reportPublishInvocation.status !== "succeeded") {
+    console.error("ENTITY_CORE_FINAL_PUBLICATION_DIAGNOSTICS " + JSON.stringify({
+      task: result.task,
+      checkpoints: result.checkpoints,
+      finalCheckpoints: {
+        ux: result.financeReportUxCheckpoint,
+        reportRisk: result.commanderReportRiskCheckpoint,
+        published: result.financeReportPublishedCheckpoint,
+      },
+      invocations: result.invocations.map((item) => ({
+        agentId: item.agentId, stepId: item.stepId, toolId: item.toolId,
+        status: item.status, resultDisposition: item.resultDisposition,
+        invocationId: item.invocationId, error: item.error ?? null,
+      })),
+      verifications: result.verifications.map((item) => ({
+        reviewerAgentId: item.reviewerAgentId, reviewedAgentId: item.reviewedAgentId,
+        reviewedStepId: item.reviewedStepId, reviewScope: item.reviewScope,
+        verificationStatus: item.verificationStatus, reviewSummary: item.reviewSummary,
+      })),
+      traceEvents: result.traceEvents,
+      pageErrors,
+    }));
+  }
   for (const [name, invocation] of [
     ["Commander report draft", commanderDraftInvocation],
     ["UX Intelligence exact-report review", uxReviewInvocation],

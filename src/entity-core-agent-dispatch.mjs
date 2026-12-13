@@ -197,13 +197,32 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const reviewed = priorOutputs.find((item) =>
           item?.stepId === reviewedStepId && item?.agentId === "data-scout"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
-        if (!reviewed) {
-          throw new Error("Risk Auditor completed without a matching Data Scout step output to review.");
+        const crossTaskReview = binding.executorId === "entity-core-finance-news-risk-audit"
+          && input.step.stepId === "audit-finance-evidence"
+          && userContext.entityCoreReviewedChildTask
+          && typeof userContext.entityCoreReviewedChildTask === "object"
+          && !Array.isArray(userContext.entityCoreReviewedChildTask)
+          ? userContext.entityCoreReviewedChildTask : null;
+        const reviewedOutput = reviewed?.output
+          ?? (crossTaskReview?.output && typeof crossTaskReview.output === "object"
+            && !Array.isArray(crossTaskReview.output) ? crossTaskReview.output : null);
+        const crossTaskIdentity = crossTaskReview
+          && typeof crossTaskReview.taskId === "string"
+          && typeof crossTaskReview.traceId === "string"
+          && typeof crossTaskReview.executionRunId === "string"
+          && crossTaskReview.stepId === reviewedStepId
+          ? {
+              reviewedTaskId: crossTaskReview.taskId,
+              reviewedTraceId: crossTaskReview.traceId,
+              reviewedExecutionRunId: crossTaskReview.executionRunId,
+            } : null;
+        if (!reviewedOutput || (crossTaskReview && !crossTaskIdentity)) {
+          throw new Error("Risk Auditor completed without an exact same-task dependency or verified Data Scout child-task reference.");
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
         const sourceVerified = output?.taskDisposition === "completed"
-          && Boolean(reviewed)
+          && Boolean(reviewedOutput)
           && evidenceRefs.length > 0;
         await queueVerification({
           taskId: input.task.taskId,
@@ -212,8 +231,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId: "data-scout",
           reviewedStepId,
+          ...(crossTaskIdentity ?? {}),
           reviewScope: "source-provenance",
-          reviewedOutput: reviewed?.output ?? { summary: "The planned Data Scout output was missing.", evidenceRefs: [] },
+          reviewedOutput,
           reviewSummary: output.summary,
           evidenceRefs,
           verificationStatus: sourceVerified ? "passed" : "failed",
