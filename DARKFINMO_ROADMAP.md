@@ -2,7 +2,9 @@
 
 **Current GitHub main:** `9f78ee26f6d1f63ef36d895d5580261dde5d06e3` (PR #676).
 
-**Last confirmed production deployment:** Render `darkfinmo-production` remains live on `a427ae350d2667be65541c98d4868e904af60989`, deployment `dep-dcf9vl59el5s73a4t6sg`. The current production service is the existing Free Singapore service, one instance, with `autoDeploy=yes` and `autoDeployTrigger=checksPass`. The new `9f78ee2` main commit has not yet been confirmed live. Post-merge GitHub CI and browser/workspace smoke were still running when this checkpoint was written; the real-source qualification, GitLab mirror and CircleCI were green. Do not describe the child-task release as production-deployed until Render reports the exact `9f78ee2` commit live.
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [`dep-dcfae5nlk1mc73afq9sg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfae5nlk1mc73afq9sg). The existing Free Singapore service has one instance, `autoDeploy=yes` and `autoDeployTrigger=checksPass`. Render reports the deployment as `live` on `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`.
+
+### Merged implementation
 
 ### New implementation merged
 
