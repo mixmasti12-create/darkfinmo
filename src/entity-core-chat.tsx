@@ -5468,15 +5468,6 @@ export function EntityCoreChat() {
           if (!verificationMatchesReceipts) {
             throw new Error("Commander publication requires a persisted passing Risk Auditor review bound to the exact draft and reviewer tool receipts.");
           }
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: financeSynthesisResult.answer.slice(0, 500),
-              evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
-            },
-          ));
           await recordCapabilityProgress(
             "finance-report-published",
             "commander",
@@ -5503,6 +5494,10 @@ export function EntityCoreChat() {
             researchAuditResult.evidenceMemoryIds,
             "completed",
           );
+          return {
+            taskDisposition: "completed",
+            summary: "Commander published the Finance & News report after the exact Risk Auditor verification and saved its conversation result.",
+          };
         } finally {
           taskState = activeState;
         }
@@ -8502,6 +8497,109 @@ export function EntityCoreChat() {
       }
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
+      }
+      if (taskCapability === "finance-news.direct-research" && dispatchResult.status === "completed") {
+        // A task is not terminal merely because the publisher capability wrote
+        // its report checkpoint. Wait until the Universal Agent Runtime has
+        // closed the publisher invocation and emitted step completion first.
+        const latestState = await loadEntityState();
+        if (!latestState) {
+          throw new Error("Entity Core could not reload the completed Finance & News execution receipts.");
+        }
+        const parent = latestState.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.parentTaskId == null
+          && item.status === "running"
+          && item.capabilityId === "finance-news.direct-research"
+          && item.conversationId === conversationId) ?? null;
+        const childTasks = parent
+          ? (latestState.tasks ?? []).filter((item) => item.parentTaskId === parent.taskId)
+          : [];
+        const roleForChild = (item: NonNullable<typeof childTasks[number]>) =>
+          item.executionPlan?.steps?.length === 1 ? item.executionPlan.steps[0].agentId : null;
+        const dataScoutChildren = childTasks.filter((item) => roleForChild(item) === "data-scout");
+        const riskAuditorChildren = childTasks.filter((item) => roleForChild(item) === "risk-auditor");
+        const expectedChildren = parent?.childTaskIds ?? [];
+        const childScopeValid = Boolean(parent)
+          && childTasks.length === 2
+          && expectedChildren.length === 2
+          && childTasks.every((item) => expectedChildren.includes(item.taskId)
+            && item.status === "completed"
+            && item.domain === parent!.domain
+            && item.capabilityId === parent!.capabilityId
+            && item.conversationId === parent!.conversationId
+            && (item.canonicalAccountId ?? null) === (parent!.canonicalAccountId ?? null))
+          && dataScoutChildren.length === 1
+          && riskAuditorChildren.length === 1
+          && dataScoutChildren[0].taskId !== riskAuditorChildren[0].taskId;
+        const parentInvocations = (latestState.executionToolInvocations ?? []).filter((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && (item.accountId ?? null) === (trackedTask!.canonicalAccountId ?? null));
+        const publisherInvocation = parentInvocations.find((item) =>
+          item.stepId === "publish-finance-report"
+          && item.agentId === "commander"
+          && item.toolId === "entity-core-finance-news-publish"
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed"
+          && typeof item.outputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+        const draftInvocation = parentInvocations.find((item) =>
+          item.stepId === "synthesize-finance-report"
+          && item.agentId === "commander"
+          && item.toolId === "entity-core-finance-news-synthesis"
+          && item.status === "succeeded");
+        const reportRiskInvocation = parentInvocations.find((item) =>
+          item.stepId === "audit-finance-report"
+          && item.agentId === "risk-auditor"
+          && item.toolId === "entity-core-finance-news-commander-risk-audit"
+          && item.status === "succeeded");
+        const reportRiskVerification = (latestState.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && (item.accountId ?? null) === (trackedTask!.canonicalAccountId ?? null)
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "commander"
+          && item.reviewedStepId === "synthesize-finance-report"
+          && item.reviewerStepId === "audit-finance-report"
+          && item.reviewScope === "commander-output-integrity"
+          && item.verificationStatus === "passed");
+        const parentCheckpoints = parent?.capabilityCheckpoints ?? [];
+        const publicationCheckpointsValid = ["finance-report-published", "chat-result-saved"].every((stageId) =>
+          parentCheckpoints.some((item) => item.stageId === stageId && item.status === "completed"));
+        if (!parent || !childScopeValid || !publisherInvocation || !draftInvocation || !reportRiskInvocation
+          || !reportRiskVerification
+          || reportRiskVerification.reviewedToolInvocationId !== draftInvocation.invocationId
+          || reportRiskVerification.reviewedToolOutputHash !== draftInvocation.outputHash
+          || reportRiskVerification.reviewerToolInvocationId !== reportRiskInvocation.invocationId
+          || reportRiskVerification.reviewerToolOutputHash !== reportRiskInvocation.outputHash
+          || !publicationCheckpointsValid) {
+          throw new Error("Entity Core refused Commander completion because the final publisher receipt, direct specialist children, Risk verification or saved report checkpoint was incomplete.");
+        }
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          latestState,
+          parent.taskId,
+          "completed",
+          {
+            summary: (financeSynthesisResult?.answer ?? "Finance & News report completed.").slice(0, 500),
+            evidenceMemoryIds: parent.evidenceMemoryIds ?? [],
+          },
+        ));
+        activeState = taskState;
+        trackedTask = taskState.tasks?.find((item) => item.taskId === parent.taskId) ?? trackedTask;
+        working = {
+          ...working,
+          messages: working.messages.map((message) => message.taskId === parent.taskId
+            && message.role === "assistant"
+            && /Finance & News research report/i.test(message.content)
+            ? { ...message, taskStatus: "completed" }
+            : message).slice(-200),
+        };
+        await persist(working);
       }
       if (executionPlan.route === "entity-core-quant-standard-benchmark") {
         if (dispatchResult.status !== "completed"
