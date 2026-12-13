@@ -661,6 +661,79 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   };
 }
 
+/**
+ * Split the Finance & News source specialists into separate bounded child tasks.
+ * Quant, Commander synthesis, UX, final Risk and publication remain in the
+ * existing owner-facing parent execution plan. The returned union plan is used
+ * only to bind the registered agent executors for both parent and child runs.
+ */
+export function createEntityCoreFinanceNewsChildDispatchPlans(parentPlan) {
+  if (!parentPlan || typeof parentPlan !== "object" || Array.isArray(parentPlan)
+    || parentPlan.capabilityId !== "finance-news.direct-research"
+    || !Array.isArray(parentPlan.steps)) return null;
+  const scout = parentPlan.steps.find((step) => step.stepId === "collect-finance-evidence");
+  const risk = parentPlan.steps.find((step) => step.stepId === "audit-finance-evidence");
+  const ux = parentPlan.steps.find((step) => step.stepId === "review-finance-report-ux");
+  if (!scout || !risk || !ux) return null;
+  if (scout.agentId !== "data-scout" || scout.executorId !== "entity-core-finance-news"
+    || risk.agentId !== "risk-auditor" || risk.executorId !== "entity-core-finance-news-risk-audit"
+    || !Array.isArray(risk.dependsOn) || !risk.dependsOn.includes(scout.stepId)) {
+    throw new Error("Finance & News child dispatch refused an unexpected Data Scout or Risk Auditor plan binding.");
+  }
+  const coordinator = {
+    stepId: "coordinate-finance-child-tasks",
+    instruction: "Commander creates and executes the bounded Data Scout and Risk Auditor child tasks, persists the exact cross-task Risk receipt, and validates their brief before downstream work.",
+    expectedOutcome: "A persisted Risk-reviewed child brief bound to exact parent, child tasks, traces, execution runs, source manifests and tool invocations.",
+    agentId: "commander",
+    executorId: "entity-core-finance-news-synthesis",
+    dependsOn: [],
+  };
+  const parentSteps = [
+    coordinator,
+    ...parentPlan.steps
+      .filter((step) => step.stepId !== scout.stepId && step.stepId !== risk.stepId)
+      .map((step) => ({
+        ...step,
+        dependsOn: (Array.isArray(step.dependsOn) ? step.dependsOn : [])
+          .map((dependency) => dependency === risk.stepId ? coordinator.stepId : dependency),
+      })),
+  ];
+  const childPlan = (step) => ({
+    version: parentPlan.version,
+    route: parentPlan.route,
+    capabilityId: parentPlan.capabilityId,
+    approvalGate: parentPlan.approvalGate,
+    createdAt: parentPlan.createdAt,
+    selectedAgentIds: [step.agentId],
+    steps: [{ ...step, dependsOn: [] }],
+  });
+  const dataScoutPlan = childPlan(scout);
+  const riskAuditorPlan = childPlan(risk);
+  const agentDispatchPlan = {
+    ...parentPlan,
+    selectedAgentIds: [...new Set([
+      ...(parentPlan.selectedAgentIds ?? []),
+      "commander", "data-scout", "risk-auditor",
+    ])],
+    steps: [...parentSteps, ...dataScoutPlan.steps, ...riskAuditorPlan.steps],
+  };
+  const ids = agentDispatchPlan.steps.map((step) => step.stepId);
+  if (ids.length > 12 || new Set(ids).size !== ids.length
+    || agentDispatchPlan.steps.some((step) => !AGENT_IDS.has(step.agentId)
+      || typeof step.executorId !== "string" || !step.executorId)) {
+    throw new Error("Finance & News child dispatch produced an invalid or unbounded combined executor plan.");
+  }
+  if (parentSteps.some((step) => ["collect-finance-evidence", "audit-finance-evidence"].includes(step.stepId))) {
+    throw new Error("Finance & News parent plan must not execute the Data Scout or source Risk step directly.");
+  }
+  return Object.freeze({
+    parentPlan: Object.freeze({ ...parentPlan, steps: parentSteps }),
+    dataScoutPlan: Object.freeze(dataScoutPlan),
+    riskAuditorPlan: Object.freeze(riskAuditorPlan),
+    agentDispatchPlan: Object.freeze(agentDispatchPlan),
+  });
+}
+
 function normalizeConnectorEvidenceManifest(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const provider = value.provider;
