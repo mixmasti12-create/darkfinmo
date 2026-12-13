@@ -578,8 +578,13 @@ try {
   assert.ok(workspaceSteps.get("data-scout:" + beforeReload.dataScoutTaskId)?.has("collect-finance-evidence"));
   assert.ok(workspaceSteps.get("quant-strategist:" + beforeReload.parentTaskId)?.has("analyze-finance-instrument"));
   assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("synthesize-finance-report"));
-  assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("finance-report-published"),
-    "Commander must persist the exact published-deliverable workspace artifact under its parent task.");
+  assert.ok(beforeReload.checkpoints.some((checkpoint) =>
+    checkpoint.taskId === beforeReload.parentTaskId
+      && checkpoint.stageId === "finance-report-published"
+      && checkpoint.status === "completed"),
+    "Commander must persist the completed published-deliverable checkpoint under its parent task.");
+  assert.equal(beforeReload.status, "completed",
+    "The Commander parent must retain the completed final delivery state after process recovery.");
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.riskTaskId)?.has("audit-finance-evidence"));
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-quantitative-output"));
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-report"));
