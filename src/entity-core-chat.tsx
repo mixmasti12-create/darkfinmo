@@ -8135,10 +8135,8 @@ export function EntityCoreChat() {
             activeState = taskState;
             capabilityInputFingerprint = fingerprintEntityCapabilityInput(childTask.query, attachmentsForPrompt);
             let cancellationSignal: AbortSignal | undefined;
-            const abortChild = () => orchestrator.cancelActive(
-              planned.task,
-              "The Commander parent task was cancelled by its owner.",
-            );
+            let cancelChildExecution: (() => void) | null = null;
+            const abortChild = () => cancelChildExecution?.();
             try {
               const initialEventSequence = (taskState.taskTrace ?? []).reduce((maximum, event) =>
                 event.taskId === childTask.taskId ? Math.max(maximum, event.sequence ?? 0) : maximum, 0);
@@ -8160,6 +8158,10 @@ export function EntityCoreChat() {
               if (cancellationSignal?.aborted) {
                 throw new Error("Commander parent task was cancelled before child execution began.");
               }
+              cancelChildExecution = () => orchestrator.cancelActive(
+                planned.task,
+                "The Commander parent task was cancelled by its owner.",
+              );
               cancellationSignal?.addEventListener("abort", abortChild, { once: true });
               const result = await orchestrator.execute(planned.task, {
                 userInitiated: true,
