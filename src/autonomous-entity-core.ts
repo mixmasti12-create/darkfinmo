@@ -424,6 +424,8 @@ export interface EntityTaskRecord {
   parentTaskId?: string | null;
   /** Direct child task IDs. Nested task trees are deliberately limited to one child level. */
   childTaskIds?: string[];
+  /** Exact bounded normalized output from a completed direct specialist child, retained for parent recovery. */
+  completedChildOutput?: Record<string, unknown> | null;
   conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
