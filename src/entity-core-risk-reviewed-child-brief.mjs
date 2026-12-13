@@ -275,7 +275,13 @@ export async function createEntityCoreRiskReviewedChildBrief({
       && /^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) ? ["reviewOutputHash"] : []),
   ];
   if (receiptFailures.length) {
-    throw new Error("Risk-reviewed child brief blocked: persisted Risk receipt mismatch in " + receiptFailures.join(", ") + ".");
+    const riskOutputKeys = Object.keys(withoutToolReceipt(riskOutput)).sort();
+    throw new Error(
+      "Risk-reviewed child brief blocked: persisted Risk receipt mismatch in " + receiptFailures.join(", ")
+      + ". Risk tool hash=" + riskInvocation.outputHash
+      + "; recomputed output hash=" + riskOutputHash
+      + "; Risk output fields=" + riskOutputKeys.join(",") + ".",
+    );
   }
 
   if (!Array.isArray(dataScoutOutput.sources) || dataScoutOutput.sources.length < 1 || dataScoutOutput.sources.length > 6
