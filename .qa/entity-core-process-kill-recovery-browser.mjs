@@ -578,7 +578,8 @@ try {
   assert.ok(workspaceSteps.get("data-scout:" + beforeReload.dataScoutTaskId)?.has("collect-finance-evidence"));
   assert.ok(workspaceSteps.get("quant-strategist:" + beforeReload.parentTaskId)?.has("analyze-finance-instrument"));
   assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("synthesize-finance-report"));
-  assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("publish-finance-report"));
+  assert.ok(workspaceSteps.get("commander:" + beforeReload.parentTaskId)?.has("finance-report-published"),
+    "Commander must persist the exact published-deliverable workspace artifact under its parent task.");
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.riskTaskId)?.has("audit-finance-evidence"));
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-quantitative-output"));
   assert.ok(workspaceSteps.get("risk-auditor:" + beforeReload.parentTaskId)?.has("audit-finance-report"));
