@@ -110,6 +110,7 @@ export interface EntityTaskTraceEvent {
   agentId?: EntityCoreAgentId | null;
   stepId?: string | null;
   toolId?: string | null;
+  parentTaskId?: string | null;
 }
 export interface EntityLinkedMissionExecutionReceipt {
   targetTaskId: string;
@@ -419,6 +420,10 @@ export interface EntityCanonicalPendingTaskCheckpoint {
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
+  /** Direct parent in the same Entity Core task ledger; null/absent denotes an owner-created root task. */
+  parentTaskId?: string | null;
+  /** Direct child task IDs. Nested task trees are deliberately limited to one child level. */
+  childTaskIds?: string[];
   conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
@@ -454,6 +459,8 @@ export interface EntityTaskRecord {
 export interface EntityTaskDraft {
   taskId?: string;
   traceId?: string;
+  /** Create this task as a direct child of an existing running task in the same conversation and domain. */
+  parentTaskId?: string | null;
   conversationId?: string | null;
   executionSessionId?: string | null;
   query: string;
@@ -1203,6 +1210,27 @@ export function createEntityTaskRecord(
   const traceId = draft.traceId === undefined ? makeId("trace") : cleanText(draft.traceId, 120);
   if ((state.tasks ?? []).some((item) => item.taskId === taskId)) throw new Error("Entity Core task ID already exists.");
   if ((state.tasks ?? []).some((item) => item.traceId === traceId)) throw new Error("Entity Core trace ID already exists.");
+  const conversationId = draft.conversationId == null ? null : cleanText(draft.conversationId, 160);
+  const parentTaskId = draft.parentTaskId == null ? null : cleanText(draft.parentTaskId, 120);
+  let parentTask: EntityTaskRecord | null = null;
+  if (parentTaskId !== null) {
+    if (!parentTaskId || parentTaskId === taskId) throw new Error("Entity Core child task cannot reference itself as its parent.");
+    const matches = (state.tasks ?? []).filter((item) => item.taskId === parentTaskId);
+    if (matches.length !== 1) throw new Error("Entity Core child task requires exactly one existing parent task.");
+    parentTask = matches[0];
+    if (parentTask.status !== "running") throw new Error("Entity Core child task parent must be running.");
+    if (parentTask.parentTaskId) throw new Error("Entity Core task hierarchy is limited to a single child level.");
+    if (parentTask.domain !== draft.domain) throw new Error("Entity Core parent and child tasks must use the same domain.");
+    if ((parentTask.conversationId ?? null) !== conversationId) throw new Error("Entity Core parent and child tasks must belong to the same conversation.");
+    const currentChildren = Array.isArray(parentTask.childTaskIds) ? parentTask.childTaskIds : [];
+    if (new Set(currentChildren).size !== currentChildren.length
+      || currentChildren.some((item) => typeof item !== "string" || !item.trim())) {
+      throw new Error("Entity Core parent child-task index is malformed.");
+    }
+    if (currentChildren.length >= 12) throw new Error("Entity Core parent task has reached its bounded child-task limit.");
+  } else if (draft.parentTaskId !== undefined && draft.parentTaskId !== null) {
+    throw new Error("Entity Core parent task ID is invalid.");
+  }
   if (executionPlan?.selectedAgentIds && (
     executionPlan.selectedAgentIds.length < 1
     || executionPlan.selectedAgentIds.length > 6
@@ -1217,7 +1245,9 @@ export function createEntityTaskRecord(
   const task: EntityTaskRecord = {
     taskId,
     traceId,
-    conversationId: draft.conversationId == null ? null : cleanText(draft.conversationId, 160),
+    ...(parentTaskId ? { parentTaskId } : {}),
+    childTaskIds: [],
+    conversationId,
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
@@ -1234,7 +1264,7 @@ export function createEntityTaskRecord(
     capabilityCheckpoints: [],
     capabilityInputFingerprint: null,
     canonicalTaskId: null,
-    canonicalAccountId: null,
+    canonicalAccountId: parentTask?.canonicalAccountId ?? null,
     canonicalCreateIdempotencyKey: null,
     canonicalTaskVersion: undefined,
     canonicalCheckpointSequence: 0,
@@ -1254,15 +1284,32 @@ export function createEntityTaskRecord(
       fromStatus: null,
       status: "created" as const,
       occurredAt: timestamp,
-      summary: "Task created through the user-initiated Entity Core intake.",
+      summary: parentTaskId
+        ? "Child task created under parent task " + parentTaskId + "."
+        : "Task created through the user-initiated Entity Core intake.",
       evidenceMemoryIds: [],
+      ...(parentTaskId ? { parentTaskId } : {}),
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  const candidateTasks = [...(state.tasks ?? []).map((item) => item.taskId === parentTaskId && parentTaskId
+    ? { ...item, childTaskIds: [...(item.childTaskIds ?? []), task.taskId], updatedAt: timestamp }
+    : item), task].slice(-ENTITY_MAX_TASKS);
+  const candidateIds = new Set(candidateTasks.map((item) => item.taskId));
+  const retainedTasks = candidateTasks.filter((item) => !item.parentTaskId || candidateIds.has(item.parentTaskId));
+  const retainedIds = new Set(retainedTasks.map((item) => item.taskId));
+  const tasks = retainedTasks.map((item) => ({
+    ...item,
+    childTaskIds: (item.childTaskIds ?? []).filter((childId) =>
+      retainedIds.has(childId) && retainedTasks.some((child) => child.taskId === childId && child.parentTaskId === item.taskId)),
+  }));
+  if (parentTaskId && !tasks.some((item) => item.taskId === task.taskId && item.parentTaskId === parentTaskId)) {
+    throw new Error("Entity Core child task cannot be recorded because its parent would be pruned from the bounded task ledger.");
+  }
   return {
     task,
     state: {
       ...state,
-      tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS),
+      tasks,
       taskTrace,
     },
   };
@@ -1300,6 +1347,22 @@ export function transitionEntityTaskRecord(
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted" || nextStatus === "cancelled";
+  const childTaskIds = Array.isArray(current.childTaskIds) ? current.childTaskIds : [];
+  if (childTaskIds.length && terminal) {
+    const directChildren = childTaskIds.map((childId) =>
+      tasks.find((item) => item.taskId === childId && item.parentTaskId === current.taskId));
+    if (directChildren.some((child) => !child)) {
+      throw new Error("Entity Core parent task cannot close because its child-task index contains a missing or mismatched child.");
+    }
+    const childRows = directChildren as EntityTaskRecord[];
+    const terminalChildStatuses = new Set<EntityTaskStatus>(["completed", "failed", "interrupted", "cancelled"]);
+    if (childRows.some((child) => !terminalChildStatuses.has(child.status))) {
+      throw new Error("Entity Core parent task cannot close while a direct child task is still active or waiting.");
+    }
+    if (nextStatus === "completed" && childRows.some((child) => child.status !== "completed")) {
+      throw new Error("Entity Core parent task cannot complete until every direct child task completes successfully.");
+    }
+  }
   const summary = updates.summary === undefined
     ? current.summary
     : updates.summary === null ? null : cleanText(updates.summary, 500);
@@ -1339,6 +1402,7 @@ export function transitionEntityTaskRecord(
       occurredAt: timestamp,
       summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
       evidenceMemoryIds: [...evidenceMemoryIds],
+      ...(current.parentTaskId ? { parentTaskId: current.parentTaskId } : {}),
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
@@ -1983,6 +2047,7 @@ export function appendEntityTaskExecutionEvents(
         ? event.agentId as EntityCoreAgentId : null,
       stepId: event.stepId ? cleanText(event.stepId, 100) : null,
       toolId: event.toolId ? cleanText(event.toolId, 120) : null,
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
     }];
   });
   if (!incoming.length) return state;
