@@ -1382,3 +1382,67 @@ test("legacy unscoped private memory is not visible to a signed-in owner", async
     objective: "legacy profile research note", limit: 6,
   })).length, 0);
 });
+
+test("cross-task source Risk verification binds exact sibling Data Scout and Risk child invocations", async () => {
+  let state = createInitialEntityState();
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  state = {
+    ...state,
+    tasks: [
+      { taskId: "finance-parent", traceId: "parent-trace", executionRunId: "parent-run", status: "running",
+        conversationId: "finance-conversation", domain: "finance-news", capabilityId: "finance-news.direct-research",
+        canonicalAccountId: accountId, parentTaskId: null, childTaskIds: ["scout-child", "risk-child"] },
+      { taskId: "scout-child", traceId: "scout-trace", executionRunId: "scout-run", status: "completed",
+        conversationId: "finance-conversation", domain: "finance-news", capabilityId: "finance-news.direct-research",
+        canonicalAccountId: accountId, parentTaskId: "finance-parent", childTaskIds: [] },
+      { taskId: "risk-child", traceId: "risk-trace", executionRunId: "risk-run", status: "running",
+        conversationId: "finance-conversation", domain: "finance-news", capabilityId: "finance-news.direct-research",
+        canonicalAccountId: accountId, parentTaskId: "finance-parent", childTaskIds: [] },
+    ],
+  };
+  let generatedId = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    getCurrentAccountId: async () => accountId,
+    now: () => new Date("2026-12-13T04:00:00.000Z"),
+    makeId: (prefix) => prefix + "-cross-task-" + (++generatedId),
+  });
+  async function invocation(task, stepId, agentId, toolId, output) {
+    const started = await adapters.toolInvocations.start({
+      taskId: task.taskId, traceId: task.traceId, executionRunId: task.executionRunId,
+      stepId, agentId, accountId, toolId, capabilityId: "finance-news.direct-research",
+      permissionKeys: ["entity.evidence.read"], inputManifest: { stepId },
+    });
+    const saved = await adapters.toolInvocations.finish({ invocationId: started.invocationId, status: "succeeded", output });
+    return saved.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const scoutTask = state.tasks.find((item) => item.taskId === "scout-child");
+  const riskTask = state.tasks.find((item) => item.taskId === "risk-child");
+  const scoutOutput = { taskDisposition: "completed", summary: "Collected a source.", sources: [{ title: "Official filing", url: "https://example.gov/filing" }], evidenceRefs: [] };
+  const riskOutput = { taskDisposition: "completed", summary: "Risk source checks passed.", evidenceRefs: ["source-memory-1"] };
+  const scoutTool = await invocation(scoutTask, "collect-finance-evidence", "data-scout", "entity-core-finance-news", scoutOutput);
+  const riskTool = await invocation(riskTask, "audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", riskOutput);
+  const input = {
+    taskId: riskTask.taskId, traceId: riskTask.traceId, executionRunId: riskTask.executionRunId,
+    reviewerAgentId: "risk-auditor", reviewedAgentId: "data-scout", reviewedStepId: "collect-finance-evidence",
+    reviewedTaskId: scoutTask.taskId, reviewedTraceId: scoutTask.traceId, reviewedExecutionRunId: scoutTask.executionRunId,
+    reviewerStepId: "audit-finance-evidence", reviewedToolInvocationId: scoutTool.invocationId,
+    reviewedToolOutputHash: scoutTool.outputHash, reviewerToolInvocationId: riskTool.invocationId,
+    reviewScope: "source-provenance", reviewedOutput: scoutOutput,
+    reviewSummary: "Risk reviewed exact Data Scout child output and its source provenance.",
+    evidenceRefs: ["source-memory-1"], verificationStatus: "passed", accountId,
+  };
+  await adapters.verifications.record(input);
+  assert.equal(state.executionVerifications.length, 1);
+  assert.equal(state.executionVerifications[0].taskId, riskTask.taskId);
+  assert.equal(state.executionVerifications[0].reviewedTaskId, scoutTask.taskId);
+  assert.equal(state.executionVerifications[0].reviewedTraceId, scoutTask.traceId);
+  assert.equal(state.executionVerifications[0].reviewedExecutionRunId, scoutTask.executionRunId);
+  assert.equal(state.executionVerifications[0].reviewedToolInvocationId, scoutTool.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolInvocationId, riskTool.invocationId);
+  await adapters.verifications.record(input);
+  assert.equal(state.executionVerifications.length, 1, "identical cross-task verification retries are idempotent");
+  await assert.rejects(() => adapters.verifications.record({ ...input, reviewedTaskId: "unrelated-task" }),
+    /Cross-task Risk verification requires two completed-scope sibling children/);
+});
