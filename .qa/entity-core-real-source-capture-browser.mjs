@@ -914,6 +914,18 @@ try {
   assert.equal(afterReload.traceEvents.some((event) => event.agentId === "evolution-agent"), false);
   const parentTaskCard = page.locator(`[data-task-id="${beforeReload.task.taskId}"]`);
   await parentTaskCard.waitFor({ state: "visible" });
+  const handoffPanel = parentTaskCard.locator('details[data-task-tree-parent]');
+  await handoffPanel.waitFor({ state: "visible" });
+  assert.match(await handoffPanel.locator("summary").innerText(), /Specialist handoffs · 2\/2 complete/);
+  await handoffPanel.locator("summary").click();
+  const handoffRows = handoffPanel.locator("[data-parent-task-id]");
+  assert.equal(await handoffRows.count(), 2,
+    "The command centre must nest both specialist executions under the Commander parent, not list them as separate missions.");
+  const handoffText = (await handoffRows.allInnerTexts()).join("\n");
+  assert.match(handoffText, /Data Scout/);
+  assert.match(handoffText, /Risk Auditor/);
+  assert.match(handoffText, /completed · \d+\/\d+ checkpoints/);
+  assert.match(handoffText, /Task .* · trace /);
   const evolutionAction = parentTaskCard.getByRole("button", { name: "Load local model to review", exact: true });
   await evolutionAction.waitFor({ state: "visible" });
   assert.equal(await evolutionAction.isDisabled(), true,
