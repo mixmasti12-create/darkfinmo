@@ -5494,10 +5494,7 @@ export function EntityCoreChat() {
             researchAuditResult.evidenceMemoryIds,
             "completed",
           );
-          return {
-            taskDisposition: "completed",
-            summary: "Commander published the Finance & News report after the exact Risk Auditor verification and saved its conversation result.",
-          };
+          return;
         } finally {
           taskState = activeState;
         }
@@ -8635,7 +8632,8 @@ export function EntityCoreChat() {
           parent.taskId,
           "completed",
           {
-            summary: (financeSynthesisResult?.answer ?? "Finance & News report completed.").slice(0, 500),
+            summary: (parentCheckpoints.find((item) => item.stageId === "finance-synthesis")?.summary
+              ?? "Finance & News report completed.").slice(0, 500),
             evidenceMemoryIds: parent.evidenceMemoryIds ?? [],
           },
         ));
@@ -8646,7 +8644,7 @@ export function EntityCoreChat() {
           messages: working.messages.map((message) => message.taskId === parent.taskId
             && message.role === "assistant"
             && /Finance & News research report/i.test(message.content)
-            ? { ...message, taskStatus: "completed" }
+            ? { ...message, taskStatus: "completed" as const }
             : message).slice(-200),
         };
         await persist(working);
