@@ -1194,6 +1194,10 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(dispatch, /coordinate-finance-child-tasks/);
   assert.match(chat, /createEntityCoreFinanceNewsChildDispatchPlans\(baseDispatcherPlan\)/);
   assert.match(chat, /createEntityTaskRecord\(taskState, \{/);
+  assert.match(chat, /executionPlan: dispatcherPlan as unknown as EntityExecutionPlan/);
+  assert.match(chat, /const toRiskBriefTaskRecord = \(task: EntityTaskRecord\)/);
+  assert.match(chat, /agentId: step\.agentId \?\? ""/);
+  assert.match(chat, /executorId: step\.executorId \?\? ""/);
   assert.match(chat, /parentTaskId,/);
   assert.match(chat, /transitionEntityTaskRecord\(taskState, created\.task\.taskId, "running"/);
   assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
