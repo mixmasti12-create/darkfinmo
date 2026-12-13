@@ -5154,7 +5154,7 @@ export function EntityCoreChat() {
             throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
           }
           const sourceRiskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+            item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
           const quantRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
           if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed") {
@@ -8097,6 +8097,10 @@ export function EntityCoreChat() {
             },
           ) => {
             if (!taskState || !trackedTask) throw new Error("Entity Core child task state is unavailable.");
+            if (childPlan.steps.length !== 1 || childPlan.steps[0].stepId !== stepId
+              || childPlan.steps[0].agentId !== agentId || childPlan.steps[0].executorId !== executorId) {
+              throw new Error("Commander child dispatch refused a specialist plan that does not match its immutable role, step and executor binding.");
+            }
             const parent = taskState.tasks?.find((item) => item.taskId === parentTaskId);
             if (!parent || parent.status !== "running" || parent.parentTaskId
               || (parent.childTaskIds ?? []).length !== (reviewedChild ? 1 : 0)) {
@@ -8149,7 +8153,7 @@ export function EntityCoreChat() {
                 initialEventSequence,
               });
               taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
-                taskState,
+                taskState!,
                 childTask.taskId,
                 planned.events,
               ));
@@ -8234,26 +8238,29 @@ export function EntityCoreChat() {
               output: scout.output,
             },
           );
-          const parentTask = taskState?.tasks?.find((item) => item.taskId === parentTaskId);
-          const scoutTask = taskState?.tasks?.find((item) => item.taskId === scout.task.taskId);
-          const riskTask = taskState?.tasks?.find((item) => item.taskId === risk.task.taskId);
-          if (!parentTask || !scoutTask || !riskTask) {
-            throw new Error("Commander could not reload both persisted specialist child task records.");
+          const completedState = taskState;
+          if (!completedState) throw new Error("Commander child task ledger was not available after specialist execution.");
+          const parentTask = completedState.tasks?.find((item) => item.taskId === parentTaskId);
+          const scoutTask = completedState.tasks?.find((item) => item.taskId === scout.task.taskId);
+          const riskTask = completedState.tasks?.find((item) => item.taskId === risk.task.taskId);
+          if (!parentTask || !scoutTask || !riskTask
+            || !parentTask.executionRunId || !scoutTask.executionRunId || !riskTask.executionRunId) {
+            throw new Error("Commander could not reload both persisted specialist child task records with exact execution-run identities.");
           }
           const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
           financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
-            parentTask,
-            dataScoutTask: scoutTask,
-            riskTask,
+            parentTask: { ...parentTask, executionRunId: parentTask.executionRunId },
+            dataScoutTask: { ...scoutTask, executionRunId: scoutTask.executionRunId },
+            riskTask: { ...riskTask, executionRunId: riskTask.executionRunId },
             dataScoutOutput: scout.output,
             riskOutput: risk.output,
-            verifications: taskState.executionVerifications ?? [],
-            toolInvocations: taskState.executionToolInvocations ?? [],
+            verifications: completedState.executionVerifications ?? [],
+            toolInvocations: completedState.executionToolInvocations ?? [],
           }) as unknown as Record<string, unknown>;
           if (!financeNewsRiskReviewedChildBrief || financeNewsRiskReviewedChildBrief.parentTaskId !== parentTaskId) {
             throw new Error("Commander child brief did not validate against the exact persisted parent and specialist records.");
           }
-          taskState = await persistSharedEntityState(taskState);
+          taskState = await persistSharedEntityState(completedState);
         };
       }
 
