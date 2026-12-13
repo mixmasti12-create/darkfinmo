@@ -246,7 +246,7 @@ try {
   // Evolution is a separate owner-triggered terminal review, not part of the
   // Finance & News task dispatch. With no browser-local model loaded, the
   // completed task must expose the next action but keep it disabled.
-  const recentTask = page.locator(".entity-chat-recent-tasks > div").filter({ hasText: request });
+  const recentTask = page.locator(".entity-chat-recent-tasks > div[data-task-id]").filter({ has: page.locator(`.entity-chat-recent-tasks > div[data-task-id="${currentFinanceTask.taskId}"]`) });
   await recentTask.waitFor({ state: "visible" });
   const evolutionAction = recentTask.getByRole("button", { name: "Load local model to review", exact: true });
   await evolutionAction.waitFor({ state: "visible" });
