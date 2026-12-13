@@ -9604,7 +9604,18 @@ export function EntityCoreChat() {
         {entityTasks.length > 0 && (
           <section className="entity-chat-recent-tasks" aria-label="Shared Entity Core activity">
             <strong>Recent activity</strong>
-            {entityTasks.slice().reverse().slice(0, 4).map((task) => (
+            {entityTasks.filter((item) => !item.parentTaskId).slice().reverse().slice(0, 4).map((task) => {
+              const childTasks = entityTasks.filter((item) => item.parentTaskId === task.taskId);
+              const completedChildCount = childTasks.filter((item) => item.status === "completed").length;
+              const agentLabels: Record<string, string> = {
+                commander: "Commander",
+                "data-scout": "Data Scout",
+                "quant-strategist": "Quant Strategist",
+                "risk-auditor": "Risk Auditor",
+                "ux-intelligence": "UX Intelligence",
+                "evolution-agent": "Evolution Agent",
+              };
+              return (
               <div key={task.taskId} data-task-id={task.taskId}>
                 <span>{task.query}</span>
                 <small>{task.status}{task.linkedMissionId ? " · Finance mission " + (task.linkedMissionProgress?.missionStatus ?? "linked") : ""}</small>
@@ -9651,6 +9662,46 @@ export function EntityCoreChat() {
                     {" · "}{task.linkedMissionProgress.terminalReceipt.openCriticalVetoCount} open critical vetoes
                     {" · "}{task.linkedMissionProgress.terminalReceipt.resultHash}
                   </small>
+                ) : null}
+                {childTasks.length > 0 ? (
+                  <details
+                    className="entity-chat-mission-handoffs"
+                    data-task-tree-parent={task.taskId}
+                    aria-label="Specialist task handoffs"
+                  >
+                    <summary>
+                      Specialist handoffs · {completedChildCount}/{childTasks.length} complete
+                    </summary>
+                    <div className="entity-chat-mission-handoffs-list">
+                      {childTasks.map((child) => {
+                        const childAgentId = child.executionPlan?.steps?.length === 1
+                          ? child.executionPlan.steps[0].agentId : null;
+                        const childAgentName = childAgentId
+                          ? agentLabels[childAgentId] ?? childAgentId
+                          : "Unassigned specialist";
+                        const checkpoints = child.capabilityCheckpoints ?? [];
+                        const completedCheckpoints = checkpoints.filter((item) => item.status === "completed").length;
+                        return (
+                          <div
+                            className="entity-chat-mission-handoff"
+                            key={child.taskId}
+                            data-task-id={child.taskId}
+                            data-parent-task-id={task.taskId}
+                          >
+                            <span>{childAgentName}</span>
+                            <small>
+                              {child.status} · {completedCheckpoints}/{checkpoints.length} checkpoints
+                              {" · "}{child.evidenceMemoryIds?.length ?? 0} evidence links
+                            </small>
+                            <small>Task {child.taskId} · trace {child.traceId}</small>
+                            {child.approvalState ? (
+                              <small>Approval · {child.approvalState.status ?? child.approvalState}</small>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
                 ) : null}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
@@ -9722,7 +9773,8 @@ export function EntityCoreChat() {
                     </details>
                   ) : null}
               </div>
-            ))}
+              );
+            })}
           </section>
         )}
         <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
