@@ -3736,6 +3736,7 @@ export function EntityCoreChat() {
       let publicResearchCommanderReviewResult: ReturnType<typeof verifyEntityCorePublicResearchReport> | null = null;
       let publicResearchCommanderPublished = false;
       let financeResearchResult: ResearchResponse | null = null;
+      let financeNewsRiskReviewedChildBrief: Record<string, unknown> | null = null;
       let entityCoreQuantBenchmarkResult: Record<string, unknown> | null = null;
       let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
       let entityCoreQuantComplexBenchmarkResult: Record<string, unknown> | null = null;
@@ -3796,17 +3797,29 @@ export function EntityCoreChat() {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
         const currentState = taskState ?? await loadEntityState() ?? createInitialEntityState();
-        taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
-          currentState,
-          trackedTask.taskId,
-          batch,
-        ));
+        const grouped = new Map<string, UniversalEntityExecutionEvent[]>();
+        for (const event of batch) {
+          const eventTaskId = typeof event.taskId === "string" ? event.taskId : "";
+          const persisted = currentState.tasks?.find((item) => item.taskId === eventTaskId);
+          if (!persisted || persisted.traceId !== event.traceId
+            || (eventTaskId !== trackedTask.taskId && persisted.parentTaskId !== trackedTask.taskId)) {
+            throw new Error("Entity Core refused an orchestration event outside the active Commander task and its bounded child-task lineage.");
+          }
+          const rows = grouped.get(eventTaskId) ?? [];
+          rows.push(event);
+          grouped.set(eventTaskId, rows);
+        }
+        let nextState = currentState;
+        for (const [taskId, events] of grouped) {
+          nextState = appendEntityTaskExecutionEvents(nextState, taskId, events);
+        }
+        taskState = await persistSharedEntityState(nextState);
       };
 
       if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
-      const activeTask = trackedTask;
+      let activeTask = trackedTask;
       let activeState: EntityState = taskState;
-      let capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+      let capabilityInputFingerprint = fingerprintEntityCapabilityInput(activeTask.query, attachmentsForPrompt);
       const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
         activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
       );
@@ -3817,11 +3830,22 @@ export function EntityCoreChat() {
             "DarkFinMo lost the canonical execution lease. No further capability stage will be started.",
           );
         }
-        if (!taskState || !trackedTask || trackedTask.taskId !== activeTask.taskId) {
-          throw new Error("Entity Core task identity changed before capability execution.");
+        if (!taskState || !trackedTask) {
+          throw new Error("Entity Core task state changed before capability execution.");
         }
+        const persistedActiveTask = taskState.tasks?.find((item) => item.taskId === activeTask.taskId) ?? null;
+        if (!persistedActiveTask || persistedActiveTask.traceId !== activeTask.traceId
+          || persistedActiveTask.status !== "running"
+          || persistedActiveTask.capabilityId !== taskCapability
+          || persistedActiveTask.conversationId !== conversationId
+          || (activeTask.taskId !== trackedTask.taskId
+            && (persistedActiveTask.parentTaskId !== trackedTask.taskId
+              || !authorizedChildTaskIds.has(activeTask.taskId)))) {
+          throw new Error("Entity Core active task scope no longer matches its persisted Commander or bounded child-task identity.");
+        }
+        activeTask = persistedActiveTask;
         activeState = taskState;
-        capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+        capabilityInputFingerprint = fingerprintEntityCapabilityInput(activeTask.query, attachmentsForPrompt);
       };
       const restoreFinanceNewsExecutionState = (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
@@ -3832,7 +3856,7 @@ export function EntityCoreChat() {
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         const sourceRiskOutput = priorOutputs.find((item) =>
-          item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
         const savedQuantitativeSynthesis = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
@@ -4761,7 +4785,7 @@ export function EntityCoreChat() {
             throw new Error("Quant Strategist requires a completed Data Scout instrument intake and an instrument-specific request.");
           }
           const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+            item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
           if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed" || !researchAuditResult) {
             throw new Error("Quant Strategist is blocked until the exact Data Scout source-provenance Risk review passes.");
           }
@@ -4989,7 +5013,7 @@ export function EntityCoreChat() {
           return;
         }
         const sourceRiskOutput = priorOutputs.find((item) =>
-          item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         if (taskCapability !== "finance-news.direct-research"
@@ -5222,8 +5246,9 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
-            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
-            throw new Error("UX Intelligence requires a completed Commander draft and the Risk-reviewed finance evidence ledger.");
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult
+            || !financeNewsRiskReviewedChildBrief) {
+            throw new Error("UX Intelligence requires a completed Commander draft, the Risk-reviewed evidence ledger and the validated persisted Data Scout/Risk child brief.");
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
@@ -5241,8 +5266,10 @@ export function EntityCoreChat() {
             throw new Error("UX Intelligence could not compute a stable hash for the exact Commander report.");
           }
           const expectedRequest = userText.replace(/\s+/g, " ").trim().slice(0, 220);
-          const acceptedSourceUrls = financeResearchResult.sources
-            .map((source) => safePublicUrl(source.url))
+          const briefSources = Array.isArray(financeNewsRiskReviewedChildBrief.sources)
+            ? financeNewsRiskReviewedChildBrief.sources as Array<{ url?: unknown }> : [];
+          const acceptedSourceUrls = briefSources
+            .map((source) => typeof source.url === "string" ? safePublicUrl(source.url) : null)
             .filter((url): url is string => Boolean(url && reportText.includes(url)));
           const { reviewEntityCoreFinanceReportPresentation: reviewFinanceReportUx } = await import("./entity-core-finance-report-ux.mjs");
            financeReportUxReviewResult = reviewFinanceReportUx({
@@ -7360,20 +7387,58 @@ export function EntityCoreChat() {
       // assistance, Finance & News, GitHub and Render have dedicated handlers; remaining routes use the transitional completion pipeline.
       const {
         createEntityCoreCapabilityDispatchPlan,
+        createEntityCoreFinanceNewsChildDispatchPlans,
         createEntityCoreCapabilityExecutors,
         getEntityCoreToolContracts,
       } = await import("./entity-core-capability-dispatch.mjs");
-      const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
+      const baseDispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
         query: userText,
         selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
       });
+      const financeNewsChildPlans = taskCapability === "finance-news.direct-research"
+        ? createEntityCoreFinanceNewsChildDispatchPlans(baseDispatcherPlan) : null;
+      const dispatcherPlan = financeNewsChildPlans?.parentPlan ?? baseDispatcherPlan;
+      const agentDispatchPlan = financeNewsChildPlans?.agentDispatchPlan ?? dispatcherPlan;
+      let executeFinanceNewsChildCoordinator: ((input: UniversalEntityExecutorInput) => Promise<void>) | null = null;
       const dispatcherExecutorId = dispatcherPlan.steps[0]?.executorId;
       if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
       activeCapabilityExecutorId = dispatcherExecutorId;
       activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
-      const plannedCapabilitySteps = new Map(dispatcherPlan.steps.map((step) => [step.stepId, step]));
+      const plannedCapabilitySteps = new Map(agentDispatchPlan.steps.map((step) => [step.stepId, step]));
+      const authorizedChildTaskIds = new Map<string, { traceId: string; executionRunId: string; stepIds: readonly string[] }>();
+      const isAuthorizedTaskStep = (
+        task: { taskId?: unknown; traceId?: unknown; executionRunId?: unknown; conversationId?: unknown; capabilityId?: unknown },
+        stepId: string,
+        context?: Record<string, unknown>,
+      ) => {
+        const plannedStep = plannedCapabilitySteps.get(stepId);
+        if (!plannedStep || task.conversationId !== conversationId || task.capabilityId !== taskCapability) return false;
+        const persisted = taskState?.tasks?.find((item) => item.taskId === task.taskId) ?? null;
+        if (!persisted || persisted.traceId !== task.traceId || persisted.executionRunId !== task.executionRunId
+          || persisted.status !== "running" || persisted.conversationId !== conversationId
+          || persisted.capabilityId !== taskCapability || persisted.domain !== domain) return false;
+        if (task.taskId === trackedTask!.taskId) {
+          return !persisted.parentTaskId && persisted.traceId === trackedTask!.traceId
+            && context?.entityCoreParentTaskId === undefined
+            && (context?.entityCoreCanonicalAccountId === undefined
+              || context.entityCoreCanonicalAccountId === trackedTask!.canonicalAccountId);
+        }
+        const childBinding = authorizedChildTaskIds.get(String(task.taskId));
+        const parent = taskState?.tasks?.find((item) => item.taskId === trackedTask!.taskId) ?? null;
+        return Boolean(childBinding
+          && childBinding.traceId === task.traceId
+          && childBinding.executionRunId === task.executionRunId
+          && childBinding.stepIds.includes(stepId)
+          && persisted.parentTaskId === trackedTask!.taskId
+          && parent?.status === "running"
+          && Array.isArray(parent.childTaskIds) && parent.childTaskIds.includes(persisted.taskId)
+          && !persisted.childTaskIds?.length
+          && persisted.canonicalAccountId === (trackedTask!.canonicalAccountId ?? null)
+          && context?.entityCoreParentTaskId === trackedTask!.taskId
+          && (context?.entityCoreCanonicalAccountId ?? null) === (trackedTask!.canonicalAccountId ?? null));
+      };
       let connectorAvailabilityPromise: ReturnType<typeof getEntityConnectorAvailability> | null = null;
       const setActiveCapabilityIdentity = (input: UniversalEntityExecutorInput) => {
         const executorId = input.step.executorId;
@@ -7438,8 +7503,14 @@ export function EntityCoreChat() {
                 ? executeFinanceNewsQuantRiskAuditCapability(input)
                 : executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
-            "entity-core-finance-news-synthesis": (input) => {
+            "entity-core-finance-news-synthesis": async (input) => {
               setActiveCapabilityIdentity(input);
+              if (input.step.stepId === "coordinate-finance-child-tasks") {
+                if (!executeFinanceNewsChildCoordinator) {
+                  throw new Error("Commander child-task coordinator is unavailable; no specialist task was dispatched.");
+                }
+                return executeFinanceNewsChildCoordinator(input);
+              }
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
             },
             "entity-core-finance-news-ux-review": (input) => {
@@ -7500,7 +7571,7 @@ export function EntityCoreChat() {
         executeCapability: () => executeConversationCompletionPipeline(),
         handlers: capabilityHandlerImplementations,
         readOutcome: (input) => {
-            const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === input.task.taskId);
             if (taskCapability === "general.public-web-research"
               && input.step.executorId === "entity-core-public-research") {
               return publicResearchResult
@@ -7819,7 +7890,7 @@ export function EntityCoreChat() {
         });
       const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
-        executionPlan: dispatcherPlan,
+        executionPlan: agentDispatchPlan,
         capabilityExecutors,
         loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
         listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
@@ -7859,10 +7930,7 @@ export function EntityCoreChat() {
           const plannedStep = typeof step?.stepId === "string" ? plannedCapabilitySteps.get(step.stepId) : undefined;
           const capabilityExecutorId = context?.entityCoreCapabilityExecutorId;
           const identityMatches = context?.userInitiated === true
-            && task?.taskId === trackedTask!.taskId
-            && task?.traceId === trackedTask!.traceId
-            && task?.conversationId === conversationId
-            && task?.capabilityId === taskCapability
+            && isAuthorizedTaskStep(task ?? {}, typeof step?.stepId === "string" ? step.stepId : "", context)
             && plannedStep?.executorId === capabilityExecutorId
             && plannedStep?.agentId === agentId
             && step?.agentId === agentId
@@ -7938,15 +8006,16 @@ export function EntityCoreChat() {
       });
       const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
       const orchestrator = createUniversalEntityOrchestrator({
-        planner: () => dispatcherPlan,
+        planner: (request) => {
+          const child = taskState?.tasks?.find((item) =>
+            item.taskId === request.taskId && item.parentTaskId === trackedTask!.taskId);
+          return child?.executionPlan ?? dispatcherPlan;
+        },
         executors: agentDispatch.executors,
         authorize: ({ task, step, context }) => {
           const plannedStep = plannedCapabilitySteps.get(step.stepId);
           return context.userInitiated === true
-            && task.taskId === trackedTask!.taskId
-            && task.traceId === trackedTask!.traceId
-            && task.conversationId === conversationId
-            && task.capabilityId === taskCapability
+            && isAuthorizedTaskStep(task, step.stepId, context)
             && plannedStep?.executorId === step.executorId
             && plannedStep?.agentId === step.agentId;
         },
