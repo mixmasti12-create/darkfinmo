@@ -621,6 +621,59 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
   assert.equal(parentCompleted.tasks.find((item) => item.taskId === root.task.taskId).status, "completed");
 });
 
+test("Entity Core interrupts bounded child tasks before their parent during startup recovery", () => {
+  let state = createInitialEntityState();
+  const parent = createEntityTaskRecord(state, {
+    taskId: "recovery-parent",
+    traceId: "recovery-parent-trace",
+    conversationId: "recovery-conversation",
+    query: "Research public finance and news developments",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  state = transitionEntityTaskRecord(parent.state, parent.task.taskId, "running");
+  const scout = createEntityTaskRecord(state, {
+    taskId: "recovery-data-scout",
+    traceId: "recovery-data-scout-trace",
+    parentTaskId: parent.task.taskId,
+    conversationId: "recovery-conversation",
+    query: "Collect public finance and news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  state = transitionEntityTaskRecord(scout.state, scout.task.taskId, "running");
+  const risk = createEntityTaskRecord(state, {
+    taskId: "recovery-risk-auditor",
+    traceId: "recovery-risk-auditor-trace",
+    parentTaskId: parent.task.taskId,
+    conversationId: "recovery-conversation",
+    query: "Review public finance and news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  state = transitionEntityTaskRecord(risk.state, risk.task.taskId, "running");
+
+  let recoveryEventId = 0;
+  const recovered = interruptUnfinishedEntityTasks(
+    state,
+    new Date("2026-12-13T09:00:00.000Z"),
+    (prefix) => prefix + "-child-tree-" + (++recoveryEventId),
+  );
+  assert.equal(recovered.tasks.find((item) => item.taskId === scout.task.taskId).status, "interrupted");
+  assert.equal(recovered.tasks.find((item) => item.taskId === risk.task.taskId).status, "interrupted");
+  assert.equal(recovered.tasks.find((item) => item.taskId === parent.task.taskId).status, "interrupted");
+  assert.deepEqual(recovered.taskTrace.slice(-3).map((event) => event.taskId), [
+    scout.task.taskId,
+    risk.task.taskId,
+    parent.task.taskId,
+  ]);
+  assert.equal(
+    interruptUnfinishedEntityTasks(recovered),
+    recovered,
+    "repeating recovery is idempotent after the entire bounded task tree is interrupted",
+  );
+});
+
 test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domain and nested child tasks", () => {
   const initial = createInitialEntityState();
   const root = createEntityTaskRecord(initial, {

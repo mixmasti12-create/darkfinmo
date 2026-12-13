@@ -2711,8 +2711,14 @@ export function interruptUnfinishedEntityTasks(
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
   });
   if (!pending.length) return state;
+  // Parents cannot become terminal while a direct child is active. Interrupt
+  // the bounded child level first, then its Commander parent, so startup/page
+  // recovery can close the whole tree without violating the parent closeout
+  // invariant. Task hierarchies are limited to one child level.
+  const orderedPending = [...pending].sort((left, right) =>
+    Number(Boolean(right.parentTaskId)) - Number(Boolean(left.parentTaskId)));
   let next = state;
-  for (const task of pending) {
+  for (const task of orderedPending) {
     next = transitionEntityTaskRecord(
       next,
       task.taskId,
