@@ -262,17 +262,20 @@ export async function createEntityCoreRiskReviewedChildBrief({
   // The Risk dispatch wrapper adds the final tool receipt only after it has
   // computed and persisted the reviewer output hash.
   const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput));
-  if (verification.verificationStatus !== "passed"
-    || verification.claimsIndependentlyVerified !== false
-    || verification.reviewedToolInvocationId !== scoutInvocation.invocationId
-    || verification.reviewedToolOutputHash !== scoutInvocation.outputHash
-    || verification.reviewerToolInvocationId !== riskInvocation.invocationId
-    || verification.reviewerToolOutputHash !== riskInvocation.outputHash
-    || verification.reviewedOutputHash !== scoutOutputHash
-    || riskInvocation.outputHash !== riskOutputHash
-    || typeof verification.reviewOutputHash !== "string"
-    || !/^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) {
-    throw new Error("Risk-reviewed child brief blocked: the persisted Risk receipt does not verify both exact child outputs and tool invocations.");
+  const receiptFailures = [
+    ...(verification.verificationStatus !== "passed" ? ["verificationStatus"] : []),
+    ...(verification.claimsIndependentlyVerified !== false ? ["claimsIndependentlyVerified"] : []),
+    ...(verification.reviewedToolInvocationId !== scoutInvocation.invocationId ? ["reviewedToolInvocationId"] : []),
+    ...(verification.reviewedToolOutputHash !== scoutInvocation.outputHash ? ["reviewedToolOutputHash"] : []),
+    ...(verification.reviewerToolInvocationId !== riskInvocation.invocationId ? ["reviewerToolInvocationId"] : []),
+    ...(verification.reviewerToolOutputHash !== riskInvocation.outputHash ? ["reviewerToolOutputHash"] : []),
+    ...(verification.reviewedOutputHash !== scoutOutputHash ? ["reviewedOutputHash"] : []),
+    ...(riskInvocation.outputHash !== riskOutputHash ? ["riskOutputHash"] : []),
+    ...(!(typeof verification.reviewOutputHash === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(verification.reviewOutputHash)) ? ["reviewOutputHash"] : []),
+  ];
+  if (receiptFailures.length) {
+    throw new Error("Risk-reviewed child brief blocked: persisted Risk receipt mismatch in " + receiptFailures.join(", ") + ".");
   }
 
   if (!Array.isArray(dataScoutOutput.sources) || dataScoutOutput.sources.length < 1 || dataScoutOutput.sources.length > 6
