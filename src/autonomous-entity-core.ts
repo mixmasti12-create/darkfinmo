@@ -2712,6 +2712,10 @@ export function interruptUnfinishedEntityTasks(
     const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
     const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
+  }).sort((left, right) => {
+    // Parent closure requires every direct child to be terminal. Interrupt
+    // children before roots so one running child cannot abort the recovery pass.
+    return Number(Boolean(right.parentTaskId)) - Number(Boolean(left.parentTaskId));
   });
   if (!pending.length) return state;
   let next = state;
