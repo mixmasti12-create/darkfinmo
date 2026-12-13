@@ -8534,6 +8534,55 @@ export function EntityCoreChat() {
           && dataScoutChildren.length === 1
           && riskAuditorChildren.length === 1
           && dataScoutChildren[0].taskId !== riskAuditorChildren[0].taskId;
+        const dataScoutChildTask = dataScoutChildren[0] ?? null;
+        const riskAuditorChildTask = riskAuditorChildren[0] ?? null;
+        const childInvocations = latestState.executionToolInvocations ?? [];
+        const dataScoutChildInvocation = dataScoutChildTask
+          ? childInvocations.find((item) => item.taskId === dataScoutChildTask.taskId
+            && item.traceId === dataScoutChildTask.traceId
+            && item.executionRunId === dataScoutChildTask.executionRunId
+            && item.stepId === "collect-finance-evidence"
+            && item.agentId === "data-scout"
+            && item.toolId === "entity-core-finance-news"
+            && (item.accountId ?? null) === (dataScoutChildTask.canonicalAccountId ?? null)
+            && item.status === "succeeded" && item.resultDisposition === "completed")
+          : null;
+        const riskAuditorChildInvocation = riskAuditorChildTask
+          ? childInvocations.find((item) => item.taskId === riskAuditorChildTask.taskId
+            && item.traceId === riskAuditorChildTask.traceId
+            && item.executionRunId === riskAuditorChildTask.executionRunId
+            && item.stepId === "audit-finance-evidence"
+            && item.agentId === "risk-auditor"
+            && item.toolId === "entity-core-finance-news-risk-audit"
+            && (item.accountId ?? null) === (riskAuditorChildTask.canonicalAccountId ?? null)
+            && item.status === "succeeded" && item.resultDisposition === "completed")
+          : null;
+        const sourceRiskVerification = riskAuditorChildTask && dataScoutChildTask
+          ? (latestState.executionVerifications ?? []).find((item) =>
+              item.taskId === riskAuditorChildTask.taskId
+              && item.traceId === riskAuditorChildTask.traceId
+              && item.executionRunId === riskAuditorChildTask.executionRunId
+              && (item.accountId ?? null) === (riskAuditorChildTask.canonicalAccountId ?? null)
+              && item.reviewerAgentId === "risk-auditor"
+              && item.reviewedAgentId === "data-scout"
+              && item.reviewedStepId === "collect-finance-evidence"
+              && item.reviewerStepId === "audit-finance-evidence"
+              && item.reviewScope === "source-provenance"
+              && item.verificationStatus === "passed"
+              && item.reviewedTaskId === dataScoutChildTask.taskId
+              && item.reviewedTraceId === dataScoutChildTask.traceId
+              && item.reviewedExecutionRunId === dataScoutChildTask.executionRunId)
+          : null;
+        const sourceRiskReceiptValid = Boolean(sourceRiskVerification
+          && dataScoutChildInvocation && riskAuditorChildInvocation
+          && sourceRiskVerification.reviewedToolInvocationId === dataScoutChildInvocation.invocationId
+          && sourceRiskVerification.reviewedToolOutputHash === dataScoutChildInvocation.outputHash
+          && sourceRiskVerification.reviewerToolInvocationId === riskAuditorChildInvocation.invocationId
+          && sourceRiskVerification.reviewerToolOutputHash === riskAuditorChildInvocation.outputHash
+          && typeof sourceRiskVerification.reviewedOutputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(sourceRiskVerification.reviewedOutputHash)
+          && typeof sourceRiskVerification.reviewOutputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(sourceRiskVerification.reviewOutputHash));
         const parentInvocations = (latestState.executionToolInvocations ?? []).filter((item) =>
           item.taskId === trackedTask!.taskId
           && item.traceId === trackedTask!.traceId
@@ -8571,7 +8620,8 @@ export function EntityCoreChat() {
         const parentCheckpoints = parent?.capabilityCheckpoints ?? [];
         const publicationCheckpointsValid = ["finance-report-published", "chat-result-saved"].every((stageId) =>
           parentCheckpoints.some((item) => item.stageId === stageId && item.status === "completed"));
-        if (!parent || !childScopeValid || !publisherInvocation || !draftInvocation || !reportRiskInvocation
+        if (!parent || !childScopeValid || !sourceRiskReceiptValid
+          || !publisherInvocation || !draftInvocation || !reportRiskInvocation
           || !reportRiskVerification
           || reportRiskVerification.reviewedToolInvocationId !== draftInvocation.invocationId
           || reportRiskVerification.reviewedToolOutputHash !== draftInvocation.outputHash
