@@ -9791,7 +9791,7 @@ export function EntityCoreChat() {
                 <small>Same conversation · saved evidence retained</small>
               </div>
               {activeInterruptedTasks.map(({ task, missingFileNames, missingOriginalRequest }) => (
-                <div className="entity-chat-task-recovery-item" key={task.taskId}>
+                <div className="entity-chat-task-recovery-item" key={task.taskId} data-task-id={task.taskId}>
                   <p>{task.query}</p>
                   <small>
                     Previous task {task.taskId.slice(0, 14)} · {task.evidenceMemoryIds.length} saved evidence item(s)
