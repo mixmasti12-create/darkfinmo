@@ -793,6 +793,70 @@ test('Entity Core startup recovery interrupts unfinished work but preserves appr
   assert.equal(interruptUnfinishedEntityTasks(recovered), recovered);
 });
 
+test('Entity Core startup recovery interrupts direct children before their Commander parent', () => {
+  const timestamp = new Date('2026-12-13T13:10:00.000Z');
+  const initial = createInitialEntityState();
+  const parent = createEntityTaskRecord(initial, {
+    taskId: 'recovery-parent-task',
+    traceId: 'recovery-parent-trace',
+    conversationId: 'recovery-finance-conversation',
+    executionSessionId: 'document-before-restart',
+    query: 'Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+  }, timestamp);
+  const parentRunning = transitionEntityTaskRecord(parent.state, parent.task.taskId, 'running', {}, timestamp);
+  const child = createEntityTaskRecord(parentRunning, {
+    taskId: 'recovery-data-scout-child',
+    traceId: 'recovery-data-scout-trace',
+    conversationId: 'recovery-finance-conversation',
+    executionSessionId: 'document-before-restart',
+    query: parent.task.query,
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    parentTaskId: parent.task.taskId,
+    executionPlan: {
+      version: 1,
+      route: 'finance-news-direct-research',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: timestamp.toISOString(),
+      selectedAgentIds: ['data-scout'],
+      steps: [{
+        stepId: 'collect-finance-evidence',
+        instruction: 'Collect the bounded public Finance & News source manifest.',
+        expectedOutcome: 'Timestamped source captures and a bounded evidence manifest.',
+        agentId: 'data-scout',
+        executorId: 'entity-core-finance-news',
+        dependsOn: [],
+      }],
+    },
+  }, timestamp);
+  const bothRunning = transitionEntityTaskRecord(
+    child.state, child.task.taskId, 'running', {}, timestamp,
+  );
+
+  const recovered = interruptUnfinishedEntityTasks(
+    bothRunning,
+    new Date('2026-12-13T13:11:00.000Z'),
+    (prefix) => prefix + '-recovery',
+    'document-after-restart',
+    true,
+  );
+  const recoveredParent = recovered.tasks.find((item) => item.taskId === parent.task.taskId);
+  const recoveredChild = recovered.tasks.find((item) => item.taskId === child.task.taskId);
+  assert.equal(recoveredChild.status, 'interrupted');
+  assert.equal(recoveredParent.status, 'interrupted');
+  assert.equal(recoveredParent.childTaskIds.length, 1);
+  assert.deepEqual(
+    recovered.taskTrace.slice(-2).map((event) => event.taskId),
+    [child.task.taskId, parent.task.taskId],
+    'the child must reach a terminal state before its parent is interrupted',
+  );
+  assert.equal(recoveredParent.executionSessionId, 'document-before-restart');
+  assert.equal(recoveredChild.executionSessionId, 'document-before-restart');
+});
+
 test('Entity Core task trace history retains only the newest 400 events', () => {
   let state = createInitialEntityState();
   for (let i = 0; i < 405; i++) {
