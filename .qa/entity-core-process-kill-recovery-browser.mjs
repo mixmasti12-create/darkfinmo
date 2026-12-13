@@ -376,7 +376,20 @@ try {
   let interruptedBeforeResume = null;
   if (mode === "resume") {
     const recovery = page.locator('[aria-label="Interrupted task recovery"]');
-    await recovery.waitFor({ state: "visible", timeout: 30_000 });
+    try {
+      await recovery.waitFor({ state: "visible", timeout: 30_000 });
+    } catch (error) {
+      const [taskState, shell] = await Promise.all([
+        readFinanceTask().catch((caught) => ({ readError: caught instanceof Error ? caught.message : String(caught) })),
+        page.locator(".entity-chat").evaluate((element) => ({
+          activeConversationId: element.getAttribute("data-active-conversation-id"),
+          interruptedRecoveryCount: element.getAttribute("data-interrupted-recovery-count"),
+          bodyText: document.body.innerText.slice(-4_000),
+        })).catch((caught) => ({ readError: caught instanceof Error ? caught.message : String(caught) })),
+      ]);
+      throw new Error("Interrupted task recovery panel did not render after process restart: "
+        + JSON.stringify({ taskState, shell, pageErrors }));
+    }
     interruptedBeforeResume = await readFinanceTask();
     assert.ok(interruptedBeforeResume, "The original task must be restored after the process restart.");
     assert.equal(interruptedBeforeResume.status, "interrupted",
