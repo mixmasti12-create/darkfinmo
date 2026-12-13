@@ -178,6 +178,7 @@ async function readFinanceTask() {
         taskId: dataScoutTask.taskId,
         traceId: dataScoutTask.traceId,
         executionRunId: dataScoutTask.executionRunId,
+        executionHeartbeatAt: dataScoutTask.executionHeartbeatAt,
         status: dataScoutTask.status,
         summary: dataScoutTask.summary,
         query: dataScoutTask.query,
