@@ -16,7 +16,7 @@ export interface EntityCoreChildTaskRecord {
     agentId?: string | null;
     status: string;
     inputFingerprint: string;
-    output: Record<string, unknown> | null;
+    output?: unknown;
   }>;
 }
 
