@@ -7922,6 +7922,19 @@ export function EntityCoreChat() {
                   commanderReportReview: { checks: financeCommanderReviewResult.checks },
                 };
               }
+              if (input.step.executorId === "entity-core-finance-news-publish"
+                && financeSynthesisResult
+                && financeCommanderReviewResult?.verificationStatus === "passed"
+                && currentTask?.status === "running"
+                && ["finance-report-published", "chat-result-saved"].every((stageId) =>
+                  currentTask.capabilityCheckpoints?.some((item) =>
+                    item.stageId === stageId && item.status === "completed"))) {
+                return {
+                  status: "completed",
+                  summary: "Commander completed the report publication checkpoints after Risk passed the exact report.",
+                  evidenceMemoryIds: financeSynthesisResult.evidenceMemoryIds,
+                };
+              }
             }
             return currentTask;
           },
