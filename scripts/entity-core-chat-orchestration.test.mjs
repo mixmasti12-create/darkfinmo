@@ -1217,7 +1217,7 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /parent\?\.status === "running"/);
   assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
   assert.match(chat, /if \(\(initialParent\.childTaskIds \?\? \[\]\)\.length > 0\)/);
-  assert.match(chat, /does not create duplicate specialist work/);
+  assert.match(chat, /will not create duplicate specialist work; resume requires explicit child-task recovery/);
   assert.match(taskCore, /parentTask\.status !== "running"/);
   assert.match(taskCore, /parentTask\.parentTaskId/);
   assert.match(taskCore, /canonicalAccountId: parentTask\?\.canonicalAccountId \?\? null/);
