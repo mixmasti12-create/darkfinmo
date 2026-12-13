@@ -261,7 +261,7 @@ export async function createEntityCoreRiskReviewedChildBrief({
   const scoutOutputHash = await sha256Json(dataScoutOutput);
   // The Risk dispatch wrapper adds the final tool receipt only after it has
   // computed and persisted the reviewer output hash.
-  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput, ["sourceProvenanceStatus"]));
+  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput));
   if (verification.verificationStatus !== "passed"
     || verification.claimsIndependentlyVerified !== false
     || verification.reviewedToolInvocationId !== scoutInvocation.invocationId
