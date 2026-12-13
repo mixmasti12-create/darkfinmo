@@ -305,7 +305,74 @@ try {
     .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
-  await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  try {
+    await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i)
+      .waitFor({ state: "visible", timeout: 15_000 });
+  } catch (error) {
+    const taskTree = await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("darkfinmo-entity-memory", 4);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const state = await new Promise((resolve, reject) => {
+          const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+          request.onsuccess = () => resolve(request.result?.state ?? null);
+          request.onerror = () => reject(request.error);
+        });
+        const parent = [...(state?.tasks ?? [])].reverse().find((item) =>
+          item.capabilityId === "finance-news.direct-research" && !item.parentTaskId);
+        if (!parent) return { parent: null };
+        const ids = new Set([parent.taskId, ...(parent.childTaskIds ?? [])]);
+        return {
+          parent: {
+            taskId: parent.taskId,
+            traceId: parent.traceId,
+            status: parent.status,
+            summary: parent.summary,
+            childTaskIds: parent.childTaskIds ?? [],
+            checkpoints: (parent.capabilityCheckpoints ?? []).map((item) => ({
+              stageId: item.stageId, status: item.status, summary: item.summary,
+            })),
+          },
+          children: (state?.tasks ?? []).filter((item) => ids.has(item.taskId) && item.taskId !== parent.taskId)
+            .map((item) => ({
+              taskId: item.taskId, parentTaskId: item.parentTaskId, status: item.status, summary: item.summary,
+              agentIds: item.executionPlan?.steps?.map((step) => step.agentId) ?? [],
+              checkpoints: (item.capabilityCheckpoints ?? []).map((checkpoint) => ({
+                stageId: checkpoint.stageId, status: checkpoint.status, summary: checkpoint.summary,
+              })),
+            })),
+          events: (state?.taskTrace ?? []).filter((item) => ids.has(item.taskId)).slice(-45)
+            .map((item) => ({
+              taskId: item.taskId, eventType: item.orchestrationEventType ?? item.eventType,
+              status: item.status, stepId: item.stepId, agentId: item.agentId,
+              toolId: item.toolId, summary: item.summary,
+            })),
+          invocations: (state?.executionToolInvocations ?? []).filter((item) => ids.has(item.taskId))
+            .map((item) => ({
+              taskId: item.taskId, stepId: item.stepId, agentId: item.agentId, toolId: item.toolId,
+              status: item.status, resultDisposition: item.resultDisposition, error: item.error,
+            })),
+          verifications: (state?.executionVerifications ?? []).filter((item) => ids.has(item.taskId))
+            .map((item) => ({
+              taskId: item.taskId, reviewedTaskId: item.reviewedTaskId,
+              reviewScope: item.reviewScope, verificationStatus: item.verificationStatus,
+            })),
+        };
+      } finally {
+        db.close();
+      }
+    });
+    const latestAssistant = await page.locator(".entity-chat-message.is-assistant").last().innerText().catch(() => "");
+    throw new Error(
+      "Finance & News browser acceptance did not reach its published task event. "
+      + "Persisted task tree: " + JSON.stringify(taskTree)
+      + " Latest assistant message: " + latestAssistant.slice(0, 1_200)
+      + " Original wait error: " + (error instanceof Error ? error.message : String(error)),
+    );
+  }
   const financeAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Finance & News research report/i });
   await financeAssistantMessage.waitFor({ state: "visible" });
