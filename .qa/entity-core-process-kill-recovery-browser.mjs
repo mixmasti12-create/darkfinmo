@@ -336,6 +336,7 @@ try {
           payload: {
             task: {
               taskId: task.taskId,
+              parentTaskId: task.parentTaskId,
               traceId: task.traceId,
               executionRunId: task.executionRunId,
               status: task.status,
@@ -567,8 +568,6 @@ try {
     "UX Intelligence must persist a task-local artifact for the exact Commander draft it reviews.");
 
   const invocationFor = (stepId, agentId) => {
-    const childOwnedStep = agentId === "data-scout"
-      || (agentId === "risk-auditor" && stepId === "audit-finance-evidence");
     const expectedTaskId = agentId === "data-scout" ? beforeReload.dataScoutTaskId
       : (agentId === "risk-auditor" && stepId === "audit-finance-evidence") ? beforeReload.riskTaskId
         : beforeReload.parentTaskId;
