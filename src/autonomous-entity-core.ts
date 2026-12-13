@@ -561,6 +561,10 @@ export interface EntityCoreExecutionVerification {
   reviewerAgentId: "risk-auditor";
   reviewedAgentId: EntityCoreAgentId;
   reviewedStepId: string;
+  /** Exact target child task when a Risk Auditor reviews a separate direct child of this task. */
+  reviewedTaskId?: string;
+  reviewedTraceId?: string;
+  reviewedExecutionRunId?: string;
   reviewerStepId?: string;
   reviewedToolInvocationId?: string | null;
   reviewedToolOutputHash?: string;
