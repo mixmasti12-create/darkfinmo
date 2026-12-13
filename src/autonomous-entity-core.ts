@@ -424,6 +424,8 @@ export interface EntityTaskRecord {
   parentTaskId?: string | null;
   /** Direct child task IDs. Nested task trees are deliberately limited to one child level. */
   childTaskIds?: string[];
+  /** Exact bounded normalized output from a completed direct specialist child, retained for parent recovery. */
+  completedChildOutput?: Record<string, unknown> | null;
   conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
@@ -1251,6 +1253,7 @@ export function createEntityTaskRecord(
     traceId,
     ...(parentTaskId ? { parentTaskId } : {}),
     childTaskIds: [],
+    completedChildOutput: null,
     conversationId,
     query,
     domain: draft.domain,
@@ -2709,6 +2712,10 @@ export function interruptUnfinishedEntityTasks(
     const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
     const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
+  }).sort((left, right) => {
+    // Parent closure requires every direct child to be terminal. Interrupt
+    // children before roots so one running child cannot abort the recovery pass.
+    return Number(Boolean(right.parentTaskId)) - Number(Boolean(left.parentTaskId));
   });
   if (!pending.length) return state;
   let next = state;
