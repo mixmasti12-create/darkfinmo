@@ -5480,7 +5480,7 @@ export function EntityCoreChat() {
             role: "assistant",
             content: financeSynthesisResult.answer,
             taskId: activeTask.taskId,
-            taskStatus: "completed",
+            taskStatus: "running",
             status: "complete",
             sources: financeResearchResult?.sources ?? [],
           });
