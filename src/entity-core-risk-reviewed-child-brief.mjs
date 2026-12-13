@@ -259,9 +259,16 @@ export async function createEntityCoreRiskReviewedChildBrief({
   "cross-task Data Scout/Risk source-provenance verification");
 
   const scoutOutputHash = await sha256Json(dataScoutOutput);
-  // The Risk dispatch wrapper adds the final tool receipt only after it has
-  // computed and persisted the reviewer output hash.
-  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput));
+  // The Universal Agent Runtime decorates the handler result after the
+  // capability invocation hash is recorded. Exclude only those runtime-owned
+  // envelope fields; preserve the actual Risk result, sources and evidence.
+  const riskOutputHash = await sha256Json(withoutToolReceipt(riskOutput, [
+    "agentId",
+    "memoryWriteStatus",
+    "workspaceWriteStatus",
+    "memoryWriteError",
+    "workspaceWriteError",
+  ]));
   const receiptFailures = [
     ...(verification.verificationStatus !== "passed" ? ["verificationStatus"] : []),
     ...(verification.claimsIndependentlyVerified !== false ? ["claimsIndependentlyVerified"] : []),
