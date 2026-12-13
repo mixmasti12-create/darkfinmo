@@ -912,7 +912,9 @@ try {
   // finance-plan step: without an explicitly loaded local model, the UI must
   // expose only the disabled owner action and must not auto-run a review.
   assert.equal(afterReload.traceEvents.some((event) => event.agentId === "evolution-agent"), false);
-  const evolutionAction = page.getByRole("button", { name: "Load local model to review", exact: true });
+  const parentTaskCard = page.locator(`[data-task-id="${beforeReload.task.taskId}"]`);
+  await parentTaskCard.waitFor({ state: "visible" });
+  const evolutionAction = parentTaskCard.getByRole("button", { name: "Load local model to review", exact: true });
   await evolutionAction.waitFor({ state: "visible" });
   assert.equal(await evolutionAction.isDisabled(), true,
     "Evolution must remain owner-triggered and unavailable until the owner loads the browser-local model.");
@@ -927,12 +929,12 @@ try {
   await loadModel.click();
   await page.getByText("Browser-local model ready", { exact: true }).waitFor({ state: "visible" });
 
-  const readyEvolutionAction = page.getByRole("button", { name: "Review with Evolution Agent", exact: true });
+  const readyEvolutionAction = parentTaskCard.getByRole("button", { name: "Review with Evolution Agent", exact: true });
   await readyEvolutionAction.waitFor({ state: "visible" });
   assert.equal(await readyEvolutionAction.isDisabled(), false,
     "The owner review action must become available only after the explicit local-model load.");
-  const evolutionSaved = page.getByRole("button", { name: "Evolution review saved", exact: true });
-  const evolutionRunning = page.getByRole("button", { name: "Evolution review running…", exact: true });
+  const evolutionSaved = parentTaskCard.getByRole("button", { name: "Evolution review saved", exact: true });
+  const evolutionRunning = parentTaskCard.getByRole("button", { name: "Evolution review running…", exact: true });
   const evolutionError = page.getByRole("alert");
   let evolutionAccepted = false;
   let transientLockRetryCount = 0;
