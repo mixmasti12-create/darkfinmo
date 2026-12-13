@@ -214,10 +214,17 @@ export async function createEntityCoreRiskReviewedChildBrief({
   if (!isRecord(dataScoutOutput) || !isRecord(riskOutput)) {
     throw new Error("Risk-reviewed child brief blocked: both specialist outputs must be structured records.");
   }
-  // Agent dispatch appends the invocation receipt after the capability checkpoint
-  // is saved. Risk dispatch also adds its derived sourceProvenanceStatus there.
-  sameOutput(persistedScoutOutput, withoutToolReceipt(dataScoutOutput), "Data Scout");
-  sameOutput(persistedRiskOutput, withoutToolReceipt(riskOutput, ["sourceProvenanceStatus"]), "Risk Auditor");
+  // Checkpoints retain the bounded durable projection, not every wrapper field
+  // in the tool response. Bind the source manifest and explicit persisted data.
+  sameOutput(persistedScoutOutput.sources, dataScoutOutput.sources, "Data Scout source manifest");
+  sameOutput(persistedRiskOutput.sources, riskOutput.acceptedSources, "Risk accepted source manifest");
+  if (!sameStringSet(persistedRiskOutput.evidenceMemoryIds, riskOutput.evidenceRefs)) {
+    throw new Error("Risk-reviewed child brief blocked: Risk evidence references differ from the persisted child checkpoint.");
+  }
+  if (persistedRiskOutput.audit
+    && persistedRiskOutput.audit.acceptedSourceCount !== riskOutput.acceptedSources?.length) {
+    throw new Error("Risk-reviewed child brief blocked: accepted-source count differs from the persisted Risk audit checkpoint.");
+  }
 
   if (riskOutput.taskDisposition !== "completed" || riskOutput.sourceProvenanceStatus !== "passed") {
     throw new Error("Risk-reviewed child brief blocked: the Risk Auditor child did not complete a passing source-provenance review.");
