@@ -743,13 +743,20 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
     db.close();
     const matchingTasks = (state?.tasks ?? []).filter((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
-    const task = matchingTasks.at(-1);
+    // Finance & News is one canonical Commander task with bounded specialist
+    // children. Select the root rather than treating a child as another request.
+    const matchingRoots = matchingTasks.filter((item) => !item.parentTaskId);
+    const task = matchingRoots.at(-1) ?? matchingTasks.at(-1);
     if (!task) return null;
-    const conversationTasks = matchingTasks.filter((item) => item.conversationId === task.conversationId);
+    const conversationRoots = matchingRoots.filter((item) => item.conversationId === task.conversationId);
+    const childTasks = matchingTasks.filter((item) =>
+      item.parentTaskId === task.taskId && item.conversationId === task.conversationId);
+    const relatedTasks = [task, ...childTasks];
+    const relatedTaskIds = new Set(relatedTasks.map((item) => item.taskId));
     const taskEvents = (state?.taskTrace ?? [])
-      .filter((event) => event.taskId === task.taskId);
+      .filter((event) => relatedTaskIds.has(event.taskId));
     const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
-    const evidenceIds = new Set(task.evidenceMemoryIds ?? []);
+    const evidenceIds = new Set(relatedTasks.flatMap((item) => item.evidenceMemoryIds ?? []));
     const evidenceItems = (state?.memories ?? []).filter((memory) => evidenceIds.has(memory.id))
       .map((memory) => ({ title: memory.title, sourceUrl: memory.sourceUrl, content: memory.content }));
     return {
@@ -758,7 +765,7 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       executionRunId: task.executionRunId ?? null,
       canonicalAccountId: task.canonicalAccountId ?? null,
       verificationRecords: (state?.executionVerifications ?? [])
-        .filter((item) => item.taskId === task.taskId)
+        .filter((item) => relatedTaskIds.has(item.taskId))
         .map((item) => ({
           executionRunId: item.executionRunId,
           accountId: item.accountId ?? null,
@@ -779,7 +786,15 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
           reviewChecks: item.reviewChecks ?? [],
         })),
       conversationId: task.conversationId,
-      matchingTaskCount: conversationTasks.length,
+      matchingTaskCount: conversationRoots.length,
+      childTasks: childTasks.map((item) => ({
+        taskId: item.taskId,
+        traceId: item.traceId,
+        executionRunId: item.executionRunId ?? null,
+        parentTaskId: item.parentTaskId ?? null,
+        status: item.status,
+        agentId: item.executionPlan?.steps?.length === 1 ? item.executionPlan.steps[0].agentId : null,
+      })),
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
