@@ -29,28 +29,48 @@ async function readFinanceTask() {
         request.onsuccess = () => resolve(request.result?.state ?? null);
         request.onerror = () => reject(request.error);
       });
-      const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+      const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+      const task = [...tasks].reverse().find((item) =>
         item.capabilityId === "finance-news.direct-research"
         && !item.parentTaskId
         && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
       if (!task) return null;
-      const checkpoints = task.capabilityCheckpoints ?? [];
-      const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
-      const sourceReviewCheckpoint = checkpoint("risk-review");
-      const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
-      const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
-      const instrumentCheckpoint = checkpoint("instrument-research");
+
+      // Child execution deliberately keeps Data Scout and source Risk in their
+      // own task/trace/run records. Read only the two direct children indexed
+      // by this Commander parent; do not flatten unrelated or nested tasks.
+      const indexedChildIds = new Set(Array.isArray(task.childTaskIds) ? task.childTaskIds : []);
+      const children = tasks.filter((item) =>
+        item.parentTaskId === task.taskId && indexedChildIds.has(item.taskId));
+      const childForAgent = (agentId) => children.find((item) =>
+        item.executionPlan?.steps?.some((step) => step.agentId === agentId)) ?? null;
+      const dataScoutTask = childForAgent("data-scout");
+      const sourceRiskTask = childForAgent("risk-auditor");
+      const workflowTasks = [task, dataScoutTask, sourceRiskTask].filter(Boolean);
+      const workflowTaskIds = new Set(workflowTasks.map((item) => item.taskId));
+      const checkpointsFor = (record) => (record?.capabilityCheckpoints ?? [])
+        .map((item) => ({ ...item, taskId: record.taskId }));
+      const parentCheckpoints = checkpointsFor(task);
+      const scoutCheckpoints = checkpointsFor(dataScoutTask);
+      const sourceRiskCheckpoints = checkpointsFor(sourceRiskTask);
+      const checkpoints = [...parentCheckpoints, ...scoutCheckpoints, ...sourceRiskCheckpoints];
+      const checkpoint = (rows, stageId) => rows.find((item) => item.stageId === stageId) ?? null;
+      const sourceReviewCheckpoint = checkpoint(sourceRiskCheckpoints, "risk-review");
+      const sensitivityCheckpoint = checkpoint(parentCheckpoints, "quantitative-sensitivity");
+      const quantRiskCheckpoint = checkpoint(parentCheckpoints, "quantitative-integrity-review");
+      const instrumentCheckpoint = checkpoint(scoutCheckpoints, "instrument-research");
       const instrumentSources = Array.isArray(instrumentCheckpoint?.output?.sources)
         ? instrumentCheckpoint.output.sources : [];
       const capturedPage = instrumentSources.find((item) => item?.pageStatus === "retrieved-unverified") ?? null;
       const verifications = (state?.executionVerifications ?? [])
-        .filter((item) => item.taskId === task.taskId);
+        .filter((item) => workflowTaskIds.has(item.taskId) || workflowTaskIds.has(item.reviewedTaskId));
       const invocations = (state?.executionToolInvocations ?? [])
-        .filter((item) => item.taskId === task.taskId)
+        .filter((item) => workflowTaskIds.has(item.taskId))
         .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
       const events = (state?.taskTrace ?? [])
-        .filter((event) => event.taskId === task.taskId)
+        .filter((event) => workflowTaskIds.has(event.taskId))
         .map((event) => ({
+          taskId: event.taskId,
           eventType: event.orchestrationEventType,
           agentId: event.agentId,
           stepId: event.stepId,
@@ -63,14 +83,15 @@ async function readFinanceTask() {
         executionRunId: task.executionRunId,
         status: task.status,
         summary: task.summary,
-        checkpoints: checkpoints.map((item) => ({
-          stageId: item.stageId,
+        dataScoutTaskId: dataScoutTask?.taskId ?? null,
+        sourceRiskTaskId: sourceRiskTask?.taskId ?? null,
+        childTasks: children.map((item) => ({
+          taskId: item.taskId,
+          parentTaskId: item.parentTaskId,
           status: item.status,
-          agentId: item.agentId,
-          executorId: item.executorId,
-          summary: item.summary,
-          output: item.output ?? null,
+          agentIds: item.executionPlan?.steps?.map((step) => step.agentId) ?? [],
         })),
+        checkpoints,
         sourcePageExcerpt: capturedPage?.pageExcerpt ?? null,
         sourcePageHash: capturedPage?.pageExcerptSha256 ?? null,
         candidateReview: sourceReviewCheckpoint?.output?.quantSourceCandidateReview ?? null,
@@ -396,7 +417,7 @@ try {
   assert.equal(afterReload.riskReview?.verificationStatus, "passed");
   assert.deepEqual(afterReload.evolutionArtifacts, [],
     "Reload must preserve the fact that the separate Evolution review has not yet been owner-triggered.");
-  const restoredRecentTask = page.locator(".entity-chat-recent-tasks > div").filter({ hasText: request });
+  const restoredRecentTask = page.locator(`.entity-chat-recent-tasks > div[data-task-id="${afterReload.taskId}"]`);
   const restoredEvolutionAction = restoredRecentTask.getByRole("button", { name: "Load local model to review", exact: true });
   assert.equal(await restoredEvolutionAction.isDisabled(), true,
     "The owner-only Evolution action remains gated after restoring the completed task.");
