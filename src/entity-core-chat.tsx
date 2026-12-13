@@ -3797,7 +3797,7 @@ export function EntityCoreChat() {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
         const currentState = taskState ?? await loadEntityState() ?? createInitialEntityState();
-        const grouped = new Map<string, UniversalEntityExecutionEvent[]>();
+        const grouped = new Map<string, typeof batch>();
         for (const event of batch) {
           const eventTaskId = typeof event.taskId === "string" ? event.taskId : "";
           const persisted = currentState.tasks?.find((item) => item.taskId === eventTaskId);
