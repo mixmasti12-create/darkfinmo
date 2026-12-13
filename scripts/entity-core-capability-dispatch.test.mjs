@@ -6,6 +6,7 @@ import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-co
 import { listBusinessCapabilityAssignments } from "../shared/business-capability-contract.mjs";
 import {
   createEntityCoreCapabilityDispatchPlan,
+  createEntityCoreFinanceNewsChildDispatchPlans,
   createEntityCoreCapabilityExecutor,
   createEntityCoreCapabilityExecutors,
   getEntityCoreCapabilityExecutorId,
@@ -972,4 +973,60 @@ test("Finance & News capability output blocks unsafe and unbounded source manife
     assert.equal(Object.hasOwn(result, "sources"), false);
     assert.equal(Object.hasOwn(result, "acceptedSources"), false);
   });
+});
+
+
+test("Finance & News splits Data Scout and source Risk into bounded child plans while parent waits on coordinator", () => {
+  for (const query of [
+    "Summarize recent market news and official macroeconomic releases.",
+    "Analyze AAPL stock fundamentals and recent market data.",
+  ]) {
+    const rootPlan = createEntityCoreCapabilityDispatchPlan({
+      route: "finance-news-direct-research",
+      capabilityId: "finance-news.direct-research",
+      query,
+    });
+    const split = createEntityCoreFinanceNewsChildDispatchPlans(rootPlan);
+    assert.ok(split);
+    assert.deepEqual(split.dataScoutPlan.steps.map((step) => [
+      step.stepId, step.agentId, step.executorId, step.dependsOn,
+    ]), [["collect-finance-evidence", "data-scout", "entity-core-finance-news", []]]);
+    assert.deepEqual(split.riskAuditorPlan.steps.map((step) => [
+      step.stepId, step.agentId, step.executorId, step.dependsOn,
+    ]), [["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", []]]);
+    assert.equal(split.dataScoutPlan.selectedAgentIds[0], "data-scout");
+    assert.equal(split.riskAuditorPlan.selectedAgentIds[0], "risk-auditor");
+    assert.equal(split.parentPlan.steps.some((step) =>
+      ["collect-finance-evidence", "audit-finance-evidence"].includes(step.stepId)), false);
+    const coordinator = split.parentPlan.steps.find((step) => step.stepId === "coordinate-finance-child-tasks");
+    assert.equal(coordinator.agentId, "commander");
+    assert.equal(coordinator.executorId, "entity-core-finance-news-synthesis");
+    const quant = split.parentPlan.steps.find((step) => step.stepId === "analyze-finance-instrument");
+    if (quant) assert.deepEqual(quant.dependsOn, ["coordinate-finance-child-tasks"]);
+    const synthesis = split.parentPlan.steps.find((step) => step.stepId === "synthesize-finance-report");
+    assert.deepEqual(synthesis.dependsOn, [quant ? "audit-finance-quantitative-output" : "coordinate-finance-child-tasks"]);
+    const allSteps = split.agentDispatchPlan.steps;
+    assert.ok(allSteps.length <= 12);
+    assert.equal(new Set(allSteps.map((step) => step.stepId)).size, allSteps.length);
+  }
+});
+
+test("Finance & News Commander handoff remains on its explicit approval path", () => {
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this macro finance request to Commander for review.",
+  });
+  assert.equal(createEntityCoreFinanceNewsChildDispatchPlans(plan), null);
+});
+
+test("Finance & News child-plan splitter fails closed on altered specialist bindings", () => {
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Summarize recent financial news.",
+  });
+  const tampered = structuredClone(plan);
+  tampered.steps.find((step) => step.stepId === "audit-finance-evidence").executorId = "entity-core-finance-news";
+  assert.throws(() => createEntityCoreFinanceNewsChildDispatchPlans(tampered), /unexpected Data Scout or Risk Auditor plan binding/i);
 });
