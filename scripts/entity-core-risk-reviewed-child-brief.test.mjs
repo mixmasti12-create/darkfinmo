@@ -91,11 +91,11 @@ function fixture() {
     evidenceRefs: ["evidence-1"],
     entityCoreToolInvocation: { invocationId: "risk-invocation", outputHash: hash("risk") },
   };
-  const persistedScoutOutput = structuredClone(dataScoutOutput);
-  delete persistedScoutOutput.entityCoreToolInvocation;
-  const persistedRiskOutput = structuredClone(riskOutput);
-  delete persistedRiskOutput.entityCoreToolInvocation;
-  delete persistedRiskOutput.sourceProvenanceStatus;
+  const persistedScoutOutput = { sources: structuredClone(dataScoutOutput.sources) };
+  const persistedRiskOutput = {
+    sources: structuredClone(riskOutput.acceptedSources),
+    evidenceMemoryIds: [...riskOutput.evidenceRefs],
+  };
   dataScoutTask.capabilityCheckpoints = [{
     stageId: "collect-finance-evidence",
     agentId: "data-scout",
@@ -178,7 +178,15 @@ async function prepareValidHashes(input) {
   const riskReviewOutput = { ...input.riskOutput };
   delete riskReviewOutput.entityCoreToolInvocation;
   input.verifications[0].reviewedOutputHash = await digest(input.dataScoutOutput);
-  input.verifications[0].reviewOutputHash = await digest(riskReviewOutput);
+  input.verifications[0].reviewOutputHash = await digest({
+    reviewSummary: "Risk verification receipt metadata.",
+    reviewerToolOutputHash: input.verifications[0].reviewerToolOutputHash,
+    evidenceRefs: input.verifications[0].evidenceRefs,
+  });
+  input.riskOutput.entityCoreToolInvocation.outputHash = await digest(riskReviewOutput);
+  input.verifications[0].reviewerToolOutputHash = input.riskOutput.entityCoreToolInvocation.outputHash;
+  input.toolInvocations.find((item) => item.invocationId === input.verifications[0].reviewerToolInvocationId).outputHash =
+    input.riskOutput.entityCoreToolInvocation.outputHash;
   return input;
 }
 
@@ -226,6 +234,9 @@ test("child brief rejects stale checkpoints, tampered outputs and non-matching i
     ["stale Data Scout checkpoint", (x) => { x.dataScoutTask.capabilityInputFingerprint = "deadbeef"; }],
     ["tampered Data Scout output", (x) => { x.dataScoutOutput.sources[0].title = "changed"; }],
     ["tampered Risk output", (x) => { x.riskOutput.evidenceRefs = ["other-evidence"]; }],
+    ["persisted Data Scout source differs", (x) => { x.dataScoutTask.capabilityCheckpoints[0].output.sources[0].url = "https://changed.example/filing"; }],
+    ["persisted Risk accepted source differs", (x) => { x.riskTask.capabilityCheckpoints[0].output.sources[0].url = "https://changed.example/filing"; }],
+    ["persisted Risk evidence differs", (x) => { x.riskTask.capabilityCheckpoints[0].output.evidenceMemoryIds[0] = "other-evidence"; }],
     ["wrong tool run", (x) => { x.toolInvocations[0].executionRunId = "wrong-run"; }],
     ["wrong tool account", (x) => { x.toolInvocations[1].accountId = "another-account"; }],
     ["ambiguous scout receipt", (x) => { x.toolInvocations.push({ ...x.toolInvocations[0] }); }],
@@ -272,10 +283,10 @@ test("Risk child cannot rewrite source metadata or duplicate an accepted URL", a
     await t.test(label, async () => {
       const input = fixture();
       mutate(input);
-      const persistedRisk = structuredClone(input.riskOutput);
-      delete persistedRisk.entityCoreToolInvocation;
-      delete persistedRisk.sourceProvenanceStatus;
-      input.riskTask.capabilityCheckpoints[0].output = persistedRisk;
+      input.riskTask.capabilityCheckpoints[0].output = {
+        sources: structuredClone(input.riskOutput.acceptedSources),
+        evidenceMemoryIds: [...input.riskOutput.evidenceRefs],
+      };
       await prepareValidHashes(input);
       await assert.rejects(() => createEntityCoreRiskReviewedChildBrief(input), /Risk-reviewed child brief blocked/);
     });
