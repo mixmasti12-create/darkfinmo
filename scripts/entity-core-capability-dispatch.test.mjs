@@ -1015,7 +1015,7 @@ test("Finance & News Commander handoff remains on its explicit approval path", (
   const plan = createEntityCoreCapabilityDispatchPlan({
     route: "finance-news-direct-research",
     capabilityId: "finance-news.direct-research",
-    query: "Research this stock and hand the result to the Commander for human approval.",
+    query: "Send this macro finance request to Commander for review.",
   });
   assert.equal(createEntityCoreFinanceNewsChildDispatchPlans(plan), null);
 });
