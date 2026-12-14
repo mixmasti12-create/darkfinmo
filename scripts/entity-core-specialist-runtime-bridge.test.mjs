@@ -205,8 +205,14 @@ function makeHarness(overrides = {}) {
       };
     },
     now: () => currentTime,
-    ...overrides,
   };
+  bridgeOptions.tools = { ...bridgeOptions.tools, ...(overrides.tools ?? {}) };
+  bridgeOptions.specialists = { ...bridgeOptions.specialists, ...(overrides.specialists ?? {}) };
+  bridgeOptions.memory = { ...bridgeOptions.memory, ...(overrides.memory ?? {}) };
+  bridgeOptions.workspaces = { ...bridgeOptions.workspaces, ...(overrides.workspaces ?? {}) };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!["tools", "specialists", "memory", "workspaces"].includes(key)) bridgeOptions[key] = value;
+  }
   const bridge = createEntityCoreSpecialistRuntimeBridge(bridgeOptions);
   return {
     records,
