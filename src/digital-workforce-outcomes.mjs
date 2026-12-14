@@ -40,9 +40,13 @@ function metricRows(rows, fields) {
     const agentId = value.agentId;
     if (seen.has(agentId)) throw new Error("Outcome report contains duplicate metrics for " + agentId + ".");
     seen.add(agentId);
-    const displayName = value.displayName === undefined || value.displayName === null
-      ? ROLE_NAMES[agentId]
-      : textValue(value.displayName, ROLE_NAMES[agentId]);
+    if (value.displayName !== undefined && value.displayName !== null
+      && (typeof value.displayName !== "string" || value.displayName.length > 100)) {
+      throw new Error("Outcome report displayName must be a bounded string for " + agentId + ".");
+    }
+    // The canonical role registry owns display labels; report rows cannot
+    // rename an employee in the owner-facing workforce view.
+    const displayName = ROLE_NAMES[agentId];
     return {
       agentId,
       displayName,
@@ -57,7 +61,13 @@ function metricRows(rows, fields) {
 }
 
 function total(rows, key) {
-  return rows.reduce((sum, row) => sum + numberValue(row[key]), 0);
+  return rows.reduce((sum, row) => {
+    const next = sum + numberValue(row[key], key);
+    if (!Number.isSafeInteger(next)) {
+      throw new Error("Outcome report aggregate " + key + " exceeds safe integer precision.");
+    }
+    return next;
+  }, 0);
 }
 
 const NODE_FIELDS = Object.freeze({
@@ -101,7 +111,8 @@ export function normalizeNodeAgentPerformanceReport(value) {
     reviewsPassed: total(agents, "reviewsPassed"),
     reviewsFailed: total(agents, "reviewsFailed"),
     sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Node sampling.sampleMayBeTruncated")
-      || optionalBoolean(outerSampling.sampleMayBeTruncated, "Node outer sampling.sampleMayBeTruncated"),
+      || optionalBoolean(outerSampling.sampleMayBeTruncated, "Node outer sampling.sampleMayBeTruncated")
+      || agents.some((agent) => agent.sampleMayBeTruncated),
     agents,
     interpretation: textValue(value.interpretation, "Node Agent OS reports only its own bounded local ledger."),
   };
@@ -129,7 +140,8 @@ export function normalizeBrowserAgentOutcomeReport(value) {
     unverified: total(agents, "unverified"),
     reviewsPassed: total(agents, "reviewsPassed"),
     reviewsFailed: total(agents, "reviewsFailed"),
-    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Browser sampling.sampleMayBeTruncated"),
+    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Browser sampling.sampleMayBeTruncated")
+      || agents.some((agent) => agent.sampleMayBeTruncated),
     agents,
     interpretation: textValue(value.interpretation, "Browser Agent OS reports only its own IndexedDB ledger."),
   };
@@ -158,7 +170,8 @@ export function normalizeEntityCoreOutcomeReport(value) {
     unverified: numberValue(value.unverifiedCompletedStepCount, "Entity Core unverifiedCompletedStepCount"),
     reviewsPassed: numberValue(value.riskReviewPassedCount, "Entity Core riskReviewPassedCount"),
     reviewsFailed: numberValue(value.riskReviewFailedCount, "Entity Core riskReviewFailedCount"),
-    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Entity Core sampling.sampleMayBeTruncated"),
+    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Entity Core sampling.sampleMayBeTruncated")
+      || agents.some((agent) => agent.sampleMayBeTruncated),
     agents,
     interpretation: textValue(value.interpretation, "Entity Core reports only account-linked records in this browser profile."),
   };
