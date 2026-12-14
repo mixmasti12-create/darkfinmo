@@ -15,14 +15,14 @@
 
 - **PR #697:** [Persist task-scoped Entity Core specialists in owner-bound browser state](https://github.com/mixmasti12-create/darkfinmo/pull/697), branch \`feat/entity-core-specialist-state-adapters-20261215\`, latest head \`0ff2f49e1f33b194f154ed43f3486006eeefea1d\`, based directly on \`aa2f672\`.
 - The PR adds a bounded, owner-scoped registry to the existing Entity Core serialized browser state; preserves factory-issued specialist identity immutability; stores runtime binding metadata separately; enforces root-task / trace / execution-run lineage; persists invocation-budget reservations and digest-only tool receipts; and provides task-private temporary memory/workspace namespaces with evidence-reference validation, revocation and purge on retirement. Tests exercise the existing specialist factory and runtime bridge against the Entity Core host-state adapter.
-- **Verification is pending on the latest PR head.** The preceding head exposed two integration-test fixture errors because the test tool contract IDs were not canonical. Both fixtures were corrected to the existing \`entity-core:public-search\` contract, and a fresh exact-head CI run was started. Do not treat earlier-head results as final.
+- **Verification passed on the latest PR head.** Exact head `0ff2f49e1f33b194f154ed43f3486006eeefea1d` is fully green: DarkFinMo CI (typecheck, tests, build and built-server smoke), browser regression, signed-in owner review, real-source qualification and CircleCI all passed. Earlier fixture failures were corrected. This verifies the persistence/bridge adapter layer; it does not verify live chat dispatch.
 
 **Important limitation:** PR #697 does not yet connect the specialist factory/runtime bridge to the live Entity Core chat/Commander dispatch path. It does not establish that Entity Core can create, assign and execute a temporary specialist from an owner request. P3 is not accepted, and the PR must not be merged or deployed until exact-head CI and subsequent dispatch acceptance pass.
 
 ### Next implementation sequence
 
-1. Finish exact-head CI, browser/workspace and owner-review checks for PR #697; inspect and correct every failure before considering integration.
-2. After the persistence contract passes, build a separate reviewed Commander dispatch integration: create only from reviewed templates, bind only currently registered tools within the permission ceiling, preserve per-invocation authorization and independent Risk review, and retire/purge on every parent-task terminal path.
+1. Keep PR #697 open for review; its exact-head checks passed. Do not merge or deploy until the Commander dispatch acceptance and owner-operated live mission are complete.
+2. With the persistence contract verified, build a separate reviewed Commander dispatch integration: create only from reviewed templates, bind only currently registered tools within the permission ceiling, preserve per-invocation authorization and independent Risk review, and retire/purge on every parent-task terminal path.
 3. Test success, permission denial, unavailable/changed tools, invocation and wall-time exhaustion, cancellation/interruption, expiry, account switch, reload/recovery, Risk veto, concurrent creation and idempotent retirement.
 4. Only then proceed to a signed-in owner-operated mission in the actual website.
 
