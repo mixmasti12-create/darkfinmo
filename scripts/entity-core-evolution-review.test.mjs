@@ -119,7 +119,28 @@ const candidate = {
     questions: ["Does the issuer filing page respond?"],
     evidenceToCollect: ["HTTPS page status and retrieval timestamp"],
     acceptanceCriteria: ["At least one source has a retrieval timestamp"],
+  },const candidate = {
+  title: "Add a source-adapter availability check",
+  observation: "The trace records a failed public-search stage and no usable source was stored.",
+  recommendation: "Check adapter readiness before collecting sources and report an explicit unavailable state.",
+  targetAgentId: "data-scout",
+  sourceReferences: [
+    { type: "trace", id: "event-failed" },
+    { type: "checkpoint", id: "public-search" },
+    { type: "trace", id: "another-task-event" },
+  ],
+  targetedResearchPlan: {
+    objective: "Recheck issuer filings with a verified public endpoint",
+    questions: ["Does the issuer filing page respond?"],
+    evidenceToCollect: ["HTTPS page status and retrieval timestamp"],
+    acceptanceCriteria: ["At least one source has a retrieval timestamp"],
   },
+  expectedEffect: "Reduce repeated research failures caused by unavailable sources.",
+  successMetric: "Compare unsuccessful source attempts per query against a captured pre-change baseline.",
+  riskNote: "A new source could add stale or misleading excerpts without independent corroboration.",
+  testPlan: "Replay bounded query fixtures against unchanged and isolated candidate paths.",
+  rollbackPlan: "Disable the candidate adapter and restore the prior registered source set.",
+  resourceImpact: "Public HTTP only; bounded request and review overhead, no paid service.",
 };
 
 test("Evolution review grounds proposals in the same task and stores a non-executing research brief", async () => {
@@ -155,6 +176,9 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(JSON.stringify(seen).includes("super-secret-value"), false);
   assert.equal(JSON.stringify(seen).includes("javascript:alert(1)"), false);
   assert.equal(JSON.stringify(seen).includes("very-secret-token-value"), false);
+  assert.match(seen[2].messages[1].content, /successMetric/);
+  assert.match(seen[2].messages[1].content, /rollbackPlan/);
+  assert.match(seen[2].messages[1].content, /resourceImpact/);
   assert.equal(result.recommendationCount, 1);
   assert.equal(result.recommendations[0].sourceReferences.length, 2);
   assert.deepEqual(result.recommendations[0].sourceReferences, [
@@ -171,7 +195,18 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(parsedProposal.targetAgentId, "data-scout");
   assert.equal(parsedProposal.riskReviewPassed, true);
   assert.equal(parsedProposal.targetedResearchPlan.objective, "Recheck issuer filings with a verified public endpoint");
-  assert.match(formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content), /Suggested re-research objective:/);
+  assert.equal(parsedProposal.proposalVersion, 2);
+  assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect);
+  assert.equal(parsedProposal.successMetric, candidate.successMetric);
+  assert.equal(parsedProposal.testPlan, candidate.testPlan);
+  assert.equal(parsedProposal.rollbackPlan, candidate.rollbackPlan);
+  const formattedProposal = formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content);
+  assert.match(formattedProposal, /Expected effect:/);
+  assert.match(formattedProposal, /Success metric:/);
+  assert.match(formattedProposal, /Test plan:/);
+  assert.match(formattedProposal, /Rollback plan:/);
+  assert.match(formattedProposal, /Resource impact:/);
+  assert.match(formattedProposal, /Suggested re-research objective:/);
   const preparedPrompt = buildEntityCoreEvolutionResearchPrompt(proposalArtifact.content);
   assert.match(preparedPrompt, /Recheck issuer filings with a verified public endpoint/);
   assert.match(preparedPrompt, /Review it before pressing Send/);
@@ -814,6 +849,12 @@ test("Entity Core five-role Finance & News mission has a separate owner-triggere
         observation: "The completed plan records a distinct UX review and a dependent final Risk report audit.",
         recommendation: "Keep the Commander report hash, UX artifact and final Risk verification linked whenever the report is revised.",
         targetAgentId: "ux-intelligence",
+        expectedEffect: "Reduce report revision errors.",
+        successMetric: "Compare verified report revisions against the recorded baseline.",
+        riskNote: "Extra review metadata could slow report closeout.",
+        testPlan: "Replay the existing completed-report fixture and verify exact lineage.",
+        rollbackPlan: "Restore the prior proposal format and keep report integrity gates unchanged.",
+        resourceImpact: "Local text-only review; no external service or paid resource.",
         sourceReferences: [
           { type: "trace", id: "finance-step-completed-6" },
           { type: "checkpoint", id: evolutionSourceStep },
