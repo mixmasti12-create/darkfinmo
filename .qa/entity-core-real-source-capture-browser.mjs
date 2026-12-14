@@ -97,6 +97,12 @@ await page.addInitScript(() => {
                 observation: "The report retains explicit source-verification caveats and a separate UX review checkpoint.",
                 recommendation: "Keep a concise source-verification gap note adjacent to the owner-facing report review.",
                 targetAgentId: "ux-intelligence",
+                expectedEffect: "Reduce owner-review ambiguity about source-verification gaps.",
+                successMetric: "Count owner-review clarification requests about source verification before and after.",
+                riskNote: "An added caveat could clutter the report and obscure its key findings.",
+                testPlan: "Replay the bounded signed-in owner-review browser fixture against the report.",
+                rollbackPlan: "Remove the added gap note and restore the previous report-review presentation.",
+                resourceImpact: "Local text-only output; no external service or recurring compute cost.",
                 sourceReferences: [
                   { type: "checkpoint", id: "finance-report-ux-review" },
                   { type: "checkpoint", id: "finance-report-published" },

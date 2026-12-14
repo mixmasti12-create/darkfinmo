@@ -120,8 +120,13 @@ const candidate = {
     evidenceToCollect: ["HTTPS page status and retrieval timestamp"],
     acceptanceCriteria: ["At least one source has a retrieval timestamp"],
   },
+  expectedEffect: "Reduce repeated research failures caused by unavailable sources.",
+  successMetric: "Compare unsuccessful source attempts per query against a captured pre-change baseline.",
+  riskNote: "A new source could add stale or misleading excerpts without independent corroboration.",
+  testPlan: "Replay bounded query fixtures against unchanged and isolated candidate paths.",
+  rollbackPlan: "Disable the candidate adapter and restore the prior registered source set.",
+  resourceImpact: "Public HTTP only; bounded request and review overhead, no paid service.",
 };
-
 test("Evolution review grounds proposals in the same task and stores a non-executing research brief", async () => {
   const { task, traceEvents } = fixture({ query: "Research issuer filings api_key=super-secret-value" });
   const seen = [];
@@ -155,6 +160,9 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(JSON.stringify(seen).includes("super-secret-value"), false);
   assert.equal(JSON.stringify(seen).includes("javascript:alert(1)"), false);
   assert.equal(JSON.stringify(seen).includes("very-secret-token-value"), false);
+  assert.match(seen[2].messages[1].content, /successMetric/);
+  assert.match(seen[2].messages[1].content, /rollbackPlan/);
+  assert.match(seen[2].messages[1].content, /resourceImpact/);
   assert.equal(result.recommendationCount, 1);
   assert.equal(result.recommendations[0].sourceReferences.length, 2);
   assert.deepEqual(result.recommendations[0].sourceReferences, [
@@ -171,7 +179,20 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(parsedProposal.targetAgentId, "data-scout");
   assert.equal(parsedProposal.riskReviewPassed, true);
   assert.equal(parsedProposal.targetedResearchPlan.objective, "Recheck issuer filings with a verified public endpoint");
-  assert.match(formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content), /Suggested re-research objective:/);
+  assert.equal(parsedProposal.proposalVersion, 2);
+  assert.equal(parsedProposal.baselineStatus, "not-captured");
+  assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect.slice(0, 48));
+  assert.equal(parsedProposal.successMetric, candidate.successMetric.slice(0, 48));
+  assert.equal(parsedProposal.testPlan.trimEnd(), candidate.testPlan.slice(0, 48).trimEnd());
+  assert.equal(parsedProposal.rollbackPlan, candidate.rollbackPlan.slice(0, 48));
+  const formattedProposal = formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content);
+  assert.match(formattedProposal, /Expected effect:/);
+  assert.match(formattedProposal, /Success metric:/);
+  assert.match(formattedProposal, /Test plan:/);
+  assert.match(formattedProposal, /Rollback plan:/);
+  assert.match(formattedProposal, /Resource impact:/);
+  assert.match(formattedProposal, /Baseline status: not captured/);
+  assert.match(formattedProposal, /Suggested re-research objective:/);
   const preparedPrompt = buildEntityCoreEvolutionResearchPrompt(proposalArtifact.content);
   assert.match(preparedPrompt, /Recheck issuer filings with a verified public endpoint/);
   assert.match(preparedPrompt, /Review it before pressing Send/);
@@ -202,6 +223,28 @@ test("Evolution re-research preparation requires a Risk-passed Data Scout brief 
   const wrongAgent = approved.replace('"a":"data-scout"', '"a":"quant-strategist"');
   assert.equal(buildEntityCoreEvolutionResearchPrompt(wrongAgent), null);
   assert.equal(buildEntityCoreEvolutionResearchPrompt(approved.slice(0, -2)), null);
+});
+
+
+test("Evolution does not ask Risk Auditor to review a proposal that lacks measurable experiment controls", async () => {
+  const { task, traceEvents } = fixture();
+  const incomplete = { ...candidate };
+  delete incomplete.expectedEffect;
+  delete incomplete.successMetric;
+  delete incomplete.riskNote;
+  delete incomplete.testPlan;
+  delete incomplete.rollbackPlan;
+  delete incomplete.resourceImpact;
+  const seen = [];
+  const model = responseModel([
+    { summary: "Task diagnosis.", diagnosticThemes: [] },
+    { summary: "One incomplete improvement suggestion.", recommendations: [incomplete] },
+  ], seen);
+  const result = await runReview({ task, traceEvents, model });
+  assert.equal(result.recommendationCount, 0);
+  assert.equal(seen.length, 2, "Risk Auditor must not be asked to review an incomplete proposal.");
+  assert.equal(result.followUpTasksCreated, 0);
+  assert.equal(result.doctrineActivated, false);
 });
 
 test("unsupported references drop the candidate rather than preserving a cross-task claim", async () => {
@@ -814,6 +857,12 @@ test("Entity Core five-role Finance & News mission has a separate owner-triggere
         observation: "The completed plan records a distinct UX review and a dependent final Risk report audit.",
         recommendation: "Keep the Commander report hash, UX artifact and final Risk verification linked whenever the report is revised.",
         targetAgentId: "ux-intelligence",
+        expectedEffect: "Reduce report revision errors.",
+        successMetric: "Compare verified report revisions against the recorded baseline.",
+        riskNote: "Extra review metadata could slow report closeout.",
+        testPlan: "Replay the existing completed-report fixture and verify exact lineage.",
+        rollbackPlan: "Restore the prior proposal format and keep report integrity gates unchanged.",
+        resourceImpact: "Local text-only review; no external service or paid resource.",
         sourceReferences: [
           { type: "trace", id: "finance-step-completed-6" },
           { type: "checkpoint", id: evolutionSourceStep },
