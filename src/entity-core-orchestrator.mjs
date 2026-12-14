@@ -646,7 +646,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
       }
     }
 
-    if (signal?.aborted && task.status !== "cancelled") finishCancellation();
+    if (signal?.aborted && task.status === "running") finishCancellation();
 
     consumeExecutionBudget();
     if (task.status === "running" && task.steps.every((step) => step.status === "completed")) {
