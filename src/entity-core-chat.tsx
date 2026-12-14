@@ -3681,36 +3681,6 @@ export function EntityCoreChat() {
         }).catch(() => undefined);
       }, 15_000) : null;
 
-      if (!pendingTask && !resumeTaskId) {
-        const gateLabel = executionPlan.approvalGate === "commander-human-review"
-          ? "Commander acceptance is required before a Finance mission is created."
-          : executionPlan.approvalGate === "local-model-opt-in"
-            ? "This route uses the browser-local model only after you load it."
-            : "This route is limited to the user-supplied or explicitly selected read-only inputs.";
-        const planMessage = createEntityChatMessage({
-          role: "assistant",
-          content: [
-            "Execution plan · " + executionPlan.route,
-            "Planned agent roles: " + (trackedTask.executionPlan?.selectedAgentIds ?? ["commander"]).join(", "),
-            ...((trackedTask.executionPlan?.steps ?? executionPlan.plan.steps).map((step, index) => (index + 1) + ". [" + (step.agentId ?? "commander") + "] " + step.instruction)),
-            "Approval boundary: " + gateLabel,
-            "These are planned steps, not completed operations.",
-          ].join("\n"),
-          taskId: trackedTask.taskId,
-          taskStatus: "running",
-          status: "running",
-        });
-        working = { ...working, messages: [...working.messages, planMessage].slice(-200) };
-      } else if (resumeTaskId) {
-        const resumeMessage = createEntityChatMessage({
-          role: "assistant",
-          content: "Resuming this interrupted request with the same task and trace IDs. Earlier saved evidence is retained. Read-only stages without a complete checkpoint may be repeated; any original local files had to be reattached before resuming.",
-          taskId: trackedTask!.taskId,
-          taskStatus: "running",
-          status: "running",
-        });
-        working = { ...working, messages: [...working.messages, resumeMessage].slice(-200) };
-      }
       working = {
         ...working,
         messages: working.messages.map((message) => message.messageId === userMessage.messageId
@@ -10103,11 +10073,6 @@ export function EntityCoreChat() {
                   <strong>{message.role === "assistant" ? "Entity Core" : "You"}</strong>
                   <time>{formatTime(message.createdAt)}</time>
                   {message.modelId && <small>{message.modelId}</small>}
-        {message.role === "assistant" && message.taskId && (
-          <small className="entity-chat-task-ref">
-            Task {message.taskId.slice(0, 14)} · {entityTasks.find((task) => task.taskId === message.taskId)?.status ?? message.taskStatus ?? "recorded"}
-          </small>
-        )}
                 </div>
                 <p>{message.content}</p>
                 {message.role === "assistant" && (
@@ -10137,8 +10102,8 @@ export function EntityCoreChat() {
                   </div>
                 ) : null}
                 {message.sources?.length ? (
-                  <div className="entity-chat-sources">
-                    <strong>Sources retrieved · unverified leads</strong>
+                  <details className="entity-chat-sources">
+                    <summary><strong>Sources ({message.sources.length}) · unverified leads</strong></summary>
                     {message.sources.map((source, index) => (
                       <a href={source.url} target="_blank" rel="noreferrer" key={source.url}>
                         <span>[{index + 1}] {source.title}</span>
@@ -10154,7 +10119,7 @@ export function EntityCoreChat() {
                         ) : <small>Search snippet only · page not retrieved</small>}
                       </a>
                     ))}
-                  </div>
+                  </details>
                 ) : null}
                 {message.role === "assistant" && message.taskId && (() => {
                   const ownerReviewTask = entityTasks.find((item) => item.taskId === message.taskId);
@@ -10216,11 +10181,11 @@ export function EntityCoreChat() {
             </section>
           )}
           {activeTaskTrace.length > 0 && (
-            <section className="entity-chat-execution-trace" aria-label="Task execution trace" aria-live="polite">
-              <div className="entity-chat-execution-trace-head">
+            <details className="entity-chat-execution-trace" aria-label="Task execution trace">
+              <summary className="entity-chat-execution-trace-head">
                 <strong>Task execution</strong>
                 <small>{activeTaskTrace.length} recent events · saved in this browser</small>
-              </div>
+              </summary>
               <ol>
                 {activeTaskTrace.map((event) => (
                   <li key={event.eventId}>
@@ -10237,7 +10202,7 @@ export function EntityCoreChat() {
                   </li>
                 ))}
               </ol>
-            </section>
+            </details>
           )}
           {busy && streamingText ? (
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">

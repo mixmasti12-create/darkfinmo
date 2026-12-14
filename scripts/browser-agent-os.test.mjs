@@ -582,7 +582,7 @@ test("the optional tools console does not interrupt a task owned by the active c
   assert.match(chatSource, /const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId\(\)/);
 });
 
-test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {
+test("Entity Core uses the shared versioned planner and persists its plan without dumping internals into the transcript", async () => {
   const [chat, planner, core] = await Promise.all([
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-planner.mjs"),
@@ -590,9 +590,10 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
   ]);
   assert.match(chat, /await import\("\.\/entity-core-planner\.mjs"\)/);
   assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
-  assert.match(chat, /executionPlan: executionPlan\.plan/);
-  assert.match(chat, /Execution plan · /);
-  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(chat, /executionPlan: executionPlan\.plan/,
+    "The shared planner output remains attached to the canonical task.");
+  assert.doesNotMatch(chat, /Execution plan · |These are planned steps, not completed operations/,
+    "The internal plan is retained in the task ledger, not printed as assistant transcript filler.");
   assert.match(planner, /finance-news-direct-research/);
   assert.match(planner, /produce-analysis-and-scenarios/);
   assert.doesNotMatch(planner, /await-human-acceptance/);

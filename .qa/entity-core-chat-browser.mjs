@@ -56,6 +56,13 @@ async function assertNoHorizontalOverflow() {
   );
 }
 
+async function expandDisclosure(disclosure) {
+  const isOpen = await disclosure.evaluate((element) =>
+    element instanceof HTMLDetailsElement && element.open
+  );
+  if (!isOpen) await disclosure.locator("summary").click();
+}
+
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
@@ -119,6 +126,8 @@ try {
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
+  assert.equal(await trace.evaluate((element) => element.open), false,
+    "Task internals are collapsed by default rather than occupying the main chat view.");
   const retrievalAnswer = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Retrieval-only summary/ }).last();
   await retrievalAnswer.waitFor({ state: "visible" });
@@ -133,6 +142,17 @@ try {
     "The originating chat answer must separately preserve the original-page retrieval timestamp.");
   assert.match(retrievalAnswerText, /Evidence boundary:.*Source claims remain unverified/s,
     "The retrieval-only answer must retain the report's evidence boundary.");
+  assert.doesNotMatch(retrievalAnswerText, /Execution plan ·|Planned agent roles:|Task [a-f0-9]{8,}/i,
+    "The answer-first transcript must not repeat internal plan or task identifiers.");
+  const sourceDisclosure = retrievalAnswer.locator("details.entity-chat-sources");
+  await sourceDisclosure.waitFor({ state: "visible" });
+  assert.equal(await sourceDisclosure.evaluate((element) => element.open), false,
+    "Verbose source metadata stays collapsed until requested.");
+  assert.match(await sourceDisclosure.locator("summary").innerText(), /Sources \(1\) · unverified leads/i);
+  await expandDisclosure(sourceDisclosure);
+  assert.equal(await sourceDisclosure.locator("a").count(), 1,
+    "The full source link remains available when the owner opens source inspection.");
+  await expandDisclosure(trace);
   await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
@@ -189,8 +209,12 @@ try {
   });
   await userRequestMessage.waitFor({ state: "visible" });
   assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
-  await page.locator('[aria-label="Task execution trace"]').waitFor({ state: "visible" });
-  const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
+  const restoredTrace = page.locator('[aria-label="Task execution trace"]');
+  await restoredTrace.waitFor({ state: "visible" });
+  assert.equal(await restoredTrace.evaluate((element) => element.open), false,
+    "Task details return to the compact default after reload.");
+  await expandDisclosure(restoredTrace);
+  const restoredEvents = await restoredTrace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(restoredEvents.some((value) => value.includes("task completed")), "The saved research task trace survives reload.");
 
   // Use an ordinary conversational task to exercise no-model interruption
@@ -200,6 +224,7 @@ try {
     .fill("Explain what a mutex is in one paragraph.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const conversationTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(conversationTrace);
   await conversationTrace.getByText(/General conversation is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   await conversationTrace.getByText(/task waiting/i).last().waitFor({ state: "visible" });
 
@@ -271,6 +296,7 @@ try {
   await recoveryPanel.waitFor({ state: "visible" });
   await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
   const recoveryTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(recoveryTrace);
   await recoveryTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const trace = document.querySelector('[aria-label="Task execution trace"]');
@@ -337,6 +363,7 @@ try {
     .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(financeTrace);
   try {
     await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i)
       .waitFor({ state: "visible", timeout: 15_000 });
@@ -441,6 +468,7 @@ try {
     .fill("Review the UX of this product flow: A user opens the dashboard, selects a data source, grants read-only access, waits for a long-running research task, and returns to the same chat. Assess clarity, consent, accessibility, error recovery, loading states, and mobile navigation.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const uxTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(uxTrace);
   await uxTrace.getByText(/UX Intelligence prepared the six-dimension observation index/i).waitFor({ state: "visible" });
   const uxAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /First-party experience review/i });
@@ -459,6 +487,7 @@ try {
     .fill("Show my recent task history.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const historyTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(historyTrace);
   await historyTrace.getByText(/Task history report is ready for the originating conversation/i).waitFor({ state: "visible" });
   const historyAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Recent Entity Core activity/i });
@@ -490,6 +519,7 @@ try {
     .fill("Summarize the attached meeting notes and identify unresolved risks.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const documentTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(documentTrace);
   await documentTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   // Wait until the user-facing request has fully left its submit callback before simulating a browser crash.
   await page.waitForFunction(() => {
@@ -653,6 +683,7 @@ try {
   }, interruptedDocument.taskId.slice(0, 14));
   await resumeDocumentButton.click();
   const resumedDocumentTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(resumedDocumentTrace);
   await resumedDocumentTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const trace = document.querySelector('[aria-label="Task execution trace"]');
