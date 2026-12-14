@@ -227,6 +227,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
   }
   const now = options.now ?? (() => new Date());
   const bindings = new Map();
+  const attachedOrchestrators = new Map();
 
   async function accountId() {
     const value = await options.getAuthenticatedAccountId();
@@ -637,11 +638,51 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     }
   }
 
-  async function register(specialistOrId) {
-    const result = await bind(specialistOrId);
-    const binding = bindings.get(result.specialistId);
+  function registrationFor(binding) {
     const executor = (input) => executeBinding(binding, input);
-    return Object.freeze({ ...result, executor });
+    return Object.freeze({
+      specialistId: binding.specialist.specialistId,
+      executorId: binding.executorId,
+      bindingId: binding.bindingId,
+      toolContractIds: binding.contracts.map((contract) => contract.contractId),
+      validUntil: binding.validUntil,
+      executor,
+    });
+  }
+
+  async function register(specialistOrId) {
+    const specialistId = typeof specialistOrId === "string"
+      ? requiredText(specialistOrId, "Specialist ID", 150)
+      : requiredText(specialistOrId?.specialistId, "Specialist ID", 150);
+    const existing = bindings.get(specialistId);
+    if (existing) {
+      if (await accountId() !== existing.accountId) throw new Error("Owner account changed after specialist binding.");
+      return registrationFor(existing);
+    }
+    const result = await bind(specialistOrId);
+    return registrationFor(bindings.get(result.specialistId));
+  }
+
+  async function registerWithOrchestrator(orchestrator, specialistOrId) {
+    if (!orchestrator || typeof orchestrator.registerExecutor !== "function"
+      || typeof orchestrator.unregisterExecutor !== "function"
+      || typeof orchestrator.getExecutorIds !== "function") {
+      throw new Error("Specialist orchestrator integration requires register, unregister and executor-list methods.");
+    }
+    const registration = await register(specialistOrId);
+    const existingIds = orchestrator.getExecutorIds();
+    if (!Array.isArray(existingIds)) throw new Error("Universal Entity Core orchestrator returned an invalid executor registry.");
+    if (existingIds.includes(registration.executorId)) {
+      throw new Error("The specialist executor ID is already occupied in this orchestrator.");
+    }
+    const registeredId = orchestrator.registerExecutor(registration.executorId, registration.executor);
+    if (registeredId !== registration.executorId || !orchestrator.getExecutorIds().includes(registration.executorId)) {
+      throw new Error("Universal Entity Core orchestrator did not confirm the specialist executor registration.");
+    }
+    const attached = attachedOrchestrators.get(registration.specialistId) ?? new Set();
+    attached.add(orchestrator);
+    attachedOrchestrators.set(registration.specialistId, attached);
+    return Object.freeze({ ...registration, registeredWithOrchestrator: true });
   }
 
   async function retire(specialistIdInput, reasonInput) {
@@ -702,6 +743,14 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       throw new Error("Specialist retirement remains incomplete until binding and both private stores are confirmed purged.");
     }
     if (await accountId() !== ownerAccountId) throw new Error("Owner account changed during specialist retirement.");
+    const attached = attachedOrchestrators.get(specialistId);
+    if (attached) {
+      for (const orchestrator of attached) {
+        try { orchestrator.unregisterExecutor(executorIdFor(specialistId)); }
+        catch { /* The durable binding is already disabled; stale registry callbacks fail closed. */ }
+      }
+      attachedOrchestrators.delete(specialistId);
+    }
     bindings.delete(specialistId);
     return Object.freeze({ specialistId, retired: true, reason });
   }
@@ -745,6 +794,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
 
   return Object.freeze({
     register,
+    registerWithOrchestrator,
     retire,
     retireForTask,
     retireExpired,
