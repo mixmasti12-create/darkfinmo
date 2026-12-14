@@ -127,8 +127,10 @@ try {
     "The originating chat turn must contain the retrieved source title.");
   assert.match(retrievalAnswerText, /Unverified page excerpt/,
     "The no-model result must expose a clearly labelled excerpt.");
-  assert.match(retrievalAnswerText, /Retrieved: 2026-12-05T12:01:00.000Z/,
-    "The originating chat answer must preserve the page retrieval timestamp.");
+  assert.match(retrievalAnswerText, /Search results retrieved: 2026-12-05T12:00:00.000Z/,
+    "The originating chat answer must preserve the search-discovery timestamp.");
+  assert.match(retrievalAnswerText, /Original page retrieved: 2026-12-05T12:01:00.000Z/,
+    "The originating chat answer must separately preserve the original-page retrieval timestamp.");
   assert.match(retrievalAnswerText, /Evidence boundary:.*Source claims remain unverified/s,
     "The retrieval-only answer must retain the report's evidence boundary.");
   await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
