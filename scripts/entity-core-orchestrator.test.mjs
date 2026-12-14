@@ -898,5 +898,7 @@ test("active-time budget cooperatively aborts an executor and prevents dependent
     "A result returned after the budget abort must not be committed as completed evidence.");
   assert.deepEqual(result.outputs, [],
     "A late executor result must not be published as a successful task output.");
+  assert.equal(result.events.filter((event) => event.type === "task_failed").length, 1,
+    "Budget exhaustion must persist exactly one terminal failure receipt.");
   assert.equal(result.task.steps[1].status, "skipped");
 });
