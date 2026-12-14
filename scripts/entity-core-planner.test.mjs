@@ -415,3 +415,15 @@ test("explicit Quant benchmark commands outrank a pending broad Finance and News
   assert.equal(result.intentResolution.selectionMethod, "explicit-benchmark-command");
   assert.equal(result.shouldResearch, false);
 });
+
+
+test("an explicit connector selection overrides a different pending connector context", () => {
+  const result = planEntityCoreRequest({
+    query: "Inspect the selected repository.",
+    connectorIntent: "github",
+    pendingCapabilityId: "general.render-readonly",
+  }, fixedNow);
+  assert.equal(result.route, "github-readonly");
+  assert.equal(result.capabilityId, "general.github-readonly");
+  assert.equal(result.intentResolution.selectionMethod, "selected-connector");
+});
