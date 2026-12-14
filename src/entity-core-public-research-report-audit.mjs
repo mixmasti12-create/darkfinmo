@@ -76,10 +76,19 @@ export function buildEntityCorePublicResearchReportText(answer, sources = []) {
     const title = cleanText(source.title, "Source title", 220);
     const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
       ? source.publishedAt.trim().slice(0, 80) : "not reported";
-    const retrievedAt = cleanText(source.retrievedAt, "Source retrieval timestamp", 80);
-    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Source retrieval timestamp must be a valid date.");
-    return ["[" + (index + 1) + "] " + title, "URL: " + url,
-      "Published: " + publishedAt, "Retrieved: " + retrievedAt].join("\n");
+    const retrievedAt = cleanText(source.retrievedAt, "Search-result retrieval timestamp", 80);
+    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Search-result retrieval timestamp must be a valid date.");
+    const pageRetrievedAt = typeof source.pageRetrievedAt === "string"
+      && Number.isFinite(Date.parse(source.pageRetrievedAt))
+      ? new Date(source.pageRetrievedAt).toISOString()
+      : null;
+    return [
+      "[" + (index + 1) + "] " + title,
+      "URL: " + url,
+      "Published: " + publishedAt,
+      "Search results retrieved: " + retrievedAt,
+      ...(pageRetrievedAt ? ["Original page retrieved: " + pageRetrievedAt] : []),
+    ].join("\n");
   });
   const sourceSection = sourceLines.length
     ? "Accepted source links (metadata reviewed; claims unverified):\n" + sourceLines.join("\n\n")
