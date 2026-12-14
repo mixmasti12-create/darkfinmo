@@ -393,7 +393,6 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }), allowed, specialist);
       assertLive(specialist, signal, deadline);
 
-      const allowed = new Map(binding.contracts.map((contract) => [contract.contractId, contract]));
       const toolResults = [];
       const receipts = [];
       for (const call of plan.toolCalls) {
