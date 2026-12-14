@@ -351,7 +351,25 @@ test("tool contracts are revalidated against the live registry before invocation
   const h = makeHarness();
   const { bound, step } = await bindDefault(h);
   h.setContracts([{ ...CONTRACT, executable: false, registrationStatus: "disabled" }]);
-  await assert.rejects(bound.executor({ task: TASK, step }), /no longer executable/);
+  await assert.rejects(bound.executor({ task: TASK, step }), /No executable host tool|no longer executable/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("tool contracts are revalidated again after durable budget reservation", async () => {
+  let registryReads = 0;
+  const h = makeHarness({
+    tools: {
+      listContracts: async () => {
+        registryReads += 1;
+        return registryReads >= 3
+          ? [{ ...CONTRACT, executable: false, registrationStatus: "disabled" }]
+          : [CONTRACT];
+      },
+    },
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /No executable host tool|no longer registered/);
+  assert.equal(h.records.reservations.length, 1);
   assert.equal(h.records.toolCalls.length, 0);
 });
 
