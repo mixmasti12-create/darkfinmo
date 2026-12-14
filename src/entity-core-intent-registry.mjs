@@ -159,8 +159,11 @@ function selectionMethod(selected, context) {
  */
 export function resolveEntityCoreIntent(value) {
   const context = normalizeContext(value);
-  const matched = RULES.filter((rule) => rule.matches(context));
+  const matched = RULES.filter((rule) =>
+    rule.ruleId !== "conversation-assistance" && rule.matches(context)
+  );
   const selected = matched[0] ?? RULES[RULES.length - 1];
+  const matchedRules = matched.length ? matched : [selected];
   const pendingCapabilityRecognized = context.pendingCapabilityId === null
     || RULES.some((rule) => rule.capabilityId === context.pendingCapabilityId);
 
@@ -173,8 +176,8 @@ export function resolveEntityCoreIntent(value) {
     domain: selected.domain,
     approvalGate: selected.approvalGate,
     selectionMethod: selectionMethod(selected, context),
-    matchedRuleIds: matched.map((rule) => rule.ruleId),
-    suppressedRuleIds: matched.slice(1).map((rule) => rule.ruleId),
+    matchedRuleIds: matchedRules.map((rule) => rule.ruleId),
+    suppressedRuleIds: matchedRules.slice(1).map((rule) => rule.ruleId),
     pendingCapabilityId: context.pendingCapabilityId,
     pendingCapabilityRecognized,
     secondarySignals: [
