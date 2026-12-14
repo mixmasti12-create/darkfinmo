@@ -10,6 +10,13 @@ export type EntityCoreEvolutionProposalArtifact = {
     evidenceToCollect: string[];
     acceptanceCriteria: string[];
   } | null;
+  proposalVersion: 1 | 2;
+  expectedEffect?: string;
+  successMetric?: string;
+  riskNote?: string;
+  testPlan?: string;
+  rollbackPlan?: string;
+  resourceImpact?: string;
 };
 
 export function parseEntityCoreEvolutionProposalArtifact(content: unknown): EntityCoreEvolutionProposalArtifact | null;
