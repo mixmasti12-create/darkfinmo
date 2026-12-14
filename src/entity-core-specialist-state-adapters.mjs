@@ -514,7 +514,7 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       if (requireDisabledBinding && record.binding?.status !== "disabled") {
         throw new Error("Specialist retirement requires its durable runtime binding to be disabled.");
       }
-      if (!requireDisabledBinding && (input.privateMemoryPurged !== true || input.privateWorkspacePurged !== true)) {
+      if (!requireDisabledBinding && (input.purgePrivateMemory !== true || input.purgePrivateWorkspace !== true || input.requirePurgeConfirmation !== true)) {
         throw new Error("Factory retirement requires explicit private-memory and workspace purge confirmation.");
       }
       const inFlight = record.reservations.some((item) =>
