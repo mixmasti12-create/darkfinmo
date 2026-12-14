@@ -343,10 +343,10 @@ function normalizeSourceAdapters(value, defaults) {
 
 function cleanAdapterText(value, max = 900) {
   return String(value ?? "")
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
-    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);
 }
@@ -360,7 +360,7 @@ function normalizeAdapterResults(value, adapter) {
   for (const raw of value.slice(0, MAX_RESULTS)) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const url = safeHttpUrl(raw.url);
-    const title = cleanText(raw.title, 240);
+    const title = cleanAdapterText(raw.title, 240);
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
     const publication = normalizePublishedDate(raw.publishedDate ?? raw.publishedAt ?? raw.pubDate);
@@ -553,7 +553,7 @@ export function createFreeWebSearchService(options = {}) {
     }
 
     let newsOnlyFallback = false;
-    let provider = "Free public HTML and adapter search";
+    let provider = "Free public HTML search";
     if (mergedByUrl.size === 0) {
       const fallbackAttemptAt = new Date(now()).toISOString();
       try {
