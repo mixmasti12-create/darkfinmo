@@ -894,5 +894,9 @@ test("active-time budget cooperatively aborts an executor and prevents dependent
   assert.equal(secondCalls, 0);
   assert.equal(result.task.executionBudget.activeTimeMs, 1_000);
   assert.equal(result.task.steps[0].status, "failed");
+  assert.equal(result.task.steps[0].output, null,
+    "A result returned after the budget abort must not be committed as completed evidence.");
+  assert.deepEqual(result.outputs, [],
+    "A late executor result must not be published as a successful task output.");
   assert.equal(result.task.steps[1].status, "skipped");
 });
