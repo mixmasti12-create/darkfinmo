@@ -1695,7 +1695,7 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
   assert.deepEqual(bridge.getExecutorIds(), []);
   assert.deepEqual(orchestrator.getExecutorIds(), [],
     "retirement detaches the temporary executor after revoking its durable binding");
-  await factory.retire(specialist.specialistId, "completed");
+  await factory.retire({ specialistId: specialist.specialistId, reason: "completed" });
   assert.equal(h.getState().taskScopedSpecialists[0].retired, true,
     "factory and runtime retirement remain idempotent over the same persisted identity");
 });
