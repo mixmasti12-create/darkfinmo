@@ -1531,7 +1531,7 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
 
   const contract = {
     runtime: "entity-core",
-    contractId: "entity-core:specialist-public-search",
+    contractId: "entity-core:public-search",
     toolId: "public-search",
     capabilityId: "general.public-web-research",
     permissionKeys: ["entity.research.read", "entity.evidence.record"],
@@ -1766,7 +1766,7 @@ test("specialist binding retirement is fenced while a durable tool reservation i
     objective: "Create a temporary specialist to validate retirement fencing.",
     scope: "One task only; no external side effects.",
   });
-  const contractId = "entity-core:specialist-public-search";
+  const contractId = "entity-core:public-search";
   const bridge = createEntityCoreSpecialistRuntimeBridge({
     getAuthenticatedAccountId: async () => SPECIALIST_ACCOUNT,
     tools: {
