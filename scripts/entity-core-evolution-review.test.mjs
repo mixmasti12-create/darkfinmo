@@ -196,6 +196,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(parsedProposal.riskReviewPassed, true);
   assert.equal(parsedProposal.targetedResearchPlan.objective, "Recheck issuer filings with a verified public endpoint");
   assert.equal(parsedProposal.proposalVersion, 2);
+  assert.equal(parsedProposal.baselineStatus, "not-captured");
   assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect.slice(0, 48));
   assert.equal(parsedProposal.successMetric, candidate.successMetric.slice(0, 48));
   assert.equal(parsedProposal.testPlan, candidate.testPlan.slice(0, 48));
@@ -206,6 +207,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.match(formattedProposal, /Test plan:/);
   assert.match(formattedProposal, /Rollback plan:/);
   assert.match(formattedProposal, /Resource impact:/);
+  assert.match(formattedProposal, /Baseline status: not captured/);
   assert.match(formattedProposal, /Suggested re-research objective:/);
   const preparedPrompt = buildEntityCoreEvolutionResearchPrompt(proposalArtifact.content);
   assert.match(preparedPrompt, /Recheck issuer filings with a verified public endpoint/);
