@@ -47,6 +47,12 @@ function bytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 function matchesBinding(specialist, task) {
   return specialist.taskBinding.taskId === task.taskId
     && specialist.taskBinding.traceId === task.traceId
@@ -240,26 +246,28 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
   }
 
   async function loadDefinition(specialistOrId, ownerAccountId) {
-    const specialist = typeof specialistOrId === "string"
+    const loaded = typeof specialistOrId === "string"
       ? await options.specialists.load({ accountId: ownerAccountId, specialistId: requiredText(specialistOrId, "Specialist ID", 150) })
       : specialistOrId;
-    if (!validateEntityCoreTaskScopedSpecialist(specialist)) {
+    if (!validateEntityCoreTaskScopedSpecialist(loaded)) {
       throw new Error("Host persistence returned an invalid task-scoped specialist identity.");
     }
-    if (specialist.lifecycle.status !== "created" || specialist.permissionPolicy.permissionGrantStatus !== "not-granted"
-      || specialist.executionBinding.enabled !== false || specialist.executionBinding.status !== "awaiting-host-runtime-binding") {
+    if (loaded.lifecycle.status !== "created" || loaded.permissionPolicy.permissionGrantStatus !== "not-granted"
+      || loaded.executionBinding.enabled !== false || loaded.executionBinding.status !== "awaiting-host-runtime-binding") {
       throw new Error("Specialist identity is not eligible for a new host runtime binding.");
     }
-    return specialist;
+    return deepFreeze(cloneJson(loaded, "Persisted specialist identity", 16_000));
   }
 
   async function getCurrentContracts(specialist, expectedContracts, expectedAccountId) {
     if (await accountId() !== expectedAccountId) throw new Error("Owner account changed before a specialist tool invocation.");
-    const current = normalizeToolContracts(await options.tools.listContracts({
+    const rows = await options.tools.listContracts({
       accountId: expectedAccountId,
       specialistId: specialist.specialistId,
       capabilityIds: [...specialist.capabilityIds],
-    }), specialist);
+    });
+    if (await accountId() !== expectedAccountId) throw new Error("Owner account changed while the live tool registry was checked.");
+    const current = normalizeToolContracts(rows, specialist);
     const currentById = new Map(current.map((item) => [item.contractId, item]));
     for (const expected of expectedContracts) {
       const refreshed = currentById.get(expected.contractId);
@@ -467,6 +475,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           invocationStatus = "failed";
           toolError = error instanceof Error ? error.message.slice(0, 240) : "Specialist tool failed.";
         }
+        if (await accountId() !== binding.accountId) {
+          throw new Error("Owner account changed while a specialist tool was executing; its result cannot be attached to another account.");
+        }
         const recorded = await options.specialists.recordToolInvocation({
           accountId: binding.accountId,
           specialistId: specialist.specialistId,
@@ -568,6 +579,8 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         });
         if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
           || saved.specialistId !== specialist.specialistId
+          || saved.taskId !== task.taskId || saved.traceId !== task.traceId
+          || saved.executionRunId !== task.executionRunId
           || saved.namespace !== specialist.memoryPolicy.namespace) {
           throw new Error("Specialist private memory write lacks its exact durable namespace receipt.");
         }
@@ -584,6 +597,8 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         });
         if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
           || saved.specialistId !== specialist.specialistId
+          || saved.taskId !== task.taskId || saved.traceId !== task.traceId
+          || saved.executionRunId !== task.executionRunId
           || saved.namespace !== specialist.workspacePolicy.namespace) {
           throw new Error("Specialist private workspace write lacks its exact durable namespace receipt.");
         }
@@ -624,6 +639,30 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     if (reason === "expired" && now().getTime() < Date.parse(active.lifecycle.expiresAt)) {
       throw new Error("A specialist cannot be retired as expired before its expiry time.");
     }
+    const memoryPurge = await options.memory.purge({
+      accountId: ownerAccountId,
+      specialistId,
+      taskBinding: { ...active.taskBinding },
+      namespace: active.memoryPolicy.namespace,
+      requirePurgeConfirmation: true,
+    });
+    if (!memoryPurge || memoryPurge.purged !== true
+      || memoryPurge.accountId !== ownerAccountId || memoryPurge.specialistId !== specialistId
+      || memoryPurge.namespace !== active.memoryPolicy.namespace) {
+      throw new Error("Specialist retirement cannot continue without confirmed private-memory purge.");
+    }
+    const workspacePurge = await options.workspaces.purge({
+      accountId: ownerAccountId,
+      specialistId,
+      taskBinding: { ...active.taskBinding },
+      namespace: active.workspacePolicy.namespace,
+      requirePurgeConfirmation: true,
+    });
+    if (!workspacePurge || workspacePurge.purged !== true
+      || workspacePurge.accountId !== ownerAccountId || workspacePurge.specialistId !== specialistId
+      || workspacePurge.namespace !== active.workspacePolicy.namespace) {
+      throw new Error("Specialist retirement cannot continue without confirmed private-workspace purge.");
+    }
     const retired = await options.specialists.retire({
       accountId: ownerAccountId,
       specialistId,
@@ -643,6 +682,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       || retired.executionRunId !== active.taskBinding.executionRunId) {
       throw new Error("Specialist retirement remains incomplete until binding and both private stores are confirmed purged.");
     }
+    if (await accountId() !== ownerAccountId) throw new Error("Owner account changed during specialist retirement.");
     bindings.delete(specialistId);
     return Object.freeze({ specialistId, retired: true, reason });
   }
@@ -674,9 +714,11 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     if (!Array.isArray(active) || active.length > 500) {
       throw new Error("Host persistence returned an invalid active specialist set for expiry processing.");
     }
+    if (active.some((item) => !validateEntityCoreTaskScopedSpecialist(item))) {
+      throw new Error("Expiry processing found a malformed active specialist identity; no record was silently skipped.");
+    }
     const current = now().getTime();
-    const expired = active.filter((item) => validateEntityCoreTaskScopedSpecialist(item)
-      && current >= Date.parse(item.lifecycle.expiresAt));
+    const expired = active.filter((item) => current >= Date.parse(item.lifecycle.expiresAt));
     const results = [];
     for (const specialist of expired) results.push(await retire(specialist.specialistId, "expired"));
     return results;
