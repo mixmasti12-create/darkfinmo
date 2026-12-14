@@ -1695,6 +1695,9 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
   assert.deepEqual(bridge.getExecutorIds(), []);
   assert.deepEqual(orchestrator.getExecutorIds(), [],
     "retirement detaches the temporary executor after revoking its durable binding");
+  await factory.retire(specialist.specialistId, "completed");
+  assert.equal(h.getState().taskScopedSpecialists[0].retired, true,
+    "factory and runtime retirement remain idempotent over the same persisted identity");
 });
 
 test("task-scoped specialist quotas remain atomic across independent factory instances and fail closed on mismatched task lineage", async () => {
@@ -1808,6 +1811,6 @@ test("specialist binding retirement is fenced while a durable tool reservation i
     /binding is revoked and in-flight work is fenced/,
   );
   assert.equal(h.getState().taskScopedSpecialists[0].binding.status, "enabled");
-  assert.equal(h.getState().taskScopedSpecialistMemory ?? [], undefined);
-  assert.equal(h.getState().taskScopedSpecialistWorkspaces ?? [], undefined);
+  assert.equal(h.getState().taskScopedSpecialistMemory, undefined);
+  assert.equal(h.getState().taskScopedSpecialistWorkspaces, undefined);
 });
