@@ -618,6 +618,28 @@ test("retirement refuses to purge while the host cannot confirm in-flight execut
   assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
 });
 
+test("private-store purge receipts must match the exact specialist task, trace and run", async () => {
+  const h = makeHarness({
+    memory: {
+      purge: async (input) => ({
+        purged: true,
+        accountId: input.accountId,
+        specialistId: input.specialistId,
+        taskId: "another-task",
+        traceId: input.taskBinding.traceId,
+        executionRunId: input.taskBinding.executionRunId,
+        namespace: input.namespace,
+      }),
+    },
+  });
+  const { bound } = await bindDefault(h);
+  await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /confirmed private-memory purge/);
+  assert.equal(h.records.disables.length, 1);
+  assert.equal(h.records.workspacePurges.length, 0);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+  assert.equal(h.records.retirements.length, 0);
+});
+
 test("a confirmed revocation removes local executor before a failed private-store purge", async () => {
   const h = makeHarness({
     memory: {
