@@ -212,7 +212,7 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
     await options.updateState(async (state) => {
       const { task } = assertTask(state, accountId, binding, true);
       if (task.status !== "running") throw new Error("Specialist creation requires a running Commander parent task.");
-      const records = taskScopedRecords(state);
+      const records = [...taskScopedRecords(state)];
       if (records.some((record) => record.specialist?.specialistId === specialist.specialistId)) {
         throw new Error("Specialist identity ID already exists in the durable registry.");
       }
@@ -353,7 +353,8 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       const nextRecord = {
         ...record,
         invocationCount,
-        reservations: [...record.reservations, reservation].slice(-MAX_TOOL_RECEIPTS),
+        reservations: [...reservations.map((item) => item.status === "reserved"
+          ? { ...item, status: "interrupted", completedAt: nowIso() } : item), reservation].slice(-MAX_TOOL_RECEIPTS),
         updatedAt: nowIso(),
       };
       const records = taskScopedRecords(state).map((item) => item === record ? nextRecord : item);
@@ -506,6 +507,9 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       if (!sameBinding(record.specialist.taskBinding, binding)) throw new Error("Specialist retirement has a mismatched task binding.");
       if (requireDisabledBinding && record.binding?.status !== "disabled") {
         throw new Error("Specialist retirement requires its durable runtime binding to be disabled.");
+      }
+      if (!requireDisabledBinding && (input.privateMemoryPurged !== true || input.privateWorkspacePurged !== true)) {
+        throw new Error("Factory retirement requires explicit private-memory and workspace purge confirmation.");
       }
       const inFlight = record.reservations.some((item) =>
         validateReservationShape(item) && item.status === "reserved" && Date.parse(item.expiresAt) > options.now().getTime());
@@ -710,7 +714,10 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       recordToolInvocation,
       disableBinding,
       retire: (input) => retireSpecialistRecord(input, true),
-      retireSpecialist: (input) => retireSpecialistRecord(input, false),
+      retireSpecialist: async (input) => retireSpecialistRecord({
+        ...input,
+        accountId: input.accountId ?? await currentAccount(),
+      }, false),
     }),
     memory: Object.freeze({
       read: (input) => readPrivate(input, "memory"),
