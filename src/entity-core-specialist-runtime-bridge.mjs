@@ -135,11 +135,15 @@ function normalizeMemoryEntries(value, allowedEvidenceRefs) {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error("Specialist memory entry " + (index + 1) + " is invalid.");
     }
+    const evidenceRefs = idList(item.evidenceRefs ?? [], "Specialist memory evidence references", 8);
+    if (evidenceRefs.some((reference) => !allowedEvidenceRefs.has(reference))) {
+      throw new Error("Specialist memory may reference only recorded tool receipts.");
+    }
     const entry = {
       title: requiredText(item.title, "Specialist memory title", 120),
       content: requiredText(item.content, "Specialist memory content", 1_000),
       source: requiredText(item.source ?? "specialist-task", "Specialist memory source", 100),
-      evidenceRefs: idList(item.evidenceRefs ?? [], "Specialist memory evidence references", 8),
+      evidenceRefs,
     };
     if (bytes(entry) > MAX_MEMORY_ENTRY_BYTES) throw new Error("Specialist memory entry exceeds its byte limit.");
     return entry;
@@ -155,10 +159,14 @@ function normalizeWorkspaceEntries(value, allowedEvidenceRefs) {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error("Specialist workspace entry " + (index + 1) + " is invalid.");
     }
+    const evidenceRefs = idList(item.evidenceRefs ?? [], "Specialist workspace evidence references", 8);
+    if (evidenceRefs.some((reference) => !allowedEvidenceRefs.has(reference))) {
+      throw new Error("Specialist workspace may reference only recorded tool receipts.");
+    }
     const entry = {
       title: requiredText(item.title, "Specialist workspace title", 120),
       content: requiredText(item.content, "Specialist workspace content", 2_500),
-      evidenceRefs: idList(item.evidenceRefs ?? [], "Specialist workspace evidence references", 8),
+      evidenceRefs,
     };
     if (bytes(entry) > MAX_WORKSPACE_ENTRY_BYTES) throw new Error("Specialist workspace entry exceeds its byte limit.");
     return entry;
