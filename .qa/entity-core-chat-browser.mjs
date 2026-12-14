@@ -119,9 +119,19 @@ try {
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
-  await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
-  // The status message can render before the asynchronous trace projection catches up.
-  await trace.getByText(/task waiting/i).first().waitFor({ state: "visible" });
+  const retrievalAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Retrieval-only summary/ }).last();
+  await retrievalAnswer.waitFor({ state: "visible" });
+  const retrievalAnswerText = await retrievalAnswer.innerText();
+  assert.match(retrievalAnswerText, /Mutex locks — programming guide/,
+    "The originating chat turn must contain the retrieved source title.");
+  assert.match(retrievalAnswerText, /Unverified page excerpt/,
+    "The no-model result must expose a clearly labelled excerpt.");
+  assert.match(retrievalAnswerText, /Retrieved: 2026-12-05T12:01:00.000Z/,
+    "The originating chat answer must preserve the page retrieval timestamp.");
+  assert.match(retrievalAnswerText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The retrieval-only answer must retain the report's evidence boundary.");
+  await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
   assert.equal(researchPageCalls, 1, "Data Scout retrieves the selected page through the deterministic page-reader fixture.");
@@ -142,10 +152,9 @@ try {
       && event.toolId === "entity-core-public-research-synthesis"
       && event.agentId === "commander"),
   "Commander must execute a separate synthesis step after Risk Auditor.");
-  assert.ok(publicResearchDispatch?.events.some((event) =>
-    event.eventType === "task_waiting" || event.eventType === "task_waiting_for_input"),
-  "The persisted task ledger must record its real waiting disposition: "
-    + JSON.stringify(publicResearchDispatch?.events.map((event) => event.eventType) ?? []));
+  assert.ok(publicResearchDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "The public research task must complete after the no-model retrieval report passes Risk review: "
+      + JSON.stringify(publicResearchDispatch?.events.map((event) => event.eventType) ?? []));
   const searchCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "public-search");
   assert.equal(searchCheckpoint?.output?.sources?.[0]?.pageStatus, "retrieved-unverified",
     "The browser test exercises captured page text, not a search-snippet-only record.");
@@ -156,17 +165,17 @@ try {
   assert.equal(riskCheckpoint?.output?.audit?.sourceClaimsIndependentlyVerified, false,
     "Source metadata checks must not be represented as proof that external claims are true.");
 
-  await trace.getByText(/task waiting/i).first().waitFor({ state: "visible" });
+  await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
   assert.ok(eventTypes.some((value) => value.includes("task started")), "Trace records task start.");
   assert.ok(eventTypes.some((value) => value.includes("step started")), "Trace records executor start.");
-  assert.ok(eventTypes.some((value) => value.includes("task waiting")), "Trace records the real waiting state.");
+  assert.ok(eventTypes.some((value) => value.includes("task completed")), "Trace records successful Risk-gated publication.");
   assert.ok(eventTypes.some((value) => value.includes("capability progress")), "Trace records in-handler checkpoints.");
 
   const recentActivity = page.locator(".entity-chat-recent-tasks");
   await recentActivity.waitFor({ state: "visible" });
-  assert.match(await recentActivity.innerText(), /waiting-for-input/i, "The task ledger preserves the waiting status.");
+  assert.match(await recentActivity.innerText(), /completed/i, "The task ledger preserves the completed research disposition.");
 
   await assertNoHorizontalOverflow();
 
@@ -180,7 +189,17 @@ try {
   assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
   await page.locator('[aria-label="Task execution trace"]').waitFor({ state: "visible" });
   const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
-  assert.ok(restoredEvents.some((value) => value.includes("task waiting")), "The saved task trace survives reload.");
+  assert.ok(restoredEvents.some((value) => value.includes("task completed")), "The saved research task trace survives reload.");
+
+  // Use an ordinary conversational task to exercise no-model interruption
+  // recovery separately; public research itself now completes from retrieved
+  // evidence without requiring the local model.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Explain what a mutex is in one paragraph.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const conversationTrace = page.locator('[aria-label="Task execution trace"]');
+  await conversationTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  await conversationTrace.getByText(/task waiting/i).last().waitFor({ state: "visible" });
 
   // Simulate a browser/app interruption after a durable checkpoint, then use
   // the explicit recovery control in the same originating conversation.
@@ -294,16 +313,14 @@ try {
   assert.equal(persistedResume.taskId, interrupted.taskId, "Recovery keeps the original task ID.");
   assert.equal(persistedResume.traceId, interrupted.traceId, "Recovery keeps the original trace ID.");
   assert.equal(persistedResume.conversationId, interrupted.conversationId, "Recovery stays in the originating conversation.");
-  assert.equal(persistedResume.status, "waiting-for-input", "The request parks truthfully again because no local model was loaded.");
+  assert.equal(persistedResume.status, "waiting-for-input", "The ordinary conversational request parks truthfully because no local model was loaded.");
   assert.equal(persistedResume.resumeAttempts, 1, "The explicit retry is counted.");
   assert.equal(persistedResume.matchingTaskCount, 1, "Recovery does not create a duplicate task record.");
   assert.ok(persistedResume.orderedSequences.every((value, index, all) => index === 0 || value > all[index - 1]),
     "Execution event sequence remains strictly increasing across recovery.");
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
-  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "public-search")?.status, "completed",
-    "Completed public-search output remains reusable after interruption.");
   assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "evidence-ledger")?.status, "completed",
-    "Completed evidence-ledger output remains linked after interruption.");
+    "Completed evidence-ledger checkpoint remains linked after interruption.");
   assert.equal(researchSearchCalls, 1, "Resume reuses the completed public-search output instead of issuing a duplicate read.");
 
   // A new conversation must not display another conversation's execution events.
