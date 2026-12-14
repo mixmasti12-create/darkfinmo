@@ -15,7 +15,6 @@ export type EntityCoreIntentSelectionMethod =
   | "selected-connector"
   | "explicit-benchmark-command"
   | "attached-file-context"
-  | "pending-document-capability"
   | "finance-domain-context"
   | "ticker-symbol-pattern"
   | "owner-research-setting"
