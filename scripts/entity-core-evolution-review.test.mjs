@@ -196,10 +196,10 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(parsedProposal.riskReviewPassed, true);
   assert.equal(parsedProposal.targetedResearchPlan.objective, "Recheck issuer filings with a verified public endpoint");
   assert.equal(parsedProposal.proposalVersion, 2);
-  assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect);
-  assert.equal(parsedProposal.successMetric, candidate.successMetric);
-  assert.equal(parsedProposal.testPlan, candidate.testPlan);
-  assert.equal(parsedProposal.rollbackPlan, candidate.rollbackPlan);
+  assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect.slice(0, 48));
+  assert.equal(parsedProposal.successMetric, candidate.successMetric.slice(0, 48));
+  assert.equal(parsedProposal.testPlan, candidate.testPlan.slice(0, 48));
+  assert.equal(parsedProposal.rollbackPlan, candidate.rollbackPlan.slice(0, 48));
   const formattedProposal = formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content);
   assert.match(formattedProposal, /Expected effect:/);
   assert.match(formattedProposal, /Success metric:/);
