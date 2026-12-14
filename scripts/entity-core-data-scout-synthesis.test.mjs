@@ -6,6 +6,7 @@ import {
 } from "../src/entity-core-data-scout-synthesis.mjs";
 import {
   buildEntityCorePublicResearchRetrievalSummary,
+  buildEntityCorePublicResearchReportText,
 } from "../src/entity-core-public-research-report-audit.mjs";
 
 const sources = [
@@ -127,6 +128,15 @@ test("public retrieval summary is useful without a loaded model and never upgrad
   assert.match(summary, /not a model-generated factual synthesis/);
   assert.match(summary, /claim truth/);
   assert.match(summary, /Research warning:/);
+  const report = buildEntityCorePublicResearchReportText(summary, [{
+    title: "Government battery recycling programme",
+    url: "https://agency.example/batteries",
+    publishedAt: "2026-12-01",
+    retrievedAt: "2026-12-05T12:00:00.000Z",
+    pageRetrievedAt: "2026-12-05T12:01:00.000Z",
+  }]);
+  assert.match(report, /Search results retrieved: 2026-12-05T12:00:00.000Z/);
+  assert.match(report, /Original page retrieved: 2026-12-05T12:01:00.000Z/);
 });
 
 test("public retrieval summary clearly reports empty retrieval and enforces its bounds", () => {
