@@ -321,7 +321,7 @@ try {
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
   assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "evidence-ledger")?.status, "completed",
     "Completed evidence-ledger checkpoint remains linked after interruption.");
-  assert.equal(researchSearchCalls, 1, "Resume reuses the completed public-search output instead of issuing a duplicate read.");
+  assert.equal(researchSearchCalls, 1, "Recovering the separate conversation task must not issue an additional public search.");
 
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
