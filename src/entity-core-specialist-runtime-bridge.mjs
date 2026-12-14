@@ -487,6 +487,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           || typeof recorded.receiptId !== "string" || !recorded.receiptId.trim()) {
           throw new Error("A specialist tool invocation lacks its exact durable task-bound receipt.");
         }
+        if (recorded.invocationCount !== reservation.invocationCount) {
+          throw new Error("Specialist tool receipt does not match its durable invocation-budget reservation.");
+        }
         if (invocationStatus !== "succeeded") {
           throw new Error("Specialist tool " + contract.toolId + " failed; its failure receipt was preserved.");
         }
@@ -519,8 +522,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }
       const summary = requiredText(synthesized.summary, "Specialist deliverable summary", 800);
       const result = object(synthesized.result, "Specialist deliverable", specialist.resourceLimits.maxOutputBytes);
-      memoryEntries = normalizeMemoryEntries(synthesized.memoryEntries);
-      workspaceEntries = normalizeWorkspaceEntries(synthesized.workspaceEntries);
+      const allowedEvidenceRefs = new Set(receipts.map((item) => item.receiptId));
+      memoryEntries = normalizeMemoryEntries(synthesized.memoryEntries, allowedEvidenceRefs);
+      workspaceEntries = normalizeWorkspaceEntries(synthesized.workspaceEntries, allowedEvidenceRefs);
       const proposed = { summary, result, memoryEntries, workspaceEntries };
       totalOutputBytes += bytes(proposed);
       if (totalOutputBytes > specialist.resourceLimits.maxOutputBytes) {
@@ -553,7 +557,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       assertLive(specialist, signal, deadline);
 
       if (memoryEntries.length) {
-        await options.memory.append({
+        const saved = await options.memory.append({
           accountId: binding.accountId,
           specialistId: specialist.specialistId,
           taskBinding: { ...specialist.taskBinding },
@@ -561,9 +565,14 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           entries: memoryEntries,
           evidenceRefs: receipts.map((item) => item.receiptId),
         });
+        if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
+          || saved.specialistId !== specialist.specialistId
+          || saved.namespace !== specialist.memoryPolicy.namespace) {
+          throw new Error("Specialist private memory write lacks its exact durable namespace receipt.");
+        }
       }
       if (workspaceEntries.length) {
-        await options.workspaces.append({
+        const saved = await options.workspaces.append({
           accountId: binding.accountId,
           specialistId: specialist.specialistId,
           taskBinding: { ...specialist.taskBinding },
@@ -572,6 +581,11 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           entries: workspaceEntries,
           evidenceRefs: receipts.map((item) => item.receiptId),
         });
+        if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
+          || saved.specialistId !== specialist.specialistId
+          || saved.namespace !== specialist.workspacePolicy.namespace) {
+          throw new Error("Specialist private workspace write lacks its exact durable namespace receipt.");
+        }
       }
       assertLive(specialist, signal, deadline);
       return {
