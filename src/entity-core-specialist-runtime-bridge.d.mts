@@ -136,6 +136,21 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
       receiptId: string;
       invocationCount: number;
     }>;
+    disableBinding(input: {
+      accountId: string;
+      specialistId: string;
+      taskBinding: EntityCoreTaskScopedSpecialist["taskBinding"];
+      requireFutureInvocationRevocation: true;
+      requireNoInFlightExecutions: true;
+    }): Promise<{
+      disabled: boolean;
+      noInFlightExecutions: boolean;
+      accountId: string;
+      specialistId: string;
+      taskId: string;
+      traceId: string;
+      executionRunId: string;
+    }>;
     retire(input: {
       accountId: string;
       specialistId: string;
