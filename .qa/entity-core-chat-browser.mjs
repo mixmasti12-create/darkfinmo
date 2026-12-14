@@ -114,7 +114,7 @@ try {
   assert.match(modelStatus, /No model loaded/i, "A fresh browser profile should not silently start a local model.");
 
   await page.getByRole("textbox", { name: "Message Entity Core" })
-    .fill("Research mutex locks in programming and cite sources.");
+    .fill("Search for mutex locks in programming and cite sources.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const trace = page.locator('[aria-label="Task execution trace"]');
@@ -174,7 +174,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   const userRequestMessage = page.locator(".entity-chat-message.is-user").filter({
-    hasText: "Research mutex locks in programming and cite sources.",
+    hasText: "Search for mutex locks in programming and cite sources.",
   });
   await userRequestMessage.waitFor({ state: "visible" });
   assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");

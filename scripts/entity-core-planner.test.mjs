@@ -21,6 +21,20 @@ test("planner selects public research and records provenance steps for an explic
   assert.ok(result.plan.steps.some((step) => step.stepId === "preserve-provenance"));
 });
 
+test("planner recognizes plain search and search-for wording as explicit public research", () => {
+  for (const query of [
+    "Search for battery recycling developments",
+    "Please search battery recycling developments",
+    "Search the web for public transport accessibility research",
+    "Search for recent public information about ocean plastics",
+  ]) {
+    const result = planEntityCoreRequest({ query }, fixedNow);
+    assert.equal(result.domain, "general", query);
+    assert.equal(result.route, "public-web-research", query);
+    assert.equal(result.shouldResearch, true, query);
+  }
+});
+
 test("planner runs Finance & News research directly instead of waiting for an unstarted Commander mission", () => {
   const result = planEntityCoreRequest({
     query: "Summarize the latest RBI monetary policy decision",
