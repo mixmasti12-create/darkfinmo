@@ -1,3 +1,31 @@
+## Verified production release and Entity Core chat-result update — 14 December 2026
+
+**GitHub main:** `2abad9b6c4c9abc0077e350c2e6d1626329a64cf` (PR #691).
+**Production:** Render `darkfinmo-production` is `live` on this exact SHA, deployment [`dep-dcfo70afngtc73fmhdbg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfo70afngtc73fmhdbg), released 14 December 2026 at 05:51:35 UTC. The existing Free Singapore service remains on `main`, one instance, `autoDeploy=yes`, `autoDeployTrigger=checksPass`.
+
+### Newly merged work
+
+- **PR #691 — answer-first Entity Core chat:** merged as `2abad9b6c4c9abc0077e350c2e6d1626329a64cf`. Removed the full execution-plan/resume boilerplate from permanent assistant messages and removed repeated internal task IDs/status labels from answer headers. Source metadata and the complete task execution trace are now compact disclosures that owners can open when needed. Task identity, plans, events, checkpoints, evidence, Risk review and the task ledger remain persisted and unchanged.
+- **PR #692 — bounded public-search response:** merged immediately before #691 as `f6d72ef5fc05a2f0bb62fff01c3aae20fca6996a`. The DuckDuckGo HTML fallback now uses the shared 1 MB upstream response reader and cancels declared oversized bodies before buffering. This did not add a provider, API key, paid dependency or alter the existing SearXNG/DuckDuckGo/Google News RSS fallback policy.
+
+### Verification evidence
+
+PR #691 exact head `afa0ed6a6f27a17edfe9b6c39a1aef8f76ca80b6` passed DarkFinMo CI, full browser/workspace/account checks, answer-first chat/public-research/recovery browser acceptance, real-source five-specialist/Evolution qualification, signed-in owner-review acceptance and CircleCI. Post-merge checks on main `2abad9b` also passed: DarkFinMo CI including typecheck, repository tests, build, built-server smoke and full Chromium regression; the complete browser/workspace/account suite; real SEC-source five-specialist/Evolution qualification; GitLab backup mirror; and CircleCI. The answer-first chat browser test passed both on the PR head and after merge on main.
+
+PR #692 exact head `acc3fa4b866a167c97f6248fc01c0cececfd6ff8` passed DarkFinMo CI, the full browser regression, isolated Agent OS Function package validation and CircleCI. The post-merge main workflows passed again after #691.
+
+Render recorded a successful build, the exact checked-out release-manifest SHA `2abad9b`, built-server smoke success, application startup and `deploy_ended: succeeded`. Production is confirmed live; this is not merely a merged-PR or build-success claim.
+
+### Current acceptance state and next work
+
+P0 chat-result presentation is implemented, automated, merged and live. P1 free/public search response bounding is implemented, tested, merged and live. This does **not** establish that all research providers are continuously available or that search-result claims are factually verified; source discovery, page capture, independent claim verification and rights review remain distinct.
+
+Proceed to **P2 — Entity Core as an intelligence and execution engine**, preserving the current Universal Agent Runtime and single website architecture. Open PR #686 (per-task execution budgets) is not merge-ready: it is based on an old mainline snapshot, GitHub reports it non-mergeable, and its earlier exact-head CI exposed an active-time budget test where an executor returned as completed instead of being marked failed after the budget abort. Reconcile its implementation with current main, repair the abort/terminal-state handling, and rerun all exact-head checks before integration. Do not merge the stale branch unchanged.
+
+The remaining major owner-acceptance gates are unchanged: one signed-in human Finance & News session using an actually loaded and attested browser-local model; real owner inspection of specialist task/evidence/Risk/Quant/UX/publication/Evolution lineage; physical host/power-loss and second-device encrypted recovery; settled Quant cohorts; and measured Evolution improvement. L3/L4 autonomy, recurring schedules and hosted workers remain uncommissioned. Evolution remains advisory and owner-triggered. No paid service, real-money trading or paper-trading workflow is introduced.
+
+---
+
 ## Current execution directive — 14 December 2026
 
 The authoritative product requirements and execution order are in [ENTITY CORE INTELLIGENCE PLATFORM EXECUTION PLAN](ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md). Read it before selecting work. Public practitioner research and safe benchmarking are governed by [the research protocol](ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md); use it to inform P1/P5 and the relevant employee work, not as a separate application or autonomous agent programme. The existing daily ChatGPT Continue DarkFinMo task is the development cadence; no DarkFinMo-hosted recurring job is enabled. The first implementation target is P0: trace and fix the chat search/research result path so the useful answer appears in the same Entity Core conversation, not as unrelated status panels. Continue provider-independent free-first retrieval, governed runtime intelligence and on-demand specialist creation in dependency-aware parallel workstreams. The six core employees remain permanent; Evolution is the governed meta-learning employee; dynamic specialists are bounded and task-scoped. The signed-in owner verification is the final P9 phase and must not block earlier source-side implementation or automated tests. Do not claim this plan is implemented merely because it is documented.
