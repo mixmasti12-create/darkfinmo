@@ -1,3 +1,7 @@
+## Authoritative Entity Core intelligence-platform plan — 14 December 2026
+
+The current product objective, chat-first result requirements, free-first execution strategy, six permanent employees plus governed on-demand specialists, Evolution process, phased acceptance gates and daily execution cadence are defined in [the Entity Core Intelligence Platform Execution Plan](docs/ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md). This plan supersedes older product-direction statements where they conflict, while retaining compatible architecture and safety constraints. Read it at the start of every continuation. Its final phase is the signed-in owner verification; do not request owner sign-in before source-side work and automated validation are complete.
+
 ## Verified mainline and Digital Workforce update — 13 December 2026
 
 **Current GitHub main:** `9f78ee26f6d1f63ef36d895d5580261dde5d06e3` (PR #676).
