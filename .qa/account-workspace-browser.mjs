@@ -825,6 +825,19 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
   return task;
 }
 
+
+async function waitForConnectorTaskTerminal(page, capabilityId, requestText, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = null;
+  while (Date.now() < deadline) {
+    latest = await latestConnectorTask(page, capabilityId, requestText);
+    if (latest && !["created", "planned", "running"].includes(latest.status)) return latest;
+    await page.waitForTimeout(250);
+  }
+  throw new Error("Entity Core task did not reach a terminal or waiting disposition within " + timeoutMs
+    + "ms: " + JSON.stringify(latest && { taskId: latest.taskId, status: latest.status, summary: latest.summary }));
+}
+
 async function submitCodingConversation(page, prompt, { expectResearch = false } = {}) {
   const priorFinanceRequests = financeRequests.length;
   const priorConnectorRequests = connectorRequests.length;
@@ -939,7 +952,7 @@ async function submitFinanceChat(page, prompt) {
   assert.doesNotMatch(responseText, /load a local model|generative model is not loaded/i,
     "Finance & News deterministic reporting must not be blocked by local model readiness.");
 
-  const task = await latestConnectorTask(page, "finance-news.direct-research", prompt);
+  const task = await waitForConnectorTaskTerminal(page, "finance-news.direct-research", prompt);
   assert.ok(task, "Finance & News must retain the original Entity Core task.");
   assert.equal(task.status, "completed", "The dedicated Finance & News handler must complete its deterministic report.");
   assert.equal(task.childTasks.length, 2,
