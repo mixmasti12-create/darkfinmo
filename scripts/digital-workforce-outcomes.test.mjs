@@ -219,3 +219,48 @@ test("outcome normalizers retain backward-compatible defaults for omitted option
   assert.equal(node.riskVerified, 0);
   assert.equal(node.sampleMayBeTruncated, false);
 });
+
+
+test("outcome reports preserve canonical employee labels and aggregate per-employee truncation", () => {
+  const node = normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 1,
+      agentMetrics: [agentMetric("data-scout", {
+        displayName: "Commander",
+        sampleMayBeTruncated: true,
+      })],
+    },
+  });
+  assert.equal(node.agents[0].displayName, "Data Scout");
+  assert.equal(node.sampleMayBeTruncated, true);
+
+  const browser = normalizeBrowserAgentOutcomeReport({
+    runtime: "browser-agent-os",
+    scope: "finance_only",
+    agentMetrics: [agentMetric("quant-strategist", { sampleMayBeTruncated: true })],
+  });
+  assert.equal(browser.sampleMayBeTruncated, true);
+
+  const entity = normalizeEntityCoreOutcomeReport({
+    status: "available",
+    runtime: "entity-core",
+    agentMetrics: [agentMetric("risk-auditor", { sampleMayBeTruncated: true })],
+  });
+  assert.equal(entity.agents[0].displayName, "Risk Auditor");
+  assert.equal(entity.sampleMayBeTruncated, true);
+});
+
+test("outcome report totals reject aggregate counts beyond safe integer precision", () => {
+  const huge = Number.MAX_SAFE_INTEGER;
+  assert.throws(() => normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 1,
+      agentMetrics: [
+        agentMetric("data-scout", { completedDeliverableCount: huge }),
+        agentMetric("quant-strategist", { completedDeliverableCount: 1 }),
+      ],
+    },
+  }), /exceeds safe integer precision/);
+});
