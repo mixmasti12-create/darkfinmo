@@ -434,27 +434,19 @@ test("Core permission revocation after durable budget reservation prevents the e
   assert.equal(h.records.invocations.length, 0);
 });
 
-test("the durable invocation counter enforces the specialist budget across repeated calls", async () => {
-  const h = makeHarness({
-    plan: async () => ({
-      summary: "Two reads.",
-      toolCalls: [
-        { toolContractId: CONTRACT.contractId, input: { query: "first" } },
-        { toolContractId: CONTRACT.contractId, input: { query: "second" } },
-      ],
-    }),
-  });
-  const { bound, step } = await (async () => {
-    const specialist = await h.createSpecialist({ maxToolInvocations: 1 });
-    const registration = await h.bridge.register(specialist);
-    return { bound: registration, step: {
-      stepId: "specialist-research",
-      agentId: "commander",
-      executorId: registration.executorId,
-      instruction: "Run two source reads.",
-      expectedOutcome: "One source read due to the one-call budget.",
-    } };
-  })();
+test("the durable invocation counter enforces the specialist budget across repeated task invocations", async () => {
+  const h = makeHarness();
+  const specialist = await h.createSpecialist({ maxToolInvocations: 1 });
+  const bound = await h.bridge.register(specialist);
+  const step = {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: bound.executorId,
+    instruction: "Run one source read per invocation.",
+    expectedOutcome: "The durable one-call budget is shared across retries.",
+  };
+  const first = await bound.executor({ task: TASK, step });
+  assert.equal(first.toolInvocationReceiptIds.length, 1);
   await assert.rejects(bound.executor({ task: TASK, step }), /budget reservation failed/);
   assert.equal(h.records.toolCalls.length, 1);
   assert.equal(h.records.reservations.length, 2);
