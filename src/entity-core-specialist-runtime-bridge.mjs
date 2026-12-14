@@ -451,6 +451,11 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           throw new Error("Durable specialist invocation budget reservation failed; the tool was not executed.");
         }
         assertLive(specialist, signal, deadline);
+        // Recheck the allowlisted contract after the durable reservation too.
+        // A tool may be disabled or narrowed while the reservation adapter awaits.
+        contract = (await getCurrentContracts(specialist, [expectedContract], binding.accountId)).get(call.toolContractId);
+        if (!contract) throw new Error("Specialist tool is no longer registered after budget reservation.");
+        authorizationInput.permissionKeys = [...contract.permissionKeys];
         permitted = false;
         try { permitted = await options.authorizeToolInvocation(authorizationInput) === true; }
         catch { permitted = false; }
