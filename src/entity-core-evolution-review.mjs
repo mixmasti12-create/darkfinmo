@@ -699,7 +699,7 @@ function serializeEvolutionProposal(item) {
     t: item.title, o: item.observation, r: item.recommendation,
     a: item.targetAgentId, ok: item.riskReview.passed === true,
     e: item.expectedEffect, m: item.successMetric, kx: item.riskNote,
-    x: item.testPlan, b: item.rollbackPlan, c: item.resourceImpact,
+    x: item.testPlan, b: item.rollbackPlan, c: item.resourceImpact, bs: "not-captured",
     p: plan ? [
       plan.objective, plan.questions.slice(0, 1),
       plan.evidenceToCollect.slice(0, 1), plan.acceptanceCriteria.slice(0, 1),
