@@ -122,6 +122,8 @@ function normalizeContext(value) {
     quantComplexBenchmark: value.quantComplexBenchmark === true,
     quantStandardBenchmark: value.quantStandardBenchmark === true,
     connectorIntent: CONNECTOR_INTENTS.has(value.connectorIntent) ? value.connectorIntent : null,
+    connectorIntentSource: value.connectorIntentSource === "explicit" || value.connectorIntentSource === "pending-capability"
+      ? value.connectorIntentSource : null,
     experience: value.experience === true,
     activity: value.activity === true,
     coding: value.coding === true,
@@ -137,6 +139,7 @@ function normalizeContext(value) {
 }
 
 function selectionMethod(selected, context) {
+  if (context.connectorIntent && context.connectorIntentSource === "pending-capability") return "pending-capability";
   if (context.connectorIntent) return "selected-connector";
   if (context.quantComplexBenchmark || context.quantStandardBenchmark) return "explicit-benchmark-command";
   if (context.pendingCapabilityId && selected.capabilityId === context.pendingCapabilityId) {
@@ -181,7 +184,7 @@ export function resolveEntityCoreIntent(value) {
     pendingCapabilityId: context.pendingCapabilityId,
     pendingCapabilityRecognized,
     secondarySignals: [
-      ...(context.research && selected.kind !== "public-research" ? ["public-research"] : []),
+      ...(context.research && selected.kind !== "public-research" ? ["public-web-research"] : []),
       ...(context.hasAttachments && selected.kind !== "document-analysis" && selected.kind !== "source-code-review"
         ? ["local-attachments"] : []),
       ...(context.sourceCodeAttached ? ["source-code-attachment"] : []),
