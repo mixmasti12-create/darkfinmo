@@ -171,10 +171,13 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
   }
 
   function recordsFor(state, accountId, taskId) {
-    return taskScopedRecords(state).filter((record) =>
-      record.accountId === accountId
-      && record.retired === false
+    const owned = taskScopedRecords(state).filter((record) =>
+      record && record.accountId === accountId
       && (!taskId || record.specialist?.taskBinding?.taskId === taskId));
+    if (owned.some((record) => record.retired !== false && record.retired !== true)) {
+      throw new Error("The owner-scoped specialist registry contains an invalid retirement state.");
+    }
+    return owned.filter((record) => record.retired === false);
   }
 
   async function loadSpecialist(input = {}) {
