@@ -280,6 +280,121 @@ async function queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange = "") {
   return results;
 }
 
+const ADAPTER_TYPES = new Set([
+  "public_metasearch_node", "direct_public_search_page", "public_rss_feed",
+  "public_atom_feed", "official_public_source",
+]);
+const MAX_SOURCE_ADAPTERS = 8;
+
+function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
+  return [
+    ...instances.map((base) => {
+      const hostname = new URL(base).hostname;
+      return {
+        id: "searxng-" + hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+        name: hostname + " (SearXNG HTML)",
+        type: "public_metasearch_node",
+        accessMode: "anonymous_public_http",
+        requiresApiKey: false,
+        run: ({ query, timeRange }) => queryInstance(fetchImpl, base, query, timeoutMs, timeRange),
+      };
+    }),
+    {
+      id: "duckduckgo-html",
+      name: "DuckDuckGo HTML",
+      type: "direct_public_search_page",
+      accessMode: "anonymous_public_http",
+      requiresApiKey: false,
+      run: ({ query, timeRange }) => queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange),
+    },
+  ];
+}
+
+/** Trusted server-code extension point; never construct this registry from request data. */
+function normalizeSourceAdapters(value, defaults) {
+  if (value === undefined) return defaults;
+  if (!Array.isArray(value) || value.length > MAX_SOURCE_ADAPTERS) {
+    throw new TypeError("Free public source registry must be an array of at most " + MAX_SOURCE_ADAPTERS + " trusted adapters.");
+  }
+  const ids = new Set();
+  return value.map((raw, index) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new TypeError("Free public source adapter " + index + " must be an object.");
+    }
+    if (typeof raw.id !== "string" || !/^[a-z][a-z0-9._:-]{1,79}$/.test(raw.id)) {
+      throw new TypeError("Free public source adapter IDs must be stable lowercase identifiers.");
+    }
+    if (ids.has(raw.id)) throw new Error("Free public source adapter IDs must be unique: " + raw.id + ".");
+    ids.add(raw.id);
+    if (typeof raw.name !== "string" || !raw.name.trim() || raw.name.trim().length > 100) {
+      throw new TypeError("Free public source adapter names must contain 1 to 100 characters.");
+    }
+    if (!ADAPTER_TYPES.has(raw.type)) throw new Error("Unsupported free public source adapter type: " + String(raw.type) + ".");
+    if (raw.accessMode !== "anonymous_public_http" || raw.requiresApiKey !== false) {
+      throw new Error("Free public source adapters must use anonymous public HTTP and must not require API keys.");
+    }
+    if (typeof raw.run !== "function") throw new TypeError("Free public source adapters require a run function.");
+    return Object.freeze({
+      id: raw.id, name: raw.name.trim(), type: raw.type,
+      accessMode: "anonymous_public_http", requiresApiKey: false, run: raw.run,
+    });
+  });
+}
+
+function normalizeAdapterResults(value, adapter) {
+  if (!Array.isArray(value)) {
+    throw makeError("search_adapter_invalid_result", "A registered public source adapter returned a non-array result.", 502);
+  }
+  const results = [];
+  const seen = new Set();
+  for (const raw of value.slice(0, MAX_RESULTS)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const url = safeHttpUrl(raw.url);
+    const title = cleanText(raw.title, 240);
+    if (!url || !title || seen.has(url)) continue;
+    seen.add(url);
+    const publication = normalizePublishedDate(raw.publishedDate ?? raw.publishedAt ?? raw.pubDate);
+    results.push({
+      title, url,
+      snippet: cleanText(raw.snippet ?? raw.content ?? raw.description ?? "", 700),
+      engine: cleanText(raw.engine ?? raw.source ?? adapter.name, 100) || adapter.name,
+      publishedDate: publication.publishedDate,
+      publicationDateStatus: publication.publicationDateStatus,
+    });
+  }
+  return results;
+}
+
+function initialAdapterHealth() {
+  return {
+    lastStatus: "not_attempted",
+    lastAttemptAt: null,
+    lastResponseAt: null,
+    lastSuccessAt: null,
+    lastFailureAt: null,
+    consecutiveFailures: 0,
+    lastResultCount: 0,
+  };
+}
+
+async function runSourceAdapter(adapter, context, timeoutMs) {
+  let timer;
+  const timeoutError = makeError("search_adapter_timeout", "A registered public source adapter exceeded its bounded request timeout.");
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(timeoutError), timeoutMs);
+  });
+  try {
+    const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
+    const output = await Promise.race([
+      Promise.resolve().then(() => adapter.run({ ...context, signal })),
+      timeoutPromise,
+    ]);
+    return normalizeAdapterResults(output, adapter);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createFreeWebSearchService(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const now = options.now || (() => Date.now());
@@ -293,47 +408,78 @@ export function createFreeWebSearchService(options = {}) {
     .map((raw) => new URL(raw).origin)
     .filter((url, index, list) => list.indexOf(url) === index)
     .slice(0, 5);
+  const adapters = normalizeSourceAdapters(options.sourceAdapters,
+    createDefaultSourceAdapters(instances, fetchImpl, timeoutMs));
+  const health = new Map(adapters.map((adapter) => [adapter.id, initialAdapterHealth()]));
+  health.set("google-news-rss", initialAdapterHealth());
   const cache = new Map();
   let windowStartedAt = 0;
   let callsInWindow = 0;
+
+  function recordHealth(id, statusValue, resultCount, attemptAt) {
+    const previous = health.get(id) ?? initialAdapterHealth();
+    const at = new Date(now()).toISOString();
+    health.set(id, {
+      ...previous,
+      lastStatus: statusValue,
+      lastAttemptAt: attemptAt,
+      lastResponseAt: statusValue === "unavailable" ? previous.lastResponseAt : at,
+      lastSuccessAt: statusValue === "ok" ? at : previous.lastSuccessAt,
+      lastFailureAt: statusValue === "unavailable" ? at : previous.lastFailureAt,
+      consecutiveFailures: statusValue === "unavailable" ? previous.consecutiveFailures + 1
+        : statusValue === "ok" ? 0 : previous.consecutiveFailures,
+      lastResultCount: resultCount,
+    });
+  }
 
   function status() {
     return {
       mode: "free_public_html_and_rss_search",
       apiKeyRequired: false,
       paidProviderRequired: false,
-      searchMethod: "ordinary public HTML pages and a news RSS feed; no paid provider API key",
-      metasearchNodesConfigured: instances.length,
+      searchMethod: "registered anonymous public HTTP adapters and a news-only RSS fallback; no paid provider API key",
+      metasearchNodesConfigured: adapters.filter((item) => item.type === "public_metasearch_node").length,
       multiSourceAggregationEnabled: true,
-      duckDuckGoHtmlSearchEnabled: true,
-      duckDuckGoHtmlFallbackConfigured: true,
+      duckDuckGoHtmlSearchEnabled: adapters.some((item) => item.id === "duckduckgo-html"),
+      duckDuckGoHtmlFallbackConfigured: adapters.some((item) => item.id === "duckduckgo-html"),
       googleNewsRssFallbackConfigured: true,
-      searchPagesConfigured: instances.length + 2,
+      searchPagesConfigured: adapters.length + 1,
+      sourceRegistry: adapters.map((adapter) => ({
+        id: adapter.id, name: adapter.name, type: adapter.type,
+        accessMode: adapter.accessMode, requiresApiKey: adapter.requiresApiKey,
+        health: { ...health.get(adapter.id) },
+      })),
+      fallbackAdapters: [{
+        id: "google-news-rss", name: "Google News RSS (news only)",
+        type: "public_news_rss", accessMode: "anonymous_public_http", requiresApiKey: false,
+        health: { ...health.get("google-news-rss") },
+      }],
+      healthScope: "process-local; counters reset when this server process restarts",
       directFallbacks: [
         { name: "Google", url: "https://www.google.com/search?q=" },
         { name: "Google News RSS (news only)", url: "https://news.google.com/rss/search?q=" },
         { name: "Bing", url: "https://www.bing.com/search?q=" },
         { name: "DuckDuckGo", url: "https://html.duckduckgo.com/html/?q=" },
         { name: "Brave Search", url: "https://search.brave.com/search?q=" },
-        { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" }
+        { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" },
       ],
       limitations: [
-        "Public SearXNG nodes and DuckDuckGo HTML are third-party search pages; uptime, result formats and rate limits can change.",
+        "Public search adapters are third-party sources; uptime, result formats and rate limits can change.",
         "Google News RSS is a news-only fallback, not a general-purpose web search or market-price feed.",
         "Search excerpts are unverified summaries. Bring the original public page into DarkFinMo and review the extracted text before relying on a claim.",
         "DarkFinMo does not scrape Google, bypass CAPTCHAs, access accounts, or defeat paywalls.",
-        "No search result is treated as a verified market price or trading signal."
-      ]
+        "No search result is treated as a verified market price or trading signal.",
+      ],
     };
   }
-  async function search(rawQuery, options = {}) {
+
+  async function search(rawQuery, searchOptions = {}) {
     if (typeof rawQuery !== "string") throw makeError("invalid_query", "Enter a search query.", 400);
     const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
-    const timeRange = normalizeTimeRange(options?.timeRange);
-    // The cache is source-agnostic: a successful result keeps its original retrieval timestamp.
-    const key = timeRange + "\\n" + query.toLowerCase();
+    const timeRange = normalizeTimeRange(searchOptions?.timeRange);
+    const key = timeRange + "\n" + query.toLowerCase();
     const currentMs = now();
     const cached = cache.get(key);
     if (cached && currentMs - cached.cachedAt < cacheTtlMs) {
@@ -348,33 +494,24 @@ export function createFreeWebSearchService(options = {}) {
     }
     callsInWindow += 1;
 
-    // Query every configured public metasearch node and DuckDuckGo in parallel.
-    // Each node is best-effort; one failing provider must not discard successful results.
-    // No paid key, private API, CAPTCHA bypass or search-page anti-bot evasion is used.
-    const sourceAttempts = [
-      ...instances.map((base) => ({
-        name: new URL(base).hostname + " (SearXNG HTML)",
-        type: "public_metasearch_node",
-        run: () => queryInstance(fetchImpl, base, query, timeoutMs, timeRange),
-      })),
-      {
-        name: "DuckDuckGo HTML",
-        type: "direct_public_search_page",
-        run: () => queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange),
-      },
-    ];
-    const sourceOutcomes = await Promise.allSettled(sourceAttempts.map((source) => source.run()));
+    const attemptContext = { query, timeRange, fetchImpl, timeoutMs, now };
+    const attemptTimes = new Map(adapters.map((adapter) => [adapter.id, new Date(now()).toISOString()]));
+    const sourceOutcomes = await Promise.allSettled(adapters.map((adapter) =>
+      runSourceAdapter(adapter, attemptContext, timeoutMs)));
     const searchSources = [];
     const mergedByUrl = new Map();
     for (const [index, outcome] of sourceOutcomes.entries()) {
-      const source = sourceAttempts[index];
+      const adapter = adapters[index];
       if (outcome.status !== "fulfilled") {
-        const status = outcome.reason?.code === "search_node_no_results" ? "no_results" : "unavailable";
-        searchSources.push({ name: source.name, type: source.type, status, resultCount: 0 });
+        const statusValue = outcome.reason?.code === "search_node_no_results" ? "no_results" : "unavailable";
+        recordHealth(adapter.id, statusValue, 0, attemptTimes.get(adapter.id));
+        searchSources.push({ id: adapter.id, name: adapter.name, type: adapter.type, status: statusValue, resultCount: 0 });
         continue;
       }
       const sourceResults = outcome.value;
-      searchSources.push({ name: source.name, type: source.type, status: "ok", resultCount: sourceResults.length });
+      const statusValue = sourceResults.length ? "ok" : "no_results";
+      recordHealth(adapter.id, statusValue, sourceResults.length, attemptTimes.get(adapter.id));
+      searchSources.push({ id: adapter.id, name: adapter.name, type: adapter.type, status: statusValue, resultCount: sourceResults.length });
       for (const raw of sourceResults) {
         const safeUrl = safeHttpUrl(raw.url);
         if (!safeUrl) continue;
@@ -383,9 +520,10 @@ export function createFreeWebSearchService(options = {}) {
         const canonicalUrl = parsedUrl.toString();
         const existing = mergedByUrl.get(canonicalUrl);
         if (existing) {
-          if (!existing.searchProviders.includes(source.name)) {
-            existing.searchProviders.push(source.name);
-            existing.searchProviderCount = existing.searchProviders.length;
+          if (!existing.searchProviderIds.includes(adapter.id)) {
+            existing.searchProviderIds.push(adapter.id);
+            existing.searchProviders.push(adapter.name);
+            existing.searchProviderCount = existing.searchProviderIds.length;
           }
           if (!existing.snippet && raw.snippet) existing.snippet = raw.snippet;
           if (!existing.publishedDate && raw.publishedDate) {
@@ -396,21 +534,25 @@ export function createFreeWebSearchService(options = {}) {
           continue;
         }
         mergedByUrl.set(canonicalUrl, {
-          ...raw,
-          url: canonicalUrl,
-          searchProviders: [source.name],
+          ...raw, url: canonicalUrl,
+          searchProviderIds: [adapter.id],
+          searchProviders: [adapter.name],
           searchProviderCount: 1,
         });
       }
     }
 
     let newsOnlyFallback = false;
-    let provider = "Free public HTML search";
+    let provider = "Free public HTML and adapter search";
     if (mergedByUrl.size === 0) {
+      const fallbackAttemptAt = new Date(now()).toISOString();
       try {
         const results = await queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange);
         const sourceName = "Google News RSS (news-only fallback)";
-        searchSources.push({ name: sourceName, type: "public_news_rss", status: "ok", resultCount: results.length });
+        recordHealth("google-news-rss", results.length ? "ok" : "no_results", results.length, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: sourceName, type: "public_news_rss", status: "ok", resultCount: results.length,
+        });
         for (const raw of results) {
           const safeUrl = safeHttpUrl(raw.url);
           if (!safeUrl) continue;
@@ -420,47 +562,45 @@ export function createFreeWebSearchService(options = {}) {
           if (!mergedByUrl.has(canonicalUrl)) {
             mergedByUrl.set(canonicalUrl, {
               ...raw, url: canonicalUrl,
-              searchProviders: [sourceName], searchProviderCount: 1,
+              searchProviderIds: ["google-news-rss"],
+              searchProviders: [sourceName],
+              searchProviderCount: 1,
             });
           }
         }
         newsOnlyFallback = true;
         provider = "Free public RSS search";
       } catch (rssError) {
-        searchSources.push({ name: "Google News RSS (news-only fallback)", type: "public_news_rss", status: "unavailable", resultCount: 0 });
+        recordHealth("google-news-rss", "unavailable", 0, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: "Google News RSS (news-only fallback)",
+          type: "public_news_rss", status: "unavailable", resultCount: 0,
+        });
         console.warn("Google News RSS fallback unavailable:", rssError instanceof Error ? rssError.message : "unknown error");
-        throw makeError("search_unavailable", "Free HTML and public RSS search sources are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
+        throw makeError("search_unavailable", "Free public source adapters and public RSS search are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
       }
     }
 
-    const successfulSources = searchSources.filter((source) => source.status === "ok");
-    const searchNode = successfulSources.map((source) => source.name).join(", ");
+    const successfulSources = searchSources.filter((item) => item.status === "ok");
+    const searchNode = successfulSources.map((item) => item.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
-    // This is when DarkFinmo received the search metadata, not the page's publication time.
-    // A URL seen by multiple search providers remains one result with a provider-hit count;
-    // this is search coverage metadata, not independent corroboration of the publisher's claim.
     const timestampedResults = [...mergedByUrl.values()]
       .sort((left, right) => right.searchProviderCount - left.searchProviderCount)
       .slice(0, MAX_AGGREGATED_RESULTS)
       .map((result) => ({ ...result, retrievedAt }));
     const value = {
-      query,
-      status: "ok",
-      provider,
-      searchNode,
+      query, status: "ok", provider, searchNode,
       searchStrategy: "parallel_multi_source_aggregation",
-      generatedAt: retrievedAt,
-      retrievedAt,
+      generatedAt: retrievedAt, retrievedAt,
       timeRange: timeRange || null,
       timeRangeFiltering: timeRange
         ? newsOnlyFallback
           ? "Google News RSS query included a requested time operator; verify each item's publication date."
-          : "Requested from each available public search source; actual filtering depends on enabled engines. Check each source's publication date."
+          : "Requested from each available public search source; actual filtering depends on enabled adapters. Check each source's publication date."
         : "No time-range filter requested.",
-      newsOnlyFallback,
-      searchSources,
+      newsOnlyFallback, searchSources,
       searchSourceCount: successfulSources.length,
-      searchAttemptCount: sourceAttempts.length,
+      searchAttemptCount: adapters.length,
       resultCount: timestampedResults.length,
       results: timestampedResults,
       apiKeyRequired: false,
@@ -468,8 +608,8 @@ export function createFreeWebSearchService(options = {}) {
         ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
         : successfulSources.length < 2
           ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
-          : "Results were aggregated from public search sources. Repeated URLs measure search-provider coverage, not independent publisher corroboration; every claim remains unverified.",
-      cache: { hit: false, ageSeconds: 0 }
+          : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.",
+      cache: { hit: false, ageSeconds: 0 },
     };
     cache.set(key, { cachedAt: now(), value });
     if (cache.size > 100) cache.delete(cache.keys().next().value);
