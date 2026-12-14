@@ -192,7 +192,11 @@ function makeHarness(overrides = {}) {
       },
       purge: async (input) => {
         records.memoryPurges.push(input);
-        return { purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace };
+        return {
+          purged: true, accountId: input.accountId, specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId, traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId, namespace: input.namespace,
+        };
       },
     },
     workspaces: {
