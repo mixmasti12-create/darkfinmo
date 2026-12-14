@@ -1,0 +1,527 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEntityCoreSpecialistFactory } from "../src/entity-core-specialist-factory.mjs";
+import { createEntityCoreSpecialistRuntimeBridge } from "../src/entity-core-specialist-runtime-bridge.mjs";
+
+const ACCOUNT = "00000000-0000-4000-8000-000000000001";
+const TASK = Object.freeze({
+  taskId: "parent-task-001",
+  traceId: "trace-001",
+  executionRunId: "run-001",
+  ownerId: ACCOUNT,
+  objective: "Research a bounded non-finance domain question.",
+  capabilityId: "general.public-web-research",
+});
+const CONTRACT = Object.freeze({
+  runtime: "entity-core",
+  contractId: "entity-core:public-search",
+  toolId: "public-search",
+  capabilityId: "general.public-web-research",
+  permissionKeys: ["entity.research.read"],
+  registrationStatus: "enabled",
+  executable: true,
+  inputContractId: "entity-core.public-search.input.v1",
+  outputContractId: "entity-core.public-search.output.v1",
+  executorId: "entity-core-public-search",
+  dataBoundary: "Public anonymous HTTP sources only.",
+});
+
+function makeHarness(overrides = {}) {
+  const records = {
+    bindings: [],
+    reservations: [],
+    invocations: [],
+    memoryReads: [],
+    memoryWrites: [],
+    workspaceReads: [],
+    workspaceWrites: [],
+    reviews: [],
+    retirements: [],
+    toolCalls: [],
+    authorizations: [],
+  };
+  let currentAccountId = ACCOUNT;
+  let currentTime = new Date("2026-12-14T10:00:00.000Z");
+  let invocationCount = 0;
+  let idSequence = 0;
+  const registry = {
+    listRegisteredSkillIds: async () => [
+      "general.public-web-research",
+      "general.local-document-analysis",
+      "general.coding-assistance",
+      "general.first-party-experience-review",
+    ],
+    listRegisteredCapabilityIds: async () => [
+      "general.public-web-research",
+      "general.local-document-analysis",
+      "general.coding-assistance",
+      "general.first-party-experience-review",
+    ],
+    reserveSpecialist: async () => ({ accepted: true, persisted: true, activeCount: 1 }),
+    retireSpecialist: async () => ({ retired: true, privateMemoryPurged: true, privateWorkspacePurged: true }),
+    now: () => currentTime,
+    makeId: () => "entity-specialist_test-" + (++idSequence),
+  };
+  const factory = createEntityCoreSpecialistFactory(registry);
+  const toolContracts = [CONTRACT];
+  let specialist;
+  const bridgeOptions = {
+    getAuthenticatedAccountId: async () => currentAccountId,
+    tools: {
+      listContracts: async ({ accountId }) => {
+        assert.equal(accountId, currentAccountId);
+        return toolContracts;
+      },
+      invoke: async (input) => {
+        records.toolCalls.push(input);
+        return { items: [{ title: "A public result", url: "https://example.org/source" }] };
+      },
+    },
+    authorizeToolInvocation: async (input) => {
+      records.authorizations.push(input);
+      return true;
+    },
+    plan: async () => ({
+      summary: "Use the registered public search capability.",
+      toolCalls: [{ toolContractId: CONTRACT.contractId, input: { query: "bounded public research" } }],
+    }),
+    synthesize: async () => ({
+      summary: "Completed a bounded public-source research task.",
+      result: { findings: ["The source was retrieved."] },
+      memoryEntries: [],
+      workspaceEntries: [],
+    }),
+    specialists: {
+      load: async ({ accountId, specialistId }) => {
+        assert.equal(accountId, currentAccountId);
+        assert.equal(specialistId, specialist.specialistId);
+        return specialist;
+      },
+      listActive: async ({ accountId, taskId }) => {
+        assert.equal(accountId, currentAccountId);
+        return taskId && taskId !== TASK.taskId ? [] : [specialist];
+      },
+      persistBinding: async (input) => {
+        records.bindings.push(input);
+        return {
+          persisted: true,
+          bindingId: "binding-001",
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
+          toolContractIds: input.toolContractIds,
+          validUntil: input.validUntil,
+        };
+      },
+      reserveToolInvocation: async (input) => {
+        records.reservations.push(input);
+        invocationCount += 1;
+        const accepted = invocationCount <= input.maxToolInvocations;
+        return {
+          accepted,
+          persisted: accepted,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          bindingId: input.bindingId,
+          invocationCount,
+        };
+      },
+      recordToolInvocation: async (input) => {
+        records.invocations.push(input);
+        return {
+          persisted: true,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          bindingId: input.bindingId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
+          toolContractId: input.toolContractId,
+          invocationCount: input.invocationCount,
+          receiptId: "tool-receipt-" + input.invocationCount,
+        };
+      },
+      retire: async (input) => {
+        records.retirements.push(input);
+        return {
+          retired: true,
+          bindingDisabled: true,
+          privateMemoryPurged: true,
+          privateWorkspacePurged: true,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
+        };
+      },
+    },
+    memory: {
+      read: async (input) => {
+        records.memoryReads.push(input);
+        return [];
+      },
+      append: async (input) => {
+        records.memoryWrites.push(input);
+        return {
+          persisted: true,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          namespace: input.namespace,
+        };
+      },
+      purge: async () => ({ purged: true }),
+    },
+    workspaces: {
+      load: async (input) => {
+        records.workspaceReads.push(input);
+        return { artifacts: [] };
+      },
+      append: async (input) => {
+        records.workspaceWrites.push(input);
+        return {
+          persisted: true,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          namespace: input.namespace,
+        };
+      },
+      purge: async () => ({ purged: true }),
+    },
+    riskReview: async (input) => {
+      records.reviews.push(input);
+      return {
+        reviewerAgentId: "risk-auditor",
+        passed: true,
+        accountId: input.accountId,
+        taskId: input.task.taskId,
+        traceId: input.task.traceId,
+        executionRunId: input.task.executionRunId,
+        specialistId: input.specialistId,
+        bindingId: input.bindingId,
+        receiptId: "risk-review-001",
+      };
+    },
+    now: () => currentTime,
+    ...overrides,
+  };
+  const bridge = createEntityCoreSpecialistRuntimeBridge(bridgeOptions);
+  return {
+    records,
+    bridge,
+    factory,
+    async createSpecialist(limits = {}) {
+      specialist = await factory.create({
+        templateId: "public-source-domain-researcher.v1",
+        taskBinding: {
+          taskId: TASK.taskId,
+          traceId: TASK.traceId,
+          executionRunId: TASK.executionRunId,
+        },
+        objective: "Identify credible public sources about one narrow domain question.",
+        scope: "Use anonymous public sources only; preserve retrieval lineage and limitations.",
+        limits,
+      });
+      return specialist;
+    },
+    setAccount(value) { currentAccountId = value; },
+    setNow(value) { currentTime = value; },
+    setContracts(value) { toolContracts.splice(0, toolContracts.length, ...value); },
+    setInvocationCount(value) { invocationCount = value; },
+    getSpecialist() { return specialist; },
+  };
+}
+
+async function bindDefault(harness) {
+  const specialist = await harness.createSpecialist();
+  const bound = await harness.bridge.register(specialist);
+  return { specialist, bound, step: {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: bound.executorId,
+    instruction: "Research the requested domain question.",
+    expectedOutcome: "A source-backed, Risk-reviewed specialist result.",
+  } };
+}
+
+test("runtime binding registers a separate task-scoped executor without changing canonical employee identities", async () => {
+  const h = makeHarness();
+  const { specialist, bound } = await bindDefault(h);
+  assert.match(bound.executorId, /^entity-core-specialist:/);
+  assert.equal(bound.specialistId, specialist.specialistId);
+  assert.notEqual(bound.specialistId, "data-scout");
+  assert.deepEqual(bound.toolContractIds, [CONTRACT.contractId]);
+  assert.equal(h.records.bindings[0].requirePerInvocationAuthorization, true);
+  assert.equal(h.records.bindings[0].requireIndependentRiskReview, true);
+  assert.equal(h.records.bindings[0].requireTaskEphemeralMemory, true);
+  assert.equal(h.records.bindings[0].requireTaskEphemeralWorkspace, true);
+  assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
+});
+
+test("execution binds account, parent task, trace and run and exposes only Risk-approved receipt-backed output", async () => {
+  const h = makeHarness();
+  const { specialist, bound, step } = await bindDefault(h);
+  const output = await bound.executor({ task: TASK, step, context: { source: "owner-request" }, priorOutputs: [] });
+  assert.equal(output.specialistId, specialist.specialistId);
+  assert.equal(output.executionBindingReceiptId, "binding-001");
+  assert.deepEqual(output.toolInvocationReceiptIds, ["tool-receipt-1"]);
+  assert.equal(output.riskReviewReceiptId, "risk-review-001");
+  assert.deepEqual(output.evidenceRefs, ["tool-receipt-1"]);
+  assert.equal(h.records.authorizations.length, 2, "Authorization is rechecked immediately before invocation.");
+  assert.equal(h.records.reservations.length, 1);
+  assert.equal(h.records.invocations.length, 1);
+  assert.equal(h.records.reviews.length, 1);
+  assert.equal(h.records.toolCalls.length, 1);
+  assert.equal(h.records.reviews[0].reviewerAgentId, "risk-auditor");
+});
+
+test("a mismatched owner, parent task, trace, execution run or supervising employee fails before tools run", async (t) => {
+  const cases = [
+    ["wrong owner", { ...TASK, ownerId: "00000000-0000-4000-8000-000000000002" }],
+    ["wrong task", { ...TASK, taskId: "other-task" }],
+    ["wrong trace", { ...TASK, traceId: "other-trace" }],
+    ["wrong run", { ...TASK, executionRunId: "other-run" }],
+  ];
+  for (const [label, task] of cases) {
+    await t.test(label, async () => {
+      const h = makeHarness();
+      const { bound, step } = await bindDefault(h);
+      await assert.rejects(bound.executor({ task, step }), /does not match its authenticated owner, parent task, trace and run/);
+      assert.equal(h.records.toolCalls.length, 0);
+    });
+  }
+  const h = makeHarness();
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step: { ...step, agentId: "data-scout" } }),
+    /Only the supervising Commander/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("runtime binding rejects absent, disabled, unregistered and permission-escalating tool contracts", async (t) => {
+  const cases = [
+    ["empty registry", []],
+    ["disabled contract", [{ ...CONTRACT, executable: false, registrationStatus: "disabled" }]],
+    ["permission escalation", [{ ...CONTRACT, permissionKeys: ["entity.research.read", "entity.shell.execute"] }]],
+    ["capability mismatch", [{ ...CONTRACT, capabilityId: "general.render-readonly" }]],
+  ];
+  for (const [label, contracts] of cases) {
+    await t.test(label, async () => {
+      const h = makeHarness({ tools: {
+        listContracts: async () => contracts,
+        invoke: async () => { throw new Error("must not execute"); },
+      } });
+      const specialist = await h.createSpecialist();
+      await assert.rejects(h.bridge.register(specialist), /No executable host tool|runtime binding|permission|capability/);
+      assert.deepEqual(h.bridge.getExecutorIds(), []);
+    });
+  }
+});
+
+test("a plan cannot select a tool outside the persisted allowlist", async () => {
+  const h = makeHarness({
+    plan: async () => ({
+      summary: "Attempt unsupported tool.",
+      toolCalls: [{ toolContractId: "entity-core:arbitrary-shell", input: {} }],
+    }),
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /outside its host-bound allowlist/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("tool contracts are revalidated against the live registry before invocation", async () => {
+  const h = makeHarness();
+  const { bound, step } = await bindDefault(h);
+  h.setContracts([{ ...CONTRACT, executable: false, registrationStatus: "disabled" }]);
+  await assert.rejects(bound.executor({ task: TASK, step }), /no longer executable/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("Core permission revocation after durable budget reservation prevents the external tool call", async () => {
+  let checks = 0;
+  const h = makeHarness({
+    authorizeToolInvocation: async (input) => {
+      checks += 1;
+      return checks === 1;
+    },
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /revoked before specialist tool invocation/);
+  assert.equal(h.records.reservations.length, 1);
+  assert.equal(h.records.toolCalls.length, 0);
+  assert.equal(h.records.invocations.length, 0);
+});
+
+test("the durable invocation counter enforces the specialist budget across repeated calls", async () => {
+  const h = makeHarness({
+    plan: async () => ({
+      summary: "Two reads.",
+      toolCalls: [
+        { toolContractId: CONTRACT.contractId, input: { query: "first" } },
+        { toolContractId: CONTRACT.contractId, input: { query: "second" } },
+      ],
+    }),
+  });
+  const { bound, step } = await (async () => {
+    const specialist = await h.createSpecialist({ maxToolInvocations: 1 });
+    const registration = await h.bridge.register(specialist);
+    return { bound: registration, step: {
+      stepId: "specialist-research",
+      agentId: "commander",
+      executorId: registration.executorId,
+      instruction: "Run two source reads.",
+      expectedOutcome: "One source read due to the one-call budget.",
+    } };
+  })();
+  await assert.rejects(bound.executor({ task: TASK, step }), /budget reservation failed/);
+  assert.equal(h.records.toolCalls.length, 1);
+  assert.equal(h.records.reservations.length, 2);
+});
+
+test("an unpersisted invocation reservation fails closed", async () => {
+  const h = makeHarness({
+    specialists: {
+      reserveToolInvocation: async (input) => ({
+        accepted: true, persisted: false, accountId: input.accountId,
+        specialistId: input.specialistId, bindingId: input.bindingId, invocationCount: 1,
+      }),
+    },
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /budget reservation failed/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("a failed tool invocation is recorded but never synthesized or published", async () => {
+  const h = makeHarness({
+    tools: {
+      listContracts: async () => [CONTRACT],
+      invoke: async () => { throw new Error("provider unavailable"); },
+    },
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /failure receipt was preserved/);
+  assert.equal(h.records.invocations.length, 1);
+  assert.equal(h.records.invocations[0].status, "failed");
+  assert.equal(h.records.reviews.length, 0);
+});
+
+test("Risk veto blocks memory and workspace publication", async () => {
+  const h = makeHarness({
+    riskReview: async (input) => ({
+      reviewerAgentId: "risk-auditor", passed: false, accountId: input.accountId,
+      taskId: input.task.taskId, traceId: input.task.traceId,
+      executionRunId: input.task.executionRunId, specialistId: input.specialistId,
+      bindingId: input.bindingId, receiptId: "risk-veto",
+    }),
+    synthesize: async () => ({
+      summary: "Unreviewed work.",
+      result: { findings: ["Not publishable."] },
+      memoryEntries: [{ title: "Unsafe", content: "Do not store.", evidenceRefs: ["tool-receipt-1"] }],
+      workspaceEntries: [{ title: "Unsafe", content: "Do not store.", evidenceRefs: ["tool-receipt-1"] }],
+    }),
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /Risk Auditor did not issue an independent passing review/);
+  assert.equal(h.records.memoryWrites.length, 0);
+  assert.equal(h.records.workspaceWrites.length, 0);
+});
+
+test("private memory and workspace remain on the specialist's isolated namespaces and require write receipts", async () => {
+  const h = makeHarness({
+    synthesize: async () => ({
+      summary: "Saved an evidence-backed specialist result.",
+      result: { findings: ["Verified source metadata."] },
+      memoryEntries: [{ title: "Source note", content: "One source was retrieved.", evidenceRefs: ["tool-receipt-1"] }],
+      workspaceEntries: [{ title: "Research note", content: "One source was retrieved.", evidenceRefs: ["tool-receipt-1"] }],
+    }),
+  });
+  const { specialist, bound, step } = await bindDefault(h);
+  const output = await bound.executor({ task: TASK, step });
+  assert.equal(h.records.memoryReads[0].namespace, specialist.memoryPolicy.namespace);
+  assert.equal(h.records.workspaceReads[0].namespace, specialist.workspacePolicy.namespace);
+  assert.equal(h.records.memoryWrites[0].namespace, specialist.memoryPolicy.namespace);
+  assert.equal(h.records.workspaceWrites[0].namespace, specialist.workspacePolicy.namespace);
+  assert.notEqual(specialist.memoryPolicy.namespace, specialist.workspacePolicy.namespace);
+  assert.deepEqual(output.evidenceRefs, ["tool-receipt-1"]);
+});
+
+test("fabricated evidence references cannot be written to specialist memory or workspace", async () => {
+  const h = makeHarness({
+    synthesize: async () => ({
+      summary: "Fabricated reference attempt.",
+      result: { findings: ["Untrusted."] },
+      memoryEntries: [{ title: "Note", content: "Fake source reference.", evidenceRefs: ["made-up-receipt"] }],
+    }),
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(bound.executor({ task: TASK, step }), /only recorded tool receipts/);
+  assert.equal(h.records.memoryWrites.length, 0);
+});
+
+test("a changed signed-in owner account invalidates an existing runtime binding", async () => {
+  const h = makeHarness();
+  const { bound, step } = await bindDefault(h);
+  h.setAccount("00000000-0000-4000-8000-000000000002");
+  await assert.rejects(bound.executor({ task: TASK, step }), /Owner account changed after specialist binding/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("wall-time and expiry budgets stop work before a result can be reviewed or published", async () => {
+  const h = makeHarness();
+  const { specialist, bound, step } = await bindDefault(h);
+  h.setNow(new Date(specialist.lifecycle.expiresAt));
+  await assert.rejects(bound.executor({ task: TASK, step }), /expired|lifetime/i);
+  assert.equal(h.records.toolCalls.length, 0);
+});
+
+test("parent task closeout disables binding and confirms both private-data purges", async () => {
+  const h = makeHarness();
+  const { specialist, bound } = await bindDefault(h);
+  const results = await h.bridge.retireForTask(TASK.taskId, "completed");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].specialistId, specialist.specialistId);
+  assert.equal(h.records.retirements[0].disableRuntimeBinding, true);
+  assert.equal(h.records.retirements[0].purgePrivateMemory, true);
+  assert.equal(h.records.retirements[0].purgePrivateWorkspace, true);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+});
+
+test("retirement failure keeps the binding registered rather than claiming cleanup", async () => {
+  const h = makeHarness({
+    specialists: {
+      retire: async (input) => ({
+        retired: true, bindingDisabled: true, privateMemoryPurged: true,
+        privateWorkspacePurged: false, accountId: input.accountId,
+        specialistId: input.specialistId, taskId: input.taskBinding.taskId,
+        traceId: input.taskBinding.traceId, executionRunId: input.taskBinding.executionRunId,
+      }),
+    },
+  });
+  const { bound } = await bindDefault(h);
+  await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /remains incomplete/);
+  assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
+});
+
+test("expiry cleanup reads only the authenticated owner's active specialist records", async () => {
+  const h = makeHarness();
+  const { specialist } = await (async () => {
+    const s = await h.createSpecialist();
+    return { specialist: s };
+  })();
+  h.setNow(new Date(specialist.lifecycle.expiresAt));
+  const results = await h.bridge.retireExpired();
+  assert.equal(results.length, 1);
+  assert.equal(results[0].reason, "expired");
+});
+
+test("cancelled orchestrator signal stops the specialist before external work", async () => {
+  const h = makeHarness();
+  const { bound, step } = await bindDefault(h);
+  const controller = new AbortController();
+  controller.abort(new Error("owner cancelled"));
+  await assert.rejects(bound.executor({ task: TASK, step, signal: controller.signal }), /cancelled|budget/);
+  assert.equal(h.records.toolCalls.length, 0);
+});
