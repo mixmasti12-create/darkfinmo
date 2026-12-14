@@ -19,7 +19,7 @@ export function parseEntityCoreEvolutionProposalArtifact(content) {
     if (typeof content !== "string" || content.length > 790) return null;
     const value = JSON.parse(content);
     if (!value || typeof value !== "object" || Array.isArray(value)
-      || value.v !== 1 || value.k !== EVOLUTION_PROPOSAL_ARTIFACT_KIND
+      || ![1, 2].includes(value.v) || value.k !== EVOLUTION_PROPOSAL_ARTIFACT_KIND
       || !TARGET_AGENTS.has(value.a) || typeof value.ok !== "boolean") return null;
     const title = text(value.t, 80, "Proposal title");
     const observation = text(value.o, 120, "Proposal observation");
@@ -39,11 +39,25 @@ export function parseEntityCoreEvolutionProposalArtifact(content) {
         || FORBIDDEN_ACTION.test([objective, ...questions, ...evidenceToCollect, ...acceptanceCriteria].join("\n"))) return null;
       targetedResearchPlan = { objective, questions, evidenceToCollect, acceptanceCriteria };
     }
+    let improvementControls = null;
+    if (value.v === 2) {
+      const expectedEffect = text(value.e, 100, "Expected effect");
+      const successMetric = text(value.m, 100, "Success metric");
+      const riskNote = text(value.kx, 90, "Proposal risk note");
+      const testPlan = text(value.x, 100, "Proposal test plan");
+      const rollbackPlan = text(value.b, 100, "Proposal rollback plan");
+      const resourceImpact = text(value.c, 80, "Proposal resource impact");
+      const controls = [expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact];
+      if (controls.some((item) => !item) || FORBIDDEN_ACTION.test(controls.join("\n"))) return null;
+      improvementControls = { expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact };
+    }
     return {
       title, observation, recommendation,
       targetAgentId: value.a,
       riskReviewPassed: value.ok,
       targetedResearchPlan,
+      proposalVersion: value.v,
+      ...improvementControls,
     };
   } catch {
     return null;
@@ -57,6 +71,14 @@ export function formatEntityCoreEvolutionProposalArtifact(content) {
     "Target agent: " + proposal.targetAgentId,
     "Observation: " + proposal.observation,
     "Recommendation: " + proposal.recommendation,
+    ...(proposal.proposalVersion === 2 ? [
+      "Expected effect: " + proposal.expectedEffect,
+      "Success metric: " + proposal.successMetric,
+      "Risk note: " + proposal.riskNote,
+      "Test plan: " + proposal.testPlan,
+      "Rollback plan: " + proposal.rollbackPlan,
+      "Resource impact: " + proposal.resourceImpact,
+    ] : ["Experiment controls: not recorded in this legacy proposal; no experiment is authorized."]),
     "Risk Auditor: " + (proposal.riskReviewPassed ? "passed · awaiting owner decision" : "review required"),
     "Doctrine activation: no · human approval required",
   ];
