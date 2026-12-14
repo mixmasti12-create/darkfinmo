@@ -201,7 +201,15 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "") 
   const contentType = response.headers?.get?.("content-type") || "";
   if (!contentType.includes("html")) throw makeError("search_node_unavailable", "DuckDuckGo returned an unsupported format.");
   let html = "";
-  try { html = await response.text(); } catch {}
+  try {
+    html = await readLimitedResponseText(
+      response,
+      MAX_UPSTREAM_RESPONSE_BYTES,
+      "DuckDuckGo HTML search response exceeded the 1 MB collection limit.",
+    );
+  } catch {
+    throw makeError("search_node_unavailable", "DuckDuckGo's public HTML response was unavailable or exceeded the collection limit.");
+  }
   const results = parseHtmlResults(html, "DuckDuckGo HTML");
   if (!results.length) throw makeError("search_node_no_results", "DuckDuckGo returned no parseable HTML results.");
   return results;
