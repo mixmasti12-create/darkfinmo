@@ -30,6 +30,23 @@ export interface EntityCoreSpecialistRuntimeBindingReceipt {
   validUntil: string;
 }
 
+export interface EntityCoreSpecialistPrivateStoreReceipt {
+  persisted: true;
+  accountId: string;
+  specialistId: string;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  namespace: string;
+}
+
+export interface EntityCoreSpecialistPrivatePurgeReceipt {
+  purged: true;
+  accountId: string;
+  specialistId: string;
+  namespace: string;
+}
+
 export interface EntityCoreSpecialistRuntimeBridgeOptions {
   getAuthenticatedAccountId(): Promise<string> | string;
   tools: {
@@ -147,8 +164,8 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
       namespace: string;
       limit: number;
     }): Promise<Array<Record<string, unknown>>>;
-    append(input: Record<string, unknown>): Promise<unknown>;
-    purge(input: Record<string, unknown>): Promise<unknown>;
+    append(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivateStoreReceipt>;
+    purge(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivatePurgeReceipt>;
   };
   workspaces: {
     load(input: {
@@ -157,8 +174,8 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
       taskBinding: EntityCoreTaskScopedSpecialist["taskBinding"];
       namespace: string;
     }): Promise<Record<string, unknown>>;
-    append(input: Record<string, unknown>): Promise<unknown>;
-    purge(input: Record<string, unknown>): Promise<unknown>;
+    append(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivateStoreReceipt>;
+    purge(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivatePurgeReceipt>;
   };
   riskReview(input: Record<string, unknown>): Promise<{
     reviewerAgentId: "risk-auditor" | string;
