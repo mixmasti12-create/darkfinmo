@@ -19,6 +19,13 @@
 
 **Important limitation:** PR #697 does not yet connect the specialist factory/runtime bridge to the live Entity Core chat/Commander dispatch path. It does not establish that Entity Core can create, assign and execute a temporary specialist from an owner request. P3 is not accepted, and the PR must not be merged or deployed until exact-head CI and subsequent dispatch acceptance pass.
 
+### P3 Universal Agent Runtime adapter seam
+
+- **PR #699:** [Expose task-scoped specialist adapters through Universal Agent Runtime](https://github.com/mixmasti12-create/darkfinmo/pull/699), exact head `eb1606da9afd2cb01435718281429cd84a4ec953`, stacked on PR #697 at `0ff2f49e1f33b194f154ed43f3486006eeefea1d`.
+- Exact-head DarkFinMo CI, tests, build, built-server smoke and CircleCI passed. The change exposes the specialist persistence adapters already created inside `createEntityCoreAgentCapabilityExecutors`; it reuses that same serialized state adapter and does not introduce a second writer.
+- This is only the host-adapter seam. It does not yet create dynamic employees from chat or register a temporary specialist executor during a live Commander run. Keep PR #699 stacked on PR #697; neither PR is merged or deployed.
+
+
 ### Next implementation sequence
 
 1. Keep PR #697 open for review; its exact-head checks passed. Do not merge or deploy until the Commander dispatch acceptance and owner-operated live mission are complete.
