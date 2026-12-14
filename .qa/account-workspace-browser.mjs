@@ -1019,13 +1019,13 @@ async function submitPublicResearchChat(page, prompt) {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const answer = page.locator(".entity-chat-message.is-assistant")
-    .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
+    .filter({ hasText: /Retrieval-only summary/ }).last();
   try {
     await answer.waitFor({ state: "visible", timeout: 30000 });
   } catch (error) {
     const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts().catch(() => []);
     const userMessages = await page.locator(".entity-chat-message.is-user").allInnerTexts().catch(() => []);
-    console.error("Public research chat did not reach the expected local-model wait state.", JSON.stringify({
+    console.error("Public research chat did not publish its retrieval-only answer in the originating transcript.", JSON.stringify({
       assistantMessages,
       userMessages,
       unexpectedDataRequests: [...unexpectedDataRequests],
@@ -1035,14 +1035,16 @@ async function submitPublicResearchChat(page, prompt) {
     throw error;
   }
   const responseText = await answer.innerText();
-  assert.match(responseText, /I have not invented an answer/);
+  assert.match(responseText, /not a model-generated factual synthesis/);
+  assert.match(responseText, /Source claims remain unverified/);
   assert.match(responseText, /Fixture public research source/);
-  assert.match(responseText, /Search retrieved: 2026-12-05T10:45:00.000Z/);
+  assert.match(responseText, /Search results retrieved: 2026-12-05T10:45:00.000Z/);
+  assert.match(responseText, /Original page retrieved: 2026-12-05T10:46:00.000Z/);
 
   const task = await latestConnectorTask(page, "general.public-web-research", prompt);
   assert.ok(task, "Public research must preserve the original Entity Core task.");
-  assert.equal(task.status, "waiting-for-input",
-    "Public research evidence must be saved even when synthesis waits for the user-loaded local model.");
+  assert.equal(task.status, "completed",
+    "Public research must publish its Risk-reviewed retrieval-only report without waiting for the local model.");
   assert.ok(task.evidenceMemoryIds.length >= 1);
   assert.ok(task.evidenceItems.some((item) =>
     item.sourceUrl === "https://research.example.test/fixture-public-source"
@@ -1055,7 +1057,11 @@ async function submitPublicResearchChat(page, prompt) {
   "The original task must identify the dedicated public-research Data Scout executor.");
   assert.ok(task.traceEvents.some((event) => event.stepId === "public-search" && event.toolId === "public-search"));
   assert.ok(task.traceEvents.some((event) => event.stepId === "evidence-ledger" && event.toolId === "entity-evidence-ledger"));
-  assert.ok(task.traceEvents.some((event) => event.stepId === "model-synthesis" && event.toolId === "model-centre"));
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "retrieval-summary"
+      && event.agentId === "commander"
+      && /public-research-synthesis/.test(String(event.toolId))),
+  "Commander must record the deterministic retrieval summary rather than a model invocation.");
   const calls = financeRequests.slice(priorResearchCalls);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
   assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
