@@ -548,7 +548,9 @@ test("chat submission synchronously prevents re-entrant duplicate requests and i
 test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /createUniversalEntityTask/);
-  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.doesNotMatch(chat, /Execution plan · |Planned agent roles:|These are planned steps, not completed operations/,
+    "Planning is stored for execution and inspection, but is not emitted as an assistant answer.");
+  assert.match(chat, /executionPlan: executionPlan\.plan/);
   assert.match(chat, /Only use the separate Commander inbox when the user explicitly asks/);
 });
 
