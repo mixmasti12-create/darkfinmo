@@ -536,6 +536,52 @@ test("wall-time and expiry budgets stop work before a result can be reviewed or 
   assert.equal(h.records.toolCalls.length, 0);
 });
 
+test("temporary specialist executors attach to and detach from the existing Universal Entity Core orchestrator", async () => {
+  const h = makeHarness();
+  const specialist = await h.createSpecialist();
+  const executors = new Map();
+  const orchestrator = {
+    registerExecutor(id, executor) {
+      if (executors.has(id)) throw new Error("duplicate executor");
+      executors.set(id, executor);
+      return id;
+    },
+    unregisterExecutor(id) {
+      return executors.delete(id);
+    },
+    getExecutorIds() {
+      return [...executors.keys()].sort();
+    },
+  };
+  const attached = await h.bridge.registerWithOrchestrator(orchestrator, specialist);
+  assert.equal(attached.registeredWithOrchestrator, true);
+  assert.equal(executors.has(attached.executorId), true);
+  const step = {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: attached.executorId,
+    instruction: "Delegate one bounded research step.",
+    expectedOutcome: "A Risk-reviewed result with tool evidence.",
+  };
+  const output = await executors.get(attached.executorId)({ task: TASK, step });
+  assert.equal(output.specialistId, specialist.specialistId);
+  await h.bridge.retireForTask(TASK.taskId, "completed");
+  assert.deepEqual(orchestrator.getExecutorIds(), []);
+});
+
+test("orchestrator executor collisions are rejected rather than overwritten", async () => {
+  const h = makeHarness();
+  const specialist = await h.createSpecialist();
+  const executorId = "entity-core-specialist:" + specialist.specialistId;
+  const orchestrator = {
+    registerExecutor() { throw new Error("must not overwrite"); },
+    unregisterExecutor() { return true; },
+    getExecutorIds() { return [executorId]; },
+  };
+  await assert.rejects(h.bridge.registerWithOrchestrator(orchestrator, specialist), /already occupied/);
+  assert.deepEqual(h.bridge.getExecutorIds(), [executorId]);
+});
+
 test("parent task closeout disables binding and confirms both private-data purges", async () => {
   const h = makeHarness();
   const { specialist, bound } = await bindDefault(h);
