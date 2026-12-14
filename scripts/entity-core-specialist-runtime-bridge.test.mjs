@@ -169,10 +169,15 @@ function makeHarness(overrides = {}) {
           persisted: true,
           accountId: input.accountId,
           specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
           namespace: input.namespace,
         };
       },
-      purge: async () => ({ purged: true }),
+      purge: async (input) => ({
+        purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace,
+      }),
     },
     workspaces: {
       load: async (input) => {
@@ -185,10 +190,15 @@ function makeHarness(overrides = {}) {
           persisted: true,
           accountId: input.accountId,
           specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
           namespace: input.namespace,
         };
       },
-      purge: async () => ({ purged: true }),
+      purge: async (input) => ({
+        purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace,
+      }),
     },
     riskReview: async (input) => {
       records.reviews.push(input);
