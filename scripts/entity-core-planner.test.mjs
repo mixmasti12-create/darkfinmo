@@ -397,6 +397,8 @@ test("intent registry resolver returns stable explainable rule metadata without 
   assert.equal(result.ruleId, "render-readonly");
   assert.equal(result.capabilityId, "general.render-readonly");
   assert.equal(result.approvalGate, "user-action");
-  assert.deepEqual(result.suppressedRuleIds, []);
+  assert.deepEqual(result.suppressedRuleIds, [
+    "finance-news-direct-research", "public-web-research",
+  ]);
   assert.deepEqual(result.secondarySignals, ["public-web-research"]);
 });
