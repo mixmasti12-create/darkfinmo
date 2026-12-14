@@ -252,8 +252,8 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       ? requiredText(specialistOrId, "Specialist ID", 150)
       : requiredText(specialistOrId?.specialistId, "Specialist ID", 150);
     const loaded = await options.specialists.load({ accountId: ownerAccountId, specialistId });
-    if (!validateEntityCoreTaskScopedSpecialist(loaded)) {
-      throw new Error("Host persistence returned an invalid task-scoped specialist identity.");
+    if (!validateEntityCoreTaskScopedSpecialist(loaded) || loaded.specialistId !== specialistId) {
+      throw new Error("Host persistence returned an invalid or mismatched task-scoped specialist identity.");
     }
     if (loaded.lifecycle.status !== "created" || loaded.permissionPolicy.permissionGrantStatus !== "not-granted"
       || loaded.executionBinding.enabled !== false || loaded.executionBinding.status !== "awaiting-host-runtime-binding") {
@@ -652,8 +652,8 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     }
     const ownerAccountId = await accountId();
     const active = await options.specialists.load({ accountId: ownerAccountId, specialistId });
-    if (!validateEntityCoreTaskScopedSpecialist(active)) {
-      throw new Error("Specialist retirement requires a persisted, valid task-scoped identity.");
+    if (!validateEntityCoreTaskScopedSpecialist(active) || active.specialistId !== specialistId) {
+      throw new Error("Specialist retirement requires the exact persisted, owner-scoped specialist identity.");
     }
     if (reason === "expired" && now().getTime() < Date.parse(active.lifecycle.expiresAt)) {
       throw new Error("A specialist cannot be retired as expired before its expiry time.");
