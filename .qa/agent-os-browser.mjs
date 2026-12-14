@@ -208,7 +208,8 @@ try {
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
   assert.match(chatActivity, /Recent activity/i);
   assert.match(chatActivity, /waiting-for-input/);
-  assert.match(chatActivity, /Task .*waiting-for-input/);
+  assert.doesNotMatch(codingResponse, /Task [a-f0-9]{8,} · waiting-for-input/i,
+    "Internal task IDs remain in task history, not repeated beside the answer.");
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core chat");
