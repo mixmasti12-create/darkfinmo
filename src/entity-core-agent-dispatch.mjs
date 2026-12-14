@@ -891,6 +891,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
 
   return Object.freeze({
     executors: Object.freeze(executors),
+    specialistRuntime: stateAdapters.specialistRuntime,
     claimDispositions: stateAdapters.claimDispositions,
     runtime,
     getAgentIds: () => [...activeAgentIds],
