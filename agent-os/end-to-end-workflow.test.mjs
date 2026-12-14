@@ -502,7 +502,19 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
     limit: 50,
   }).find(item => item.invocationId === quantRiskReceiptBeforeRestart.reviewerInvocationId);
 
-  assert.deepEqual(sourceEvidenceAfterRestart, sourceEvidenceBeforeRestart);
+  const normalizeDynamicFreshnessAge = (evidence) => ({
+    ...evidence,
+    freshness: evidence.freshness
+      ? { ...evidence.freshness, ageSeconds: "<elapsed-time>" }
+      : evidence.freshness,
+  });
+  assert.deepEqual(
+    normalizeDynamicFreshnessAge(sourceEvidenceAfterRestart),
+    normalizeDynamicFreshnessAge(sourceEvidenceBeforeRestart),
+  );
+  assert.equal(sourceEvidenceAfterRestart.freshness.status, "fresh");
+  assert.equal(sourceEvidenceAfterRestart.freshness.expiresAt, sourceEvidenceBeforeRestart.freshness.expiresAt);
+  assert.ok(sourceEvidenceAfterRestart.freshness.ageSeconds >= 0);
   assert.deepEqual(quantArtifactAfterRestart, quantArtifactBeforeRestart);
   assert.deepEqual(riskArtifactAfterRestart, riskArtifactBeforeRestart);
   assert.deepEqual(calculationAfterRestart, calculationBeforeRestart);
