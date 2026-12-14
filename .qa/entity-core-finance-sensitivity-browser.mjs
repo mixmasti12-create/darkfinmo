@@ -227,6 +227,9 @@ try {
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
+  if (!(await trace.evaluate((element) => element.open))) {
+    await trace.locator("summary").click();
+  }
   // The task ledger is authoritative. Wait for a terminal task state before
   // asserting on its rendered trace, and report persisted stage details on
   // failure instead of hiding the executor's actual disposition behind a UI timeout.
