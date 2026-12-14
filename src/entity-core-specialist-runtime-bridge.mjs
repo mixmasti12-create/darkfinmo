@@ -393,12 +393,14 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }), allowed, specialist);
       assertLive(specialist, signal, deadline);
 
-      const currentContracts = await getCurrentContracts(specialist, binding.contracts, binding.accountId);
+      const allowed = new Map(binding.contracts.map((contract) => [contract.contractId, contract]));
       const toolResults = [];
       const receipts = [];
       for (const call of plan.toolCalls) {
         assertLive(specialist, signal, deadline);
-        const contract = currentContracts.get(call.toolContractId);
+        const expectedContract = allowed.get(call.toolContractId);
+        if (!expectedContract) throw new Error("Specialist selected a tool outside its bound contract set.");
+        let contract = (await getCurrentContracts(specialist, [expectedContract], binding.accountId)).get(call.toolContractId);
         if (!contract) throw new Error("Specialist selected a tool that is no longer registered.");
         const authorizationInput = {
           accountId: binding.accountId,
