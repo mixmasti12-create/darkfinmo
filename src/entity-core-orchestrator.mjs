@@ -553,6 +553,16 @@ export function createUniversalEntityOrchestrator(options = {}) {
         }
       }));
 
+      // A budget-triggered executor may resolve with a normal-looking value after
+      // it receives abort. Reject that late result before committing outputs,
+      // evidence refs or a completed step into the task ledger.
+      if (signal?.aborted
+        && typeof context.executionBudgetExceeded === "function"
+        && context.executionBudgetExceeded() === true) {
+        finishCancellation();
+        break;
+      }
+
       const dispositions = [];
       const failures = [];
       for (const item of waveOutputs) {
