@@ -402,3 +402,16 @@ test("intent registry resolver returns stable explainable rule metadata without 
   ]);
   assert.deepEqual(result.secondarySignals, ["public-web-research"]);
 });
+
+
+test("explicit Quant benchmark commands outrank a pending broad Finance and News task", () => {
+  const result = planEntityCoreRequest({
+    query: "Run the Entity Core standard Quant finance benchmark.",
+    pendingCapabilityId: "finance-news.direct-research",
+  }, fixedNow);
+  assert.equal(result.route, "entity-core-quant-standard-benchmark");
+  assert.equal(result.capabilityId, "finance-news.direct-research");
+  assert.equal(result.intentResolution.ruleId, "quant-standard-benchmark");
+  assert.equal(result.intentResolution.selectionMethod, "explicit-benchmark-command");
+  assert.equal(result.shouldResearch, false);
+});
