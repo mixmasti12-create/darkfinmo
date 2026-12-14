@@ -455,3 +455,47 @@ test("adapter timeout is bounded and reflected in process-local health", async (
   assert.equal(health.consecutiveFailures, 1);
   assert.ok(health.lastFailureAt);
 });
+
+
+test("DuckDuckGo HTML fallback enforces the upstream response cap before reading oversized bodies", async () => {
+  let duckDuckGoBodyRead = false;
+  let duckDuckGoBodyCancelled = false;
+  const requested = [];
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      requested.push(url.hostname);
+      if (url.hostname === "offline.example.test") throw new Error("SearXNG unavailable");
+      if (url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: {
+            get: (name) => name.toLowerCase() === "content-type"
+              ? "text/html; charset=utf-8"
+              : name.toLowerCase() === "content-length" ? "1000001" : null,
+          },
+          body: { cancel: async () => { duckDuckGoBodyCancelled = true; } },
+          text: async () => { duckDuckGoBodyRead = true; return "x".repeat(1_000_001); },
+        };
+      }
+      if (url.hostname === "news.google.com") throw new Error("News-only fallback unavailable");
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("oversized public search response"),
+    (error) => error.code === "search_unavailable",
+  );
+  assert.ok(requested.includes("html.duckduckgo.com"));
+  assert.equal(duckDuckGoBodyRead, false,
+    "A declared oversized body must be rejected before response.text() buffers it.");
+  assert.equal(duckDuckGoBodyCancelled, true,
+    "The oversized response body must be cancelled.");
+  assert.equal(
+    service.status().sourceRegistry.find((source) => source.id === "duckduckgo-html").health.lastStatus,
+    "unavailable",
+  );
+});
