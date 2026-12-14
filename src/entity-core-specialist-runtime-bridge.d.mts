@@ -45,6 +45,9 @@ export interface EntityCoreSpecialistPrivatePurgeReceipt {
   purged: true;
   accountId: string;
   specialistId: string;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
   namespace: string;
 }
 
