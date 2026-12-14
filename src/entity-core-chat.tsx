@@ -6034,7 +6034,6 @@ export function EntityCoreChat() {
             "Commander prepared a deterministic retrieval-only summary because no local generative model is loaded. Source previews remain unverified and the report is still unpublished.",
             researchAuditResult.evidenceMemoryIds,
             "completed",
-            { synthesisMode: "retrieval-only", sourceCount: acceptedSources.length },
           );
           await recordCapabilityProgress(
             "commander-report-draft",
