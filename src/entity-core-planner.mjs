@@ -1,3 +1,4 @@
+import { resolveEntityCoreIntent } from "./entity-core-intent-registry.mjs";
 const C = {
   conversation: "general.conversation-assistance", research: "general.public-web-research",
   documents: "general.local-document-analysis", experience: "general.first-party-experience-review",
@@ -26,33 +27,63 @@ export function planEntityCoreRequest(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Entity Core planner input must be an object.");
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
-  const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
-  const hasAttachments = input.hasAttachments === true;
+  const pendingCapabilityId = typeof input.pendingCapabilityId === "string" ? input.pendingCapabilityId : null;
+  const pendingConnectorIntent = pendingCapabilityId === C.github ? "github"
+    : pendingCapabilityId === C.render ? "render"
+      : pendingCapabilityId === C.connected ? "both" : null;
+  const connector = ["github", "render", "both"].includes(input.connectorIntent)
+    ? input.connectorIntent
+    : pendingConnectorIntent;
+  const pendingResearch = pendingCapabilityId === C.research;
+  const pendingDocuments = pendingCapabilityId === C.documents;
+  const pendingExperience = pendingCapabilityId === C.experience;
+  const pendingActivity = pendingCapabilityId === C.activity;
+  const pendingCoding = pendingCapabilityId === "general.coding-assistance";
+  const pendingFinance = pendingCapabilityId === C.finance;
+  const hasAttachments = input.hasAttachments === true || pendingDocuments;
   const quantComplexBenchmark = !connector && !hasAttachments
     && (/\b(?:run|start|execute)\b.{0,100}\bcomplex\b.{0,40}\bquant(?:itative)?\b.{0,60}\bbenchmark\b/i.test(query)
       || /\b(?:run|start|execute)\b.{0,100}\bquant(?:itative)?\b.{0,60}\bcomplex\b.{0,60}\bbenchmark\b/i.test(query));
   const quantStandardBenchmark = !connector && !hasAttachments && !quantComplexBenchmark
     && /\b(?:run|start|execute)\b.{0,100}\bquant(?:itative)?\b.{0,60}\bbenchmark\b/i.test(query);
   const quantBenchmark = quantStandardBenchmark || quantComplexBenchmark;
-  const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
-  const codeIntent = codingIntent(query) || input.containsSourceCode === true;
-  const explicitResearchIntent = input.researchEnabled === true || searchIntent(query);
-  const explicitCodeChangeIntent = /\b(?:write|create|generate|build|implement|debug|fix|refactor)\b/i.test(query);
+  const explicitExperienceIntent = experienceIntent(query) || pendingExperience;
+  const codeIntent = codingIntent(query) || input.containsSourceCode === true || pendingCoding;
+  const explicitResearchIntent = input.researchEnabled === true || searchIntent(query) || pendingResearch;
+  const explicitCodeChangeIntent = /\b(?:write|create|generate|build|implement|debug|fix|refactor)\b/i.test(query) || pendingCoding;
   const experience = !connector && explicitExperienceIntent && !codingIntent(query);
-  const activity = !connector && !experience && activityIntent(query);
+  const activity = !connector && !experience && (activityIntent(query) || pendingActivity);
   // A technical topic is not a code-generation request. Explicit research
-  // wording takes precedence unless the user also asks to change or debug code.
+  // wording takes precedence unless code assistance is the saved pending capability.
   const coding = !connector && !experience && !activity && codeIntent
     && (!explicitResearchIntent || explicitCodeChangeIntent);
-  const finance = !connector && !experience && !activity && !coding && (quantBenchmark || input.financeDomain === true || hasTickerToken(query));
-  const domain = finance ? "finance-news" : "general";
-  const research = !quantBenchmark && !connector && !experience && !activity && (explicitResearchIntent || (finance && financeLookup(query)));
-  let route, capabilityId, approvalGate, planSteps;
-  if (quantBenchmark) {
+  const finance = !connector && !experience && !activity && !coding
+    && (quantBenchmark || input.financeDomain === true || hasTickerToken(query) || pendingFinance);
+  const research = !quantBenchmark && !connector && !experience && !activity
+    && (explicitResearchIntent || (finance && financeLookup(query)) || pendingFinance);
+  const intentResolution = resolveEntityCoreIntent({
+    quantComplexBenchmark,
+    quantStandardBenchmark,
+    connectorIntent: connector,
+    experience,
+    activity,
+    coding,
+    finance,
+    hasAttachments,
+    research,
+    pendingCapabilityId,
+    ownerResearchEnabled: input.researchEnabled === true,
+    financeDomain: input.financeDomain === true,
+    tickerDetected: hasTickerToken(query),
+    sourceCodeAttached: input.containsSourceCode === true,
+  });
+  const domain = intentResolution.domain;
+  let route = intentResolution.route;
+  let capabilityId = intentResolution.capabilityId;
+  let approvalGate = intentResolution.approvalGate;
+  let planSteps;
+  if (intentResolution.kind === "quant-benchmark") {
     const complexProfile = quantComplexBenchmark;
-    route = complexProfile ? "entity-core-quant-complex-benchmark" : "entity-core-quant-standard-benchmark";
-    capabilityId = C.finance;
-    approvalGate = "user-action";
     const qualifier = complexProfile ? "complex" : "standard";
     const stepBase = "entity-core-quant-" + qualifier + "-benchmark";
     planSteps = [
@@ -73,10 +104,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
         dependsOn: ["run-" + stepBase],
       },
     ];
-  } else if (connector) {
-    route = connector === "github" ? "github-readonly" : connector === "render" ? "render-readonly" : "connected-app-readonly";
-    capabilityId = connector === "github" ? C.github : connector === "render" ? C.render : C.connected;
-    approvalGate = "user-action";
+  } else if (intentResolution.kind === "connector-read") {
     planSteps = connector === "both"
       ? makeSteps([
           ["resolve-selected-resources", "Confirm one explicitly selected GitHub repository and one selected Render service.", "Both selections are explicit and authorized."],
@@ -89,38 +117,33 @@ export function planEntityCoreRequest(input, now = new Date()) {
           ["read-selected-resource", "Retrieve only requested metadata, source, pull/check or service/deploy/log records.", "Bounded read-only evidence and source links."],
           ["synthesize-readonly-evidence", "Summarize supported findings and identify gaps.", "One answer with provenance and limitations."],
         ]);
-  } else if (experience) {
-    route = "first-party-experience-review"; capabilityId = C.experience; approvalGate = "user-action";
+  } else if (intentResolution.kind === "experience-review") {
     planSteps = makeSteps([
       ["collect-user-observations", "Use only product-flow or interface observations and files supplied by the user.", "Bounded observation set with sensitive details rejected."],
       ["index-experience-dimensions", "Index task clarity, accessibility, mobile layout, error/loading, privacy/consent and evidence/risk disclosure.", "Six dimension records with matching excerpts."],
       ["report-review-limitations", "Explain that mentioned topics are not conformance passes and no live site or telemetry was inspected.", "Transparent first-party observation review."],
     ]);
-  } else if (activity) {
-    route = "local-task-history"; capabilityId = C.activity; approvalGate = "user-action";
+  } else if (intentResolution.kind === "task-history") {
     planSteps = makeSteps([
       ["read-local-task-ledger", "Read recent Entity Core tasks from the current browser profile.", "Bounded list of recent local tasks."],
       ["collect-local-traces", "Attach recent trace events and recorded outcomes.", "Task-level event history without external account access."],
       ["summarize-local-activity", "Disclose that hosted or other-device work is excluded.", "Local-only activity report."],
     ]);
-  } else if (coding && hasAttachments) {
-    route = "source-code-review"; capabilityId = C.documents; approvalGate = "user-action";
+  } else if (intentResolution.kind === "source-code-review") {
     planSteps = makeSteps([
       ["validate-source-files", "Validate selected UTF-8 source/config files and enforce size and parser limits.", "Bounded source text; unsupported or binary files remain excluded."],
       ["inspect-without-execution", "Review structure, control flow, error handling and security boundaries as untrusted text; do not execute or import it.", "Evidence-linked static observations only."],
       ["propose-patch-and-tests", "Suggest a minimal patch and regression tests, stating assumptions and uncovered cases.", "A proposed diff and test suggestions; nothing is written or run."],
       ...(research ? [["research-current-docs", "Search free public technical documentation when the request explicitly needs current references.", "Additional unverified technical source leads."]] : []),
     ]);
-  } else if (coding) {
-    route = "coding-assistance"; capabilityId = "general.coding-assistance"; approvalGate = "local-model-opt-in";
+  } else if (intentResolution.kind === "coding-assistance") {
     planSteps = makeSteps([
       ["clarify-code-objective", "Identify the programming language, target behavior, inputs and constraints from the request.", "A bounded implementation objective or one essential follow-up."],
       ["design-and-generate-code", "Produce code with input validation, error handling and maintainable structure.", "A proposed implementation in the chat; no repository is modified."],
       ["propose-regression-tests", "Provide focused tests and explain the cases they cover.", "Test code and a verification checklist; tests are not claimed as run."],
       ...(research ? [["research-current-docs", "Search free public technical documentation when current version details are requested.", "Additional unverified technical source leads."]] : []),
     ]);
-  } else if (finance) {
-    route = "finance-news-direct-research"; capabilityId = C.finance; approvalGate = "user-action";
+  } else if (intentResolution.kind === "finance-research") {
     planSteps = makeSteps([
       ...(hasAttachments ? [["keep-attachments-local", "Keep attached file contents inside Entity Core unless the user explicitly selects a separate sharing action.", "Original file contents remain within this chat."]] : []),
       ...(research ? [["search-public-sources", "Search public sources for relevant company, market and news evidence; preserve publisher, publication and retrieval timestamps.", "Unverified source leads with original URLs."]] : []),
@@ -129,8 +152,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
       ["produce-analysis-and-scenarios", "Return the available company/news evidence and quantitative scenario estimates, clearly separating experimental distributions from validated forecasts.", "One direct report with citations, uncertainty and evidence gaps."],
       ["preserve-evidence-and-task-state", "Attach retrieved evidence to the Entity Core task and record completion or a specific blocked reason.", "A completed task with source-linked output, or a truthful blocker."],
     ]);
-  } else if (input.hasAttachments === true) {
-    route = "local-document-analysis"; capabilityId = C.documents; approvalGate = "user-action";
+  } else if (intentResolution.kind === "document-analysis") {
     planSteps = makeSteps([
       ["validate-selected-files", "Validate formats and apply per-format size and parser limits.", "Only supported bounded files enter analysis."],
       ["extract-local-content", "Read selected file content in this browser without uploading or executing it.", "Bounded excerpts and parser warnings."],
@@ -140,15 +162,13 @@ export function planEntityCoreRequest(input, now = new Date()) {
         ["preserve-source-provenance", "Keep document-derived findings separate from web-source leads and preserve source timestamps.", "A report that distinguishes supplied-file evidence from public research."],
       ] : []),
     ]);
-  } else if (research) {
-    route = "public-web-research"; capabilityId = C.research; approvalGate = "user-action";
+  } else if (intentResolution.kind === "public-research") {
     planSteps = makeSteps([
       ["search-public-sources", "Use the available free public-search adapter for relevant source leads.", "Timestamped HTTPS source leads."],
       ["preserve-provenance", "Keep publisher links, publication dates when supplied and retrieval timestamps distinct.", "Task-linked unverified evidence records."],
       ["synthesize-with-caveats", "Use retrieved evidence for current claims and disclose missing corroboration.", "Cited explanation with uncertainty disclosed."],
     ]);
   } else {
-    route = "conversation-assistance"; capabilityId = C.conversation; approvalGate = "local-model-opt-in";
     planSteps = makeSteps([
       ["understand-request", "Interpret the request and identify genuinely missing inputs.", "Bounded response objective."],
       ["respond-with-local-model", "Use the user-loaded local model; do not claim external research or tool actions.", "Conversational answer with limitations."],
@@ -156,6 +176,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   }
   return {
     version: 1, route, domain, capabilityId, shouldResearch: research,
+    intentResolution,
     experienceReviewRequested: experience, taskTraceReviewRequested: activity,
     codeRelated: coding || Boolean(connector && codeIntent), approvalGate,
     plan: { version: 1, route, capabilityId, approvalGate, createdAt: now.toISOString(), steps: planSteps },
