@@ -579,7 +579,8 @@ test("orchestrator executor collisions are rejected rather than overwritten", as
     getExecutorIds() { return [executorId]; },
   };
   await assert.rejects(h.bridge.registerWithOrchestrator(orchestrator, specialist), /already occupied/);
-  assert.deepEqual(h.bridge.getExecutorIds(), [executorId]);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+  assert.equal(h.records.bindings.length, 0);
 });
 
 test("parent task closeout disables binding and confirms both private-data purges", async () => {
