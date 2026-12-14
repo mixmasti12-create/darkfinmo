@@ -216,11 +216,17 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       if (records.some((record) => record.specialist?.specialistId === specialist.specialistId)) {
         throw new Error("Specialist identity ID already exists in the durable registry.");
       }
-      const active = records.filter((record) =>
+      const ownedTaskRecords = records.filter((record) =>
         record.accountId === accountId
-        && record.retired === false
-        && record.specialist?.taskBinding?.taskId === binding.taskId
-        && Date.parse(record.specialist?.lifecycle?.expiresAt) > options.now().getTime());
+        && record.specialist?.taskBinding?.taskId === binding.taskId);
+      if (ownedTaskRecords.some((record) =>
+        (record.retired !== false && record.retired !== true)
+        || !validateEntityCoreTaskScopedSpecialist(record.specialist))) {
+        throw new Error("The owner/task-scoped specialist registry contains an invalid identity or lifecycle state.");
+      }
+      const active = ownedTaskRecords.filter((record) =>
+        record.retired === false
+        && Date.parse(record.specialist.lifecycle.expiresAt) > options.now().getTime());
       if (active.length >= MAX_ACTIVE_PER_TASK) {
         acknowledgement = { accepted: false, persisted: false, activeCount: active.length };
         return state;
