@@ -200,7 +200,7 @@ try {
     .fill("Explain what a mutex is in one paragraph.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const conversationTrace = page.locator('[aria-label="Task execution trace"]');
-  await conversationTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  await conversationTrace.getByText(/General conversation is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   await conversationTrace.getByText(/task waiting/i).last().waitFor({ state: "visible" });
 
   // Simulate a browser/app interruption after a durable checkpoint, then use
