@@ -119,21 +119,6 @@ const candidate = {
     questions: ["Does the issuer filing page respond?"],
     evidenceToCollect: ["HTTPS page status and retrieval timestamp"],
     acceptanceCriteria: ["At least one source has a retrieval timestamp"],
-  },const candidate = {
-  title: "Add a source-adapter availability check",
-  observation: "The trace records a failed public-search stage and no usable source was stored.",
-  recommendation: "Check adapter readiness before collecting sources and report an explicit unavailable state.",
-  targetAgentId: "data-scout",
-  sourceReferences: [
-    { type: "trace", id: "event-failed" },
-    { type: "checkpoint", id: "public-search" },
-    { type: "trace", id: "another-task-event" },
-  ],
-  targetedResearchPlan: {
-    objective: "Recheck issuer filings with a verified public endpoint",
-    questions: ["Does the issuer filing page respond?"],
-    evidenceToCollect: ["HTTPS page status and retrieval timestamp"],
-    acceptanceCriteria: ["At least one source has a retrieval timestamp"],
   },
   expectedEffect: "Reduce repeated research failures caused by unavailable sources.",
   successMetric: "Compare unsuccessful source attempts per query against a captured pre-change baseline.",
@@ -142,7 +127,6 @@ const candidate = {
   rollbackPlan: "Disable the candidate adapter and restore the prior registered source set.",
   resourceImpact: "Public HTTP only; bounded request and review overhead, no paid service.",
 };
-
 test("Evolution review grounds proposals in the same task and stores a non-executing research brief", async () => {
   const { task, traceEvents } = fixture({ query: "Research issuer filings api_key=super-secret-value" });
   const seen = [];
