@@ -1,0 +1,314 @@
+# Entity Core Intelligence Platform — Execution Plan
+
+**Plan version:** 1.0  
+**Created:** 14 December 2026  
+**Project:** Existing DarkFinMo repository and website only  
+**Status:** Authoritative proposed execution order; implementation status must be re-verified against GitHub main on every run.  
+**Primary product:** Entity Core, the intelligence platform inside the existing DarkFinMo website.
+
+## 1. Product decision and north star
+
+Entity Core is not a chatbot with six personas or a collection of dashboards. It is the owner-facing intelligence platform that accepts goals and questions, understands the situation, plans work, chooses or creates the specialist capacity needed, executes through permitted website capabilities, verifies evidence and results, and returns the useful answer or deliverable directly in the chat.
+
+The target interaction is:
+
+1. The owner writes a natural-language objective in the Entity Core chat.
+2. Entity Core identifies intent, context, constraints, urgency and the expected deliverable.
+3. Entity Core chooses an existing employee or creates a bounded temporary specialist when existing roles are insufficient.
+4. Commander coordinates work through the Universal Agent Runtime and the Business Capability Layer.
+5. Employees use approved local computation, website tools and public information sources.
+6. Risk Auditor independently verifies material evidence, calculations, permissions and deliverables.
+7. Entity Core presents the answer, results, files, citations, relevant uncertainty and next actions in the same chat conversation.
+8. Entity Core retains task/evidence lineage and uses completed outcomes to improve future plans through the governed Evolution process.
+
+The product should adapt to the work domain. Finance is the first proving domain, not the permanent limit of Entity Core. The architecture must support adding research, data analysis, document work, coding/review, operations and other capabilities without turning each new domain into a separate app or chatbot.
+
+**Primary success criterion:** A user request produces a useful, inspectable result in the Entity Core chat—not merely a loading state, a task card, a tool log, a dashboard panel or a list of internal implementation details.
+
+## 2. User requirements captured as durable decisions
+
+- Keep one existing DarkFinMo website. Entity Core remains its central command surface.
+- Treat Entity Core as an intelligence platform with planning, execution, research, tools, dynamic specialist creation, verification, memory and adaptation.
+- Fix the current chat experience first: website searches and research must return their actual result in the chat transcript. Do not replace answers with noisy status objects or unrelated UI blocks.
+- Keep six permanent core employees with distinct identities and accountability:
+  - **Commander:** interprets objectives, plans, delegates, coordinates and publishes the verified result.
+  - **Data Scout:** discovers information, reads sources, records source identity and timestamps, and prepares evidence.
+  - **Quant Strategist:** performs reproducible calculations, modelling and scenario analysis; labels assumptions and uncertainty.
+  - **Risk Auditor:** independently examines source integrity, calculations, permissions, deliverables and policy compliance; can veto.
+  - **UX Intelligence:** ensures the requested deliverable is understandable, useful and well-structured; it is not a substitute for factual verification.
+  - **Evolution Agent:** the meta-learning and controlled-improvement employee. It diagnoses failures and outcomes, proposes better plans, capabilities, employee templates and tests, and measures outcomes. It must not self-authorize changes or grant itself permissions.
+- Permit Entity Core to create task-scoped specialist employees when a request requires expertise that the six permanent roles do not cover. The six core employees remain stable; temporary specialists do not replace or silently mutate them.
+- Make Entity Core the owner of employee creation, assignment, coordination and lifecycle. No specialist can create authority for itself, evade Risk review or widen its permissions.
+- Make the website-native path the default. Avoid requiring a separate Entity Core app, Termux, Device Runner, a paid model account or the user to operate multiple independent chatbots.
+- Prefer local inference, deterministic local computation, open-source software, public web pages, RSS/Atom feeds and free public data sources. Avoid paid external APIs and mandatory user-supplied API keys.
+- Do not promise that every external action can be performed with no interface at all. Public information retrieval can often use public pages and feeds; private accounts, authenticated data, purchases, messages, deployments, legal/financial commitments and physical-world actions require supported integrations and, where appropriate, owner approval. Internal website interfaces between modules are acceptable and are not the same as a paid third-party API dependency.
+- Use transparent provider fallback, per-source timestamps, rate-limit handling and clear degraded-mode output. Never evade a source's terms, quotas, access controls or authentication requirements to claim a source is free.
+- Do not introduce paid services, hidden recurring workers, real-money trading, broker execution or paper-trading.
+
+## 3. Architecture to preserve
+
+This plan extends—not replaces—the current architecture:
+
+- **One DarkFinMo website:** one application and one owner experience.
+- **Entity Core:** the central command/intelligence layer, owner chat, employee registry, capability discovery, planning, memory and governance.
+- **Universal Agent Runtime:** canonical task lifecycle, plan/dependency execution, permission checks, invocation identity, progress, cancellation, evidence, checkpoints, verification and recovery.
+- **Business Capability Layer:** typed, permissioned capabilities with explicit input/output contracts, executor assignments and failure modes.
+- **Six permanent employee identities:** stable role IDs, private memory/workspaces, scoped tools and permission profiles.
+- **Dynamic Specialist Factory:** controlled creation of temporary, task-scoped specialist identities from reviewed templates.
+- **Model Centre:** model discovery, local model loading/attestation, provider-neutral inference routing, limits and quality evidence.
+- **Independent execution/evidence stores:** Node Agent OS, Browser Agent OS and Entity Core keep their own task, evidence, invocation and private-memory boundaries. Entity Core coordinates but does not merge or impersonate their stores or receipts.
+- **Shared governance primitives:** permission checks, audit events, evidence references, idempotency, leases/fencing, quotas and stop/pause controls.
+
+Canonical lifecycle remains:
+
+`Message → Intent → Task → Plan → Permission Check → Execution → Evidence → Independent Verification → Chat Deliverable → Outcome Review`
+
+No UI status is a substitute for execution evidence. No synthetic fixture is a substitute for a real owner task. No hash/invocation receipt proves a claim is factually true.
+
+## 4. Execution priority
+
+Work should be advanced in this order. An independent stream may proceed in parallel after its shared contract is agreed; do not wait for the entire previous phase if dependencies permit.
+
+### P0 — Make chat deliverables correct and useful (highest priority)
+
+**Problem to solve:** searching from the website currently does not reliably produce the actual search/research answer in the chat screen. The screen instead shows unhelpful information. This is the first user-visible defect to resolve.
+
+Implementation work units:
+
+- Trace the entire request path from chat submission, intent classification and capability selection through tool invocation, result normalization, task completion and transcript rendering.
+- Identify where the search result is produced, lost, stored outside the transcript, replaced by a generic status object, or not mapped back to the originating conversation.
+- Define one canonical `EntityCoreChatResult` contract with:
+  - a direct answer / summary suitable for the chat transcript;
+  - the requested result payload or deliverable reference;
+  - relevant source titles and URLs with retrieval/publication timestamps when supplied;
+  - concise evidence and verification status;
+  - uncertainty, missing-source and degraded-mode explanations;
+  - task/trace references for inspection without exposing private implementation records.
+- Return the result to the same originating chat turn. Keep progress updates short and temporary; do not leave internal tool traces, raw JSON, repeated cards or generic task metadata in place of the answer.
+- Render long reports in readable sections with links and downloadable artifacts only when they exist. Summarize first; preserve full source/evidence inspection as a secondary detail.
+- Make the transcript robust to streaming, retries, page reload and completion events arriving out of order. A stale result must not overwrite a newer conversation turn.
+- Add tests for successful search, multiple sources, partial search, zero results, source timeout, malformed source, cancelled task, model unavailable, retry, reload and chat-turn ownership.
+- Add a browser test which enters an actual research query through Entity Core and asserts that the useful answer appears in the conversation transcript, not only in a side panel or activity log.
+
+**Acceptance:** a normal user can enter a search/research question, see a coherent result directly in the chat, inspect its sources and understand what was not verified. No empty transcript, internal status dump or false success.
+
+### P1 — Provider-independent, free-first research and information access
+
+- Audit existing research/search/page-reader integrations before adding anything. Reuse working same-origin page retrieval and source adapters where sound.
+- Build a provider-neutral source registry for public discovery and page reading. Support interchangeable public/free search discovery, RSS/Atom, official issuer/regulator/government pages, public repositories and directly addressable public HTML pages where permitted.
+- Prefer primary sources over aggregators for claims, filings, statistics and official notices. Use more than one independent source when the claim requires corroboration.
+- Avoid API keys by default. Prefer public HTTP pages/feeds, standards-based public endpoints and existing no-key source adapters. Where a third-party API is the only viable route, make it optional and never a mandatory paid dependency.
+- Do not hard-code one search provider. Maintain provider health, last success, request budget, source coverage and fallback order.
+- Distinguish discovery result time, page retrieval time, publication time, event time and validation/check time. Do not infer unavailable publication or event dates.
+- Preserve source rights and terms: accessibility does not imply redistribution permission. Store bounded excerpts and metadata where appropriate; link to the source for full content.
+- Add safe request limits, domain/protocol restrictions, response-size limits, timeouts, caching with original retrieval timestamps, retry/backoff and source-specific failure reasons.
+- Make the research result useful even when only partial evidence exists; label what is missing rather than silently filling gaps.
+
+**Acceptance:** a search request can be answered through a working free/public-source path without a paid key; if a source fails, the system reports the failure and tries a permitted alternative. Source attribution and timestamps survive into the chat answer.
+
+Public practitioner research, competitive benchmarking, source-rights review and free-tier verification for this stream must follow [the Public Practitioner Research and Safe Benchmarking Protocol](ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md). It is an evidence-gathering method—not permission to probe protected services, automate consumer subscriptions, reuse unlicensed code or introduce providers without validation.
+
+### P2 — Entity Core as an intelligence and execution engine
+
+- Use the Universal Agent Runtime as the single task execution lifecycle. Do not create a parallel hidden orchestration loop inside the chat component.
+- Improve intent classification and task planning so Entity Core distinguishes simple answer, web research, multi-source investigation, calculations, document analysis, coding/review and workflows requiring approval.
+- Plan against explicit expected deliverables, required evidence, allowed capabilities, employee assignments, dependencies, budgets and stop conditions.
+- Resolve capabilities from a registry using task intent and typed contracts; avoid brittle keyword-only dispatch.
+- Execute independent steps concurrently when their permissions and dependencies allow; impose bounded concurrency and time budgets.
+- Stream meaningful progress to the same chat turn, while withholding incomplete results from final publication.
+- Require read-back/verification of consequential outputs. Keep Risk Auditor independent from the employee whose work is reviewed.
+- Treat unsupported work as a capability gap: explain the limit and produce a safe partial result; do not fabricate tool access or report completion without evidence.
+- Add cancellation, pause, retry and interruption recovery to every relevant work unit. Preserve idempotency and task/run identity through retries.
+
+**Acceptance:** Entity Core can plan and complete a multi-step Finance & News task and at least one non-finance task through the same governed runtime and chat result contract, without bypassing permissions or mixing runtime-owned stores.
+
+### P3 — Dynamic specialist employee creation
+
+Build a controlled employee factory managed by Entity Core.
+
+- Keep six canonical core employees permanent.
+- Create an on-demand specialist only when the planner identifies a genuine capability/skill gap that cannot be handled efficiently by an existing role.
+- Instantiate from reviewed role templates rather than arbitrary unrestricted prompts. A specialist definition includes a scoped role mandate, task objective, allowed skills/tools, model policy, workspace/memory boundary, budget, timeout, supervisor, required reviewer and expiry condition.
+- Give each specialist a unique execution identity and auditable task/run association. Dynamic employees must not impersonate core employees or use their private memory.
+- Default to task-scoped ephemeral memory. Promote a reusable skill/template only after Evolution proposes it, tests demonstrate value and the appropriate owner-controlled review is completed.
+- Enforce least privilege, maximum concurrent specialists, maximum depth of delegation, resource budgets and expiry. No recursive unlimited employee spawning.
+- Commander remains accountable for the parent deliverable. Risk Auditor can veto the plan or a specialist result.
+- Allow Entity Core to reuse safe reviewed templates for recurring categories of work; do not silently create permanent agents or persistent permissions.
+
+**Acceptance:** a test request outside Finance creates one bounded specialist from an approved template, executes only its permitted tools, produces evidence, receives independent review and is closed/archived; attempts to self-expand scope or spawn unbounded children fail closed.
+
+### P4 — Make the six core employees operational as a coordinated team
+
+First prove the Finance domain, then generalize:
+
+- **Commander:** task decomposition, specialist selection, dependency orchestration, progress, synthesis, final result and owner-facing accountability.
+- **Data Scout:** source discovery, page extraction, source comparison, provenance, evidence ledger and clear distinction between retrieved and verified claims.
+- **Quant Strategist:** deterministic finance calculations, sensitivity analysis, scenario ranges, assumptions, uncertainty and runtime-specific benchmark evidence; no broker or trade execution.
+- **Risk Auditor:** independent source, calculation, permission and deliverable review with a visible pass/fail/veto reason. Integrity is not truth.
+- **UX Intelligence:** report clarity, completeness, relevance, structure and accessibility-oriented review; exact output hash/evidence binding where used.
+- **Evolution Agent:** post-task diagnosis, failure analysis, capability gap detection, experiment design, improvement proposals and outcome measurement. Evolution remains a separate owner-triggered terminal review until its own permission/lifecycle gates are accepted.
+
+Do not mark a role “operational” because a profile, button or synthetic test exists. Record the exact role × task type × runtime × model profile × source class for each accepted work unit.
+
+**Acceptance:** persisted work, invocation receipts, checkpoints, independent reviews and a useful delivered result exist for each in-scope role. Synthetic and real owner-run evidence are tracked as separate classes.
+
+### P5 — Local-first intelligence and a genuinely low-cost operating model
+
+- Prefer local browser inference when a supported model can be loaded and attested on the user's device. Keep model loading explicit, foreground and within device capability limits until further autonomy gates are accepted.
+- Prefer deterministic local code for arithmetic, data transformations, schema validation, file parsing and other tasks that do not need an LLM.
+- Maintain a provider-neutral adapter contract so open-source/local models and optional free providers can be changed without rewriting employee logic.
+- Build a capability/model/source cost planner that ranks options by zero/low marginal cost, local availability, privacy, latency, quality and source suitability.
+- Track actual request counts, bytes, runtime, model identity, memory footprint and free-tier quotas where measurable. Never claim a zero-cost result when hosting, bandwidth or device resources are being consumed but not metered.
+- Use graceful fallback: local model → permitted free provider/source → deterministic partial result → clear limitation. Do not fall through to paid services.
+- Respect free-tier terms, rate limits and fair-use policies. Do not scrape behind access controls, harvest credentials, create multiple accounts to evade limits, bypass paywalls or disguise traffic.
+- Make paid APIs, paid models and paid hosting unavailable by default. No automatic upgrade, paid fallback or owner-billing action.
+- Document hardware limitations honestly. A browser running on low-memory/mobile hardware cannot be guaranteed to perform every model workload locally.
+
+**Acceptance:** routine in-scope work runs with no mandatory paid provider key, local deterministic capabilities operate without an LLM where suitable, and cost/limit status is inspectable. Unavailable capacity leads to a transparent fallback, not hidden spending.
+
+### P6 — Evolution as a governed self-improvement process
+
+- Capture completed outcomes, failed steps, user corrections and verified task quality in bounded evidence records.
+- Separate observations from hypotheses, proposals, accepted changes and measured outcomes.
+- Identify reusable skills, missing employee templates, weak prompts, brittle source adapters, UI failures and verification gaps.
+- Generate controlled proposals containing evidence, expected effect, risks, test plan, rollback plan and resource/cost impact.
+- Run offline or isolated regression/benchmark experiments. Compare against a documented baseline.
+- Permit automatic application only for explicitly allowlisted, low-risk, reversible changes already covered by policy and tests. Everything else remains a proposal awaiting review.
+- Evolution cannot grant itself permission, change production, change credentials, buy resources, deploy, alter model weights or rewrite Risk policy.
+- Measure improvement only against independent settled outcomes; a passing synthetic test alone is not learning success.
+
+**Acceptance:** Evolution identifies a supported improvement, explains its evidence, a separate reviewer validates it, and before/after results can be compared. No self-approval or permission escalation.
+
+### P7 — Robustness, security, persistence and observability
+
+- Add end-to-end trace correlation from chat turn to parent task, child tasks, employee invocation, tool result, evidence, Risk receipt and final answer.
+- Make the chat resilient to empty results, long-running work, provider failure and browser reload.
+- Test paused/revoked roles, missing tools, malformed/stale evidence, wrong account, wrong task/run, Risk veto, cancellation, timeout, duplicate execution and stale checkpoint writes.
+- Preserve strict separation among Entity Core, Browser Agent OS and Node Agent OS private data and evidence.
+- Verify browser-profile recovery, process-kill recovery, encrypted export/restore and cross-device boundaries. Distinguish automated multi-profile tests from real physical-device recovery.
+- Add metadata-only diagnostic summaries; do not expose private prompts, credentials, raw private memory or sensitive source payloads.
+- Maintain security review for domain allowlists, HTML parsing, downloads, user attachments, file handling, local model artifacts and tool authorization.
+- Keep hosted workers, recurring jobs and Android background execution disabled until least-privilege identity, authenticated trigger, consent lifecycle, quota/stop controls, resource budget, monitoring and recovery are independently verified and explicitly commissioned.
+
+**Acceptance:** errors are visible and recoverable, no unauthorized tool executes, results are replayable/inspectable through evidence references, and the exact tested runtime retains its own ledger.
+
+### P8 — Finance-first proving ground and generalization
+
+Finance is the first real operating domain, not a permission to trade.
+
+- Finish the chat-visible Finance & News search/research flow.
+- Verify instrument/source identification, filing/source timestamps, basic financial statements and explicit market-data availability.
+- Quant outputs must be calculations/scenarios, not unvalidated price predictions or investment instructions.
+- Risk review must identify unsupported facts and stale or conflicting sources.
+- UX must produce a report that answers the owner's original question rather than a generic status summary.
+- Commander publishes only after the required Risk gates.
+- Evolution reviews completed work separately.
+- After the Finance workflow is reliable, prove the same Entity Core planner/result path on a second domain such as public research or document analysis. Add capabilities through the registry and dynamic specialist templates.
+
+**Acceptance:** one real, bounded finance research workflow and one real non-finance workflow produce visible chat deliverables, with exact evidence and limitation records.
+
+### P9 — Final human owner sign-in and verification (last phase)
+
+This is deliberately the last acceptance phase, after the preceding source-side implementation and automated checks are complete.
+
+Do not repeatedly ask the owner to sign in during the implementation phases. Do not block independent coding, source inspection, public-source qualification, unit tests, mocked-auth browser tests or offline verification on this step.
+
+At the end, request one owner-operated session in the production website:
+
+1. The owner signs in and confirms the correct account/session.
+2. The owner loads an approved browser-local model, if the tested path requires one; Entity Core verifies the actual model/runtime attestation rather than assuming that a selected model is loaded.
+3. The owner submits a Finance & News research query through the website chat.
+4. The owner confirms the complete useful result appears in the same chat conversation and that sources, timestamps, uncertainty and verification status are understandable.
+5. Inspect the Commander parent task, Data Scout and Risk Auditor child tasks, Quant artifact/review, UX exact-report review, final Risk receipt and Commander publication.
+6. Trigger Evolution separately after terminal completion and inspect its evidence-linked proposal and independent review.
+7. Reload the website and confirm the answer and permitted evidence/task records remain available.
+8. Run one non-finance task that uses a dynamically created, least-privilege specialist; verify the specialist expires/archives correctly.
+9. Record actual owner feedback and defects. Do not claim owner acceptance until the owner explicitly confirms it.
+
+**Owner gate:** no real external-world side effect, paid spend, production infrastructure change, autonomous recurring department or L3/L4 commissioning is implied by this test. Any such action remains separately approval-gated.
+
+## 5. Parallel workstreams and dependency management
+
+After the chat-result contract and task/evidence interfaces are reviewed, independent workstreams should proceed in parallel through isolated feature branches:
+
+| Stream | Scope | Primary dependency | Expected output |
+|---|---|---|---|
+| A — Chat delivery | Transcript result pipeline, streaming, error states, rendering and browser acceptance | Chat result contract | Search and task results appear as useful chat answers |
+| B — Research access | Provider-neutral public-source discovery/page retrieval, timestamps, fallback and provenance | Evidence/source contract | Free-first source results with inspectable evidence |
+| C — Runtime intelligence | Intent planning, capability routing, dependency scheduling and task recovery | Universal Agent Runtime contracts | One governed execution path |
+| D — Employee factory | Role templates, scoped specialist creation, private workspace, expiry and budgets | Runtime identity/permission contract | Safe on-demand specialist lifecycle |
+| E — Core employee execution | Six distinct job contracts and Finance-first task acceptance | A–D shared contracts | Operational specialist deliverables |
+| F — Local/free engine | Local model, deterministic tools, provider/cost routing, quotas | Model Centre and capability contracts | No mandatory paid key or paid fallback |
+| G — Evolution | Evidence review, improvement proposals and outcome measurement | Task/evidence contracts | Controlled, measurable adaptation |
+| H — Quality/security | Cross-stream integration, negative-path, recovery and regression gates | Shared contracts and completed slices | Verified release candidate |
+| I — Practitioner research | Official documentation, public developer experiences, licence/terms review and controlled benchmark design | P1/P5 requirements and existing architecture contracts | Evidence-linked candidate experiments; no direct code copying or unauthorised access |
+
+Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed owner. Integrate small changes through review, exact-head checks and regression testing. Do not merge or deploy as part of this plan.
+
+## 6. Execution cadence
+
+The existing user-requested daily DarkFinMo continuation schedule is the work cadence. Each scheduled run must:
+
+1. Re-read this plan and inspect the latest GitHub main commit, open PRs, current exact-head workflow results and production deployment evidence.
+2. Reconcile the live roadmap, Digital Workforce Charter, acceptance matrix, work-unit status, Entity Core checkpoint, continuation checkpoint and recovery instructions.
+3. Review the current chat/search implementation and the most recent user-visible acceptance failure.
+4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe. Use the public research protocol only when findings can inform that work unit; do not create a competing product or let research displace P0.
+5. Split independent implementation into separate branches/PRs where useful; do not create no-op PRs.
+6. Run targeted tests and rely on exact-head GitHub Actions for repository-wide verification. Record running, passed, failed and unavailable separately.
+7. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
+8. Leave sign-in/owner-operated acceptance until P9. If blocked there, continue all other safe independent work.
+9. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
+
+The automation cadence is daily and approximate in Asia/Kolkata local time. It is a ChatGPT development task, not a DarkFinMo-hosted worker or recurring app job. It does not promise unattended continuous coding between scheduled runs.
+
+### Sprint order
+
+- **Sprint 0 — Triage and reproduce:** inspect and reproduce the chat search-result defect, map the request/result path and define the chat result contract.
+- **Sprint 1 — Chat answer first:** implement the smallest end-to-end chat result fix; add a user-level browser acceptance test.
+- **Sprint 2 — Free research foundation:** provider-independent public-source retrieval, safe page reading, timestamps and visible source evidence.
+- **Sprint 3 — Runtime intelligence:** intent/plan/capability orchestration through the Universal Agent Runtime; improve bounded concurrency, progress and recovery.
+- **Sprint 4 — Dynamic employee factory:** approved templates, isolated identity, least privilege, scope/budget/time limits and expiry.
+- **Sprint 5 — Finance six-employee execution:** real-source bounded Finance & News workflow and independent verification; keep Evolution as a separate review.
+- **Sprint 6 — Local-first and cost controls:** local models, deterministic tools, provider fallback, quota/limit enforcement and no-paid-fallback tests.
+- **Sprint 7 — Evolution:** evidence-based improvement proposals, controlled experiments and independent before/after measurement.
+- **Sprint 8 — System reliability:** negative paths, security, recovery, accessibility, mobile layout and second-domain end-to-end qualification.
+- **Sprint 9 — Owner verification:** final signed-in owner run and explicit acceptance, last.
+
+A sprint is complete only when its acceptance criteria and evidence exist. Sprint names are execution order, not delivery-date promises.
+
+## 7. Definition of done for every work unit
+
+Every implementation work unit must have:
+
+- A user-visible objective and bounded scope.
+- The exact existing module/contract it extends.
+- Least-privilege tool and data access.
+- Explicit failure, timeout, cancellation and stop behavior.
+- Persisted task/run/checkpoint/evidence links where applicable.
+- An independent verification requirement appropriate to risk.
+- Automated regression tests, including failure cases.
+- Exact-head GitHub Actions results and reviewable PR.
+- Accurate documentation distinguishing implemented, tested, deployed, owner-verified and unverified.
+- No paid dependency, secret, production change, worker or external side effect introduced without separate approval.
+
+## 8. Hard boundaries
+
+- Existing DarkFinMo repository and one website only.
+- No separate Entity Core application or independent set of employee chatbots.
+- Preserve Universal Agent Runtime, Model Centre, Business Capability Layer and the independent Node Agent OS, Browser Agent OS and Entity Core stores.
+- Prefer free/open-source/local capabilities. No paid API, hosted model, hosting upgrade or paid fallback by default.
+- No secret extraction, credential harvesting, quota evasion, paywall bypass or terms-of-service circumvention.
+- No self-granted permissions, self-approval, unbounded agent creation or unrestricted shell/browser access.
+- No production Render/Neon setting, secret, role, schema or data changes; no production migrations.
+- No merging PRs or deploying to Render during automated continuation; prepare reviewed PRs and report readiness.
+- No hosted workers, scheduled app jobs, Android background execution or external side effects until their independent security and commissioning gates pass.
+- No real-money trading, broker execution or paper trading.
+- No claim that synthetic qualification proves real inference, factual truth, investment skill or owner acceptance.
+
+## 9. Current baseline and first executable task
+
+Baseline must be re-verified on the first run; the previous conversation observed GitHub main at `1962038fdc562ef07329f44394e8da495b1f3d24`, with PR #664's stock-picker browser timing fix based on that main. Do not assume this remains current.
+
+**First implementation task after this plan is recorded:** trace a plain Entity Core chat search request end-to-end, identify why its researched result is not rendered as the answer in the chat screen, then implement and test the smallest correct fix. Do not begin by adding more dashboard widgets or generic status panels. Continue with free-source reliability in the next dependency-ready workstream.
+
+This plan supersedes older product-direction statements where they conflict with the requirements above, while preserving architecture and safety boundaries that remain compatible. It must be read at every continuation and updated through a reviewed PR when durable scope or acceptance evidence changes.

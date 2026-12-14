@@ -1,3 +1,7 @@
+## Current execution directive — 14 December 2026
+
+The authoritative product requirements and execution order are in [ENTITY CORE INTELLIGENCE PLATFORM EXECUTION PLAN](ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md). Read it before selecting work. Public practitioner research and safe benchmarking are governed by [the research protocol](ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md); use it to inform P1/P5 and the relevant employee work, not as a separate application or autonomous agent programme. The existing daily ChatGPT Continue DarkFinMo task is the development cadence; no DarkFinMo-hosted recurring job is enabled. The first implementation target is P0: trace and fix the chat search/research result path so the useful answer appears in the same Entity Core conversation, not as unrelated status panels. Continue provider-independent free-first retrieval, governed runtime intelligence and on-demand specialist creation in dependency-aware parallel workstreams. The six core employees remain permanent; Evolution is the governed meta-learning employee; dynamic specialists are bounded and task-scoped. The signed-in owner verification is the final P9 phase and must not block earlier source-side implementation or automated tests. Do not claim this plan is implemented merely because it is documented.
+
 ## Verified mainline and Digital Workforce update — 13 December 2026
 
 **Current GitHub main:** `9f78ee26f6d1f63ef36d895d5580261dde5d06e3` (PR #676).
