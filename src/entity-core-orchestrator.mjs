@@ -46,6 +46,40 @@ function agentForStep(step, plan) {
   return "commander";
 }
 
+function normalizeExecutionBudget(value, stepCount) {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Execution budget must be an object.");
+  const allowed = new Set(["maxActiveMs", "maxTotalStepAttempts", "maxConcurrentSteps"]);
+  const unknown = Object.keys(value).filter((key) => !allowed.has(key));
+  if (unknown.length) throw new Error("Execution budget contains unsupported limits: " + unknown.join(", ") + ".");
+  const { maxActiveMs, maxTotalStepAttempts, maxConcurrentSteps } = value;
+  if (!Number.isSafeInteger(maxActiveMs) || maxActiveMs < 1_000 || maxActiveMs > 900_000) {
+    throw new RangeError("Execution budget maxActiveMs must be between 1000 and 900000.");
+  }
+  if (!Number.isSafeInteger(maxTotalStepAttempts) || maxTotalStepAttempts < stepCount || maxTotalStepAttempts > 48) {
+    throw new RangeError("Execution budget maxTotalStepAttempts must cover every planned step and not exceed 48.");
+  }
+  if (!Number.isSafeInteger(maxConcurrentSteps) || maxConcurrentSteps < 1 || maxConcurrentSteps > 4) {
+    throw new RangeError("Execution budget maxConcurrentSteps must be between one and four.");
+  }
+  return { maxActiveMs, maxTotalStepAttempts, maxConcurrentSteps };
+}
+
+function validatePersistedExecutionBudget(value, stepCount) {
+  if (value === undefined || value === null) return null;
+  const normalized = normalizeExecutionBudget({
+    maxActiveMs: value.maxActiveMs,
+    maxTotalStepAttempts: value.maxTotalStepAttempts,
+    maxConcurrentSteps: value.maxConcurrentSteps,
+  }, stepCount);
+  if (!Number.isFinite(value.activeTimeMs) || value.activeTimeMs < 0 || value.activeTimeMs > normalized.maxActiveMs
+    || !Number.isSafeInteger(value.totalStepAttempts) || value.totalStepAttempts < 0
+    || value.totalStepAttempts > normalized.maxTotalStepAttempts) {
+    throw new Error("Persisted execution budget consumption is invalid.");
+  }
+  return { ...normalized, activeTimeMs: value.activeTimeMs, totalStepAttempts: value.totalStepAttempts };
+}
+
 function validatePlan(plan) {
   if (!plan || typeof plan !== "object" || Array.isArray(plan)) throw new Error("The planner did not return a valid execution plan.");
   if (plan.version !== 1 || typeof plan.route !== "string" || !plan.route.trim()) throw new Error("Execution plan version or route is invalid.");
@@ -56,6 +90,8 @@ function validatePlan(plan) {
   if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12) {
     throw new Error("Execution plan must contain between one and twelve steps.");
   }
+  const executionBudget = normalizeExecutionBudget(plan.executionBudget, plan.steps.length);
+  if (executionBudget) plan.executionBudget = executionBudget;
   const ids = new Map();
   for (const [index, step] of plan.steps.entries()) {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw new Error("Execution step " + (index + 1) + " is invalid.");
@@ -143,6 +179,9 @@ export function createUniversalEntityTask(input, options = {}) {
     approvalGate: plan.approvalGate,
     planVersion: plan.version,
     status: "planned",
+    executionBudget: plan.executionBudget
+      ? { ...plan.executionBudget, activeTimeMs: 0, totalStepAttempts: 0 }
+      : undefined,
     eventSequence: input.initialEventSequence === undefined
       ? 0
       : Number.isInteger(input.initialEventSequence) && input.initialEventSequence >= 0
@@ -247,10 +286,32 @@ export function createUniversalEntityOrchestrator(options = {}) {
     if (existing) return existing.promise.then((result) => structuredClone(result));
 
     const controller = new AbortController();
-    const active = { controller, promise: null };
-    const executionContext = { ...context, signal: controller.signal };
+    const persistedBudget = taskInput.executionBudget
+      ? validatePersistedExecutionBudget(taskInput.executionBudget, taskInput.steps?.length ?? 0)
+      : null;
+    const remainingActiveMs = persistedBudget
+      ? Math.max(0, persistedBudget.maxActiveMs - persistedBudget.activeTimeMs)
+      : null;
+    const active = { controller, promise: null, budgetExceeded: false, budgetTimer: null };
+    if (persistedBudget) {
+      if (remainingActiveMs === 0) {
+        active.budgetExceeded = true;
+        controller.abort("Entity Core execution active-time budget exhausted.");
+      } else {
+        active.budgetTimer = setTimeout(() => {
+          active.budgetExceeded = true;
+          controller.abort("Entity Core execution active-time budget exhausted.");
+        }, remainingActiveMs);
+      }
+    }
+    const executionContext = {
+      ...context,
+      signal: controller.signal,
+      executionBudgetExceeded: () => active.budgetExceeded,
+    };
     const execution = executeOnce(taskInput, executionContext).then((result) => structuredClone(result));
     const tracked = execution.finally(() => {
+      if (active.budgetTimer) clearTimeout(active.budgetTimer);
       if (inFlightExecutions.get(key) === active) inFlightExecutions.delete(key);
     });
     active.promise = tracked;
@@ -269,6 +330,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
       throw new Error("The completed handoff is waiting for an external approval outcome; attach an approved continuation step before resuming.");
     }
     let task = structuredClone(taskInput);
+    if (task.executionBudget) {
+      task.executionBudget = validatePersistedExecutionBudget(task.executionBudget, task.steps.length);
+    }
     const outputs = task.steps
       .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
       .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
@@ -280,6 +344,15 @@ export function createUniversalEntityOrchestrator(options = {}) {
       events.push(publish(task, type, summary, details, sequence));
     };
     const signal = context.signal && typeof context.signal.aborted === "boolean" ? context.signal : null;
+    let activeSegmentStartedAt = null;
+    const consumeExecutionBudget = (forceExhausted = false) => {
+      if (!task.executionBudget || activeSegmentStartedAt === null) return;
+      const elapsed = Math.max(0, now().getTime() - activeSegmentStartedAt);
+      task.executionBudget.activeTimeMs = forceExhausted
+        ? task.executionBudget.maxActiveMs
+        : Math.min(task.executionBudget.maxActiveMs, task.executionBudget.activeTimeMs + elapsed);
+      activeSegmentStartedAt = null;
+    };
     const cancellationReason = () => {
       const reason = signal?.reason;
       return typeof reason === "string" && reason.trim()
@@ -287,17 +360,25 @@ export function createUniversalEntityOrchestrator(options = {}) {
         : "Task cancelled by the owner.";
     };
     const finishCancellation = () => {
+      const budgetExceeded = typeof context.executionBudgetExceeded === "function"
+        && context.executionBudgetExceeded() === true;
+      consumeExecutionBudget(budgetExceeded);
       for (const step of task.steps) {
-        if (step.status === "pending" || step.status === "blocked") {
+        if (step.status === "running" && budgetExceeded) {
+          step.status = "failed";
+          step.error = "Execution active-time budget exhausted.";
+        } else if (step.status === "pending" || step.status === "blocked") {
           step.status = "skipped";
-          step.error = "Task cancelled before this step executed.";
+          step.error = budgetExceeded
+            ? "Execution budget exhausted before this step could execute."
+            : "Task cancelled before this step executed.";
         }
       }
-      task.status = "cancelled";
-      task.error = cancellationReason();
-      task.cancelledAt = now().toISOString();
-      task.updatedAt = task.cancelledAt;
-      addEvent("task_cancelled", task.error);
+      task.status = budgetExceeded ? "failed" : "cancelled";
+      task.error = budgetExceeded ? "Execution active-time budget exhausted." : cancellationReason();
+      task.updatedAt = now().toISOString();
+      if (!budgetExceeded) task.cancelledAt = task.updatedAt;
+      addEvent(budgetExceeded ? "task_failed" : "task_cancelled", task.error);
       return { task, events, outputs, status: task.status };
     };
 
@@ -316,6 +397,15 @@ export function createUniversalEntityOrchestrator(options = {}) {
       return { task, events, outputs: [], status: task.status };
     }
 
+    if (task.executionBudget && task.executionBudget.activeTimeMs >= task.executionBudget.maxActiveMs) {
+      if (typeof context.executionBudgetExceeded === "function") return finishCancellation();
+      task.status = "failed";
+      task.error = "Execution active-time budget exhausted.";
+      task.updatedAt = now().toISOString();
+      addEvent("task_failed", task.error);
+      return { task, events, outputs, status: task.status };
+    }
+    activeSegmentStartedAt = task.executionBudget ? now().getTime() : null;
     task.status = "running";
     task.updatedAt = now().toISOString();
     addEvent("task_started", "Universal task execution started.");
@@ -365,7 +455,29 @@ export function createUniversalEntityOrchestrator(options = {}) {
         break;
       }
 
-      const batch = ready.slice(0, maxConcurrentSteps);
+      const remainingAttempts = task.executionBudget
+        ? task.executionBudget.maxTotalStepAttempts - task.executionBudget.totalStepAttempts
+        : maxConcurrentSteps;
+      if (remainingAttempts <= 0) {
+        for (const step of unfinished) {
+          if (step.status === "pending" || step.status === "blocked") {
+            step.status = "skipped";
+            step.error = "Execution attempt budget exhausted before this step could execute.";
+          }
+        }
+        task.status = "failed";
+        task.error = "Execution total-step-attempt budget exhausted.";
+        task.updatedAt = now().toISOString();
+        consumeExecutionBudget();
+        addEvent("task_failed", task.error);
+        break;
+      }
+      const concurrencyLimit = Math.min(
+        maxConcurrentSteps,
+        task.executionBudget?.maxConcurrentSteps ?? maxConcurrentSteps,
+        remainingAttempts,
+      );
+      const batch = ready.slice(0, concurrencyLimit);
       // Preflight every step in the next wave before invoking any executor.
       // A missing adapter or denied permission therefore cannot leave a
       // partially-started wave of sibling operations.
@@ -407,6 +519,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
         break;
       }
 
+      if (task.executionBudget) task.executionBudget.totalStepAttempts += preflight.length;
       for (const item of preflight) {
         item.step.status = "running";
         item.step.attempt += 1;
@@ -439,6 +552,16 @@ export function createUniversalEntityOrchestrator(options = {}) {
           };
         }
       }));
+
+      // A budget-triggered executor may resolve with a normal-looking value after
+      // it receives abort. Reject that late result before committing outputs,
+      // evidence refs or a completed step into the task ledger.
+      if (signal?.aborted
+        && typeof context.executionBudgetExceeded === "function"
+        && context.executionBudgetExceeded() === true) {
+        finishCancellation();
+        break;
+      }
 
       const dispositions = [];
       const failures = [];
@@ -523,8 +646,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
       }
     }
 
-    if (signal?.aborted && task.status !== "cancelled") finishCancellation();
+    if (signal?.aborted && task.status === "running") finishCancellation();
 
+    consumeExecutionBudget();
     if (task.status === "running" && task.steps.every((step) => step.status === "completed")) {
       task.status = "completed";
       task.completedAt = now().toISOString();
