@@ -3732,6 +3732,7 @@ export function EntityCoreChat() {
         sources: EntityChatSource[];
         modelId: string | null;
         usage: unknown;
+        synthesisMode: "local-model" | "retrieval-only";
       } | null = null;
       let publicResearchCommanderReviewResult: ReturnType<typeof verifyEntityCorePublicResearchReport> | null = null;
       let publicResearchCommanderPublished = false;
@@ -6004,6 +6005,47 @@ export function EntityCoreChat() {
       // the existing 'load a model first' response.
       const modelStatus = await sharedEntityCoreModelCentre.getStatus();
       if (!isEntityCoreModelStatusReady(modelStatus)) {
+        if (taskCapability === "general.public-web-research" && publicResearchResult && researchAuditResult) {
+          const {
+            buildEntityCorePublicResearchRetrievalSummary,
+            buildEntityCorePublicResearchReportText,
+          } = await import("./entity-core-public-research-report-audit.mjs");
+          const acceptedSources = [...publicResearchResult.sources];
+          const draftAnswer = buildEntityCorePublicResearchRetrievalSummary({
+            query: userText,
+            sources: acceptedSources,
+            warning: publicResearchResult.warning,
+          });
+          const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
+          publicResearchCommanderDraft = {
+            reportText,
+            draftAnswer,
+            needs: [],
+            evidenceMemoryIds: [...researchAuditResult.evidenceMemoryIds],
+            sources: acceptedSources,
+            modelId: null,
+            usage: null,
+            synthesisMode: "retrieval-only",
+          };
+          await recordCapabilityProgress(
+            "retrieval-summary",
+            "commander",
+            activeCapabilityExecutorId,
+            "Commander prepared a deterministic retrieval-only summary because no local generative model is loaded. Source previews remain unverified and the report is still unpublished.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+            { synthesisMode: "retrieval-only", sourceCount: acceptedSources.length },
+          );
+          await recordCapabilityProgress(
+            "commander-report-draft",
+            "commander",
+            activeCapabilityExecutorId,
+            "Commander prepared an unpublished retrieval summary for independent Risk Auditor report-integrity review.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+          return;
+        }
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -6125,6 +6167,7 @@ export function EntityCoreChat() {
           sources: [...responseSources],
           modelId: typeof generated.modelId === "string" ? generated.modelId : null,
           usage: generated,
+          synthesisMode: "local-model",
         };
         await recordCapabilityProgress(
           "commander-report-draft",
@@ -7637,6 +7680,7 @@ export function EntityCoreChat() {
                   draftAnswer: publicResearchCommanderDraft.draftAnswer,
                   needs: publicResearchCommanderDraft.needs,
                   modelId: publicResearchCommanderDraft.modelId ?? undefined,
+                  synthesisMode: publicResearchCommanderDraft.synthesisMode,
                   evidenceRefs: publicResearchCommanderDraft.evidenceMemoryIds,
                 },
               };
