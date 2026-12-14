@@ -31,9 +31,12 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const pendingConnectorIntent = pendingCapabilityId === C.github ? "github"
     : pendingCapabilityId === C.render ? "render"
       : pendingCapabilityId === C.connected ? "both" : null;
-  const connector = ["github", "render", "both"].includes(input.connectorIntent)
-    ? input.connectorIntent
-    : pendingConnectorIntent;
+  const explicitConnectorIntent = ["github", "render", "both"].includes(input.connectorIntent)
+    ? input.connectorIntent : null;
+  const connector = explicitConnectorIntent ?? pendingConnectorIntent;
+  const connectorIntentSource = explicitConnectorIntent
+    ? "explicit"
+    : pendingConnectorIntent ? "pending-capability" : null;
   const pendingResearch = pendingCapabilityId === C.research;
   const pendingDocuments = pendingCapabilityId === C.documents;
   const pendingExperience = pendingCapabilityId === C.experience;
@@ -65,6 +68,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
     quantComplexBenchmark,
     quantStandardBenchmark,
     connectorIntent: connector,
+    connectorIntentSource,
     experience,
     activity,
     coding,
