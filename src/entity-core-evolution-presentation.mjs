@@ -47,6 +47,7 @@ export function parseEntityCoreEvolutionProposalArtifact(content) {
       const testPlan = text(value.x, 100, "Proposal test plan");
       const rollbackPlan = text(value.b, 100, "Proposal rollback plan");
       const resourceImpact = text(value.c, 80, "Proposal resource impact");
+      if (value.bs !== "not-captured") return null;
       const controls = [expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact];
       if (controls.some((item) => !item) || FORBIDDEN_ACTION.test(controls.join("\n"))) return null;
       improvementControls = { expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact };
@@ -57,6 +58,7 @@ export function parseEntityCoreEvolutionProposalArtifact(content) {
       riskReviewPassed: value.ok,
       targetedResearchPlan,
       proposalVersion: value.v,
+      baselineStatus: value.v === 2 ? "not-captured" : undefined,
       ...improvementControls,
     };
   } catch {
@@ -78,6 +80,7 @@ export function formatEntityCoreEvolutionProposalArtifact(content) {
       "Test plan: " + proposal.testPlan,
       "Rollback plan: " + proposal.rollbackPlan,
       "Resource impact: " + proposal.resourceImpact,
+      "Baseline status: not captured · capture a real baseline before any experiment.",
     ] : ["Experiment controls: not recorded in this legacy proposal; no experiment is authorized."]),
     "Risk Auditor: " + (proposal.riskReviewPassed ? "passed · awaiting owner decision" : "review required"),
     "Doctrine activation: no · human approval required",
