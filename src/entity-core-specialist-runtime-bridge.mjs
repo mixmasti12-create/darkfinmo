@@ -742,6 +742,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     });
     if (!memoryPurge || memoryPurge.purged !== true
       || memoryPurge.accountId !== ownerAccountId || memoryPurge.specialistId !== specialistId
+      || memoryPurge.taskId !== active.taskBinding.taskId
+      || memoryPurge.traceId !== active.taskBinding.traceId
+      || memoryPurge.executionRunId !== active.taskBinding.executionRunId
       || memoryPurge.namespace !== active.memoryPolicy.namespace) {
       throw new Error("Specialist retirement cannot continue without confirmed private-memory purge.");
     }
@@ -754,6 +757,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     });
     if (!workspacePurge || workspacePurge.purged !== true
       || workspacePurge.accountId !== ownerAccountId || workspacePurge.specialistId !== specialistId
+      || workspacePurge.taskId !== active.taskBinding.taskId
+      || workspacePurge.traceId !== active.taskBinding.traceId
+      || workspacePurge.executionRunId !== active.taskBinding.executionRunId
       || workspacePurge.namespace !== active.workspacePolicy.namespace) {
       throw new Error("Specialist retirement cannot continue without confirmed private-workspace purge.");
     }
