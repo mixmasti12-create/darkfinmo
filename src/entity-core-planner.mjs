@@ -5,7 +5,7 @@ const C = {
   render: "general.render-readonly", connected: "general.connected-app-review",
   finance: "finance-news.direct-research",
 };
-const searchIntent = q => /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(q);
+const searchIntent = q => /\b(research|look up|search(?:ing)?(?:\s+for)?|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(q);
 const TICKER_STOP_WORDS = new Set([
   "US","USA","USD","INR","EUR","GBP","GDP","CPI","PCE","RBI","SEBI","NSE","BSE","NYSE","NASDAQ","ETF","CEO","IPO","API","AI",
   // Common interface, browser and developer acronyms are not stock symbols.
