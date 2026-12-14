@@ -426,7 +426,7 @@ test("registered adapters cannot inject malformed or unsafe result URLs", async 
         { title: "Bad protocol", url: "javascript:alert(1)" },
         { title: "Credential URL", url: "https://user:pass@example.com/private" },
         { title: "Localhost", url: "http://localhost/private" },
-        { title: "<b>Safe title</b>", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful excerpt." },
+        { title: "<script>alert(1)</script>Safe title", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful excerpt." },
         null,
       ],
     }],
