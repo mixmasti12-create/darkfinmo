@@ -19,13 +19,19 @@ const registeredCapabilities = [...registeredSkills];
 
 function makeFactory(overrides = {}) {
   const records = { reservations: [], retirements: [] };
+  const durableActiveCounts = new Map();
   let sequence = 0;
   const factory = createEntityCoreSpecialistFactory({
     listRegisteredSkillIds: async () => registeredSkills,
     listRegisteredCapabilityIds: async () => registeredCapabilities,
     reserveSpecialist: async (input) => {
       records.reservations.push(input);
-      return { accepted: true, persisted: true, activeCount: 1 };
+      const activeCount = (durableActiveCounts.get(input.taskId) ?? 0) + 1;
+      if (activeCount > input.maxActiveSpecialistsPerTask) {
+        return { accepted: false, persisted: false, activeCount: activeCount - 1 };
+      }
+      durableActiveCounts.set(input.taskId, activeCount);
+      return { accepted: true, persisted: true, activeCount };
     },
     retireSpecialist: async (input) => {
       records.retirements.push(input);
