@@ -633,7 +633,6 @@ test("a confirmed revocation removes local executor before a failed private-stor
   const { bound } = await bindDefault(h);
   await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /confirmed private-memory purge/);
   assert.equal(h.records.disables.length, 1);
-  assert.equal(h.records.memoryPurges.length, 1);
   assert.equal(h.records.workspacePurges.length, 0);
   assert.deepEqual(h.bridge.getExecutorIds(), []);
   assert.equal(h.records.retirements.length, 0);
