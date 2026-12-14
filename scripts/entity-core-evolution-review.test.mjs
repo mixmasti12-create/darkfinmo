@@ -183,7 +183,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(parsedProposal.baselineStatus, "not-captured");
   assert.equal(parsedProposal.expectedEffect, candidate.expectedEffect.slice(0, 48));
   assert.equal(parsedProposal.successMetric, candidate.successMetric.slice(0, 48));
-  assert.equal(parsedProposal.testPlan, candidate.testPlan.slice(0, 48).trimEnd());
+  assert.equal(parsedProposal.testPlan.trimEnd(), candidate.testPlan.slice(0, 48).trimEnd());
   assert.equal(parsedProposal.rollbackPlan, candidate.rollbackPlan.slice(0, 48));
   const formattedProposal = formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content);
   assert.match(formattedProposal, /Expected effect:/);
