@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { planEntityCoreRequest } from "../src/entity-core-planner.mjs";
+import { ENTITY_CORE_INTENT_REGISTRY, resolveEntityCoreIntent } from "../src/entity-core-intent-registry.mjs";
 
 const fixedNow = new Date("2026-12-04T12:00:00.000Z");
 
@@ -268,4 +269,134 @@ test("planner routes the explicit standard Quant benchmark through a dedicated o
     ["run-entity-core-quant-standard-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
     ["audit-entity-core-quant-standard-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-standard-benchmark"]],
   ]);
+});
+
+
+test("typed intent registry has unique ordered rules and resolves structured connector context before finance wording", () => {
+  const ids = ENTITY_CORE_INTENT_REGISTRY.map((rule) => rule.ruleId);
+  assert.equal(new Set(ids).size, ids.length, "Intent rule IDs must be unique.");
+  const priorities = ENTITY_CORE_INTENT_REGISTRY.map((rule) => rule.priority);
+  assert.deepEqual(priorities, [...priorities].sort((a, b) => b - a),
+    "The registry order is the explicit deterministic precedence contract.");
+
+  const result = planEntityCoreRequest({
+    query: "Research the latest finance module and its market analysis",
+    connectorIntent: "github",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(result.route, "github-readonly");
+  assert.equal(result.capabilityId, "general.github-readonly");
+  assert.equal(result.intentResolution.ruleId, "github-readonly");
+  assert.equal(result.intentResolution.selectionMethod, "selected-connector");
+  assert.ok(result.intentResolution.matchedRuleIds.includes("github-readonly"));
+});
+
+test("planner preserves pending public-research capability when a clarification contains no search keywords", () => {
+  const result = planEntityCoreRequest({
+    query: "Keep the comparison focused on India and the United States.",
+    pendingCapabilityId: "general.public-web-research",
+  }, fixedNow);
+  assert.equal(result.route, "public-web-research");
+  assert.equal(result.capabilityId, "general.public-web-research");
+  assert.equal(result.shouldResearch, true);
+  assert.equal(result.intentResolution.selectionMethod, "pending-capability");
+  assert.equal(result.intentResolution.pendingCapabilityRecognized, true);
+});
+
+test("planner preserves pending Finance and News capability across a short issuer clarification", () => {
+  const result = planEntityCoreRequest({
+    query: "It is the same issuer from the previous question.",
+    pendingCapabilityId: "finance-news.direct-research",
+  }, fixedNow);
+  assert.equal(result.route, "finance-news-direct-research");
+  assert.equal(result.capabilityId, "finance-news.direct-research");
+  assert.equal(result.shouldResearch, true);
+  assert.equal(result.intentResolution.selectionMethod, "pending-capability");
+});
+
+test("planner preserves pending coding capability when a clarification omits programming keywords", () => {
+  const result = planEntityCoreRequest({
+    query: "Use async and await, validate every input, and add focused tests.",
+    pendingCapabilityId: "general.coding-assistance",
+  }, fixedNow);
+  assert.equal(result.route, "coding-assistance");
+  assert.equal(result.capabilityId, "general.coding-assistance");
+  assert.equal(result.codeRelated, true);
+  assert.equal(result.intentResolution.selectionMethod, "pending-capability");
+});
+
+test("planner preserves pending local-document and task-history capabilities", () => {
+  const document = planEntityCoreRequest({
+    query: "Focus on missing assumptions and unresolved risks.",
+    pendingCapabilityId: "general.local-document-analysis",
+  }, fixedNow);
+  assert.equal(document.route, "local-document-analysis");
+  assert.equal(document.capabilityId, "general.local-document-analysis");
+  assert.equal(document.intentResolution.selectionMethod, "pending-capability");
+
+  const history = planEntityCoreRequest({
+    query: "Only show completed items.",
+    pendingCapabilityId: "general.local-evidence-memory",
+  }, fixedNow);
+  assert.equal(history.route, "local-task-history");
+  assert.equal(history.capabilityId, "general.local-evidence-memory");
+  assert.equal(history.intentResolution.selectionMethod, "pending-capability");
+});
+
+test("planner reconstructs pending connector routes from the canonical capability ID", () => {
+  const github = planEntityCoreRequest({
+    query: "Only include failed workflow runs.",
+    pendingCapabilityId: "general.github-readonly",
+  }, fixedNow);
+  assert.equal(github.route, "github-readonly");
+  assert.equal(github.capabilityId, "general.github-readonly");
+  assert.equal(github.intentResolution.selectionMethod, "pending-capability");
+
+  const render = planEntityCoreRequest({
+    query: "Include the latest deploy and startup logs.",
+    pendingCapabilityId: "general.render-readonly",
+  }, fixedNow);
+  assert.equal(render.route, "render-readonly");
+  assert.equal(render.capabilityId, "general.render-readonly");
+  assert.equal(render.intentResolution.selectionMethod, "pending-capability");
+});
+
+test("planner exposes secondary public-research signals without replacing coding or document capabilities", () => {
+  const coding = planEntityCoreRequest({
+    query: "Research the latest Python API and write a migration example.",
+  }, fixedNow);
+  assert.equal(coding.route, "coding-assistance");
+  assert.ok(coding.intentResolution.secondarySignals.includes("public-web-research"));
+
+  const document = planEntityCoreRequest({
+    query: "Research current guidance and compare it with these notes.",
+    hasAttachments: true,
+    researchEnabled: true,
+  }, fixedNow);
+  assert.equal(document.route, "local-document-analysis");
+  assert.ok(document.intentResolution.secondarySignals.includes("public-web-research"));
+});
+
+test("unknown pending capability metadata never invents or grants a route", () => {
+  const result = planEntityCoreRequest({
+    query: "Explain how photosynthesis works.",
+    pendingCapabilityId: "general.unregistered-capability",
+  }, fixedNow);
+  assert.equal(result.route, "conversation-assistance");
+  assert.equal(result.intentResolution.pendingCapabilityRecognized, false);
+  assert.equal(result.intentResolution.selectionMethod, "default-conversation");
+});
+
+test("intent registry resolver returns stable explainable rule metadata without granting permissions", () => {
+  const result = resolveEntityCoreIntent({
+    connectorIntent: "render",
+    finance: true,
+    research: true,
+  });
+  assert.equal(result.registryVersion, 1);
+  assert.equal(result.ruleId, "render-readonly");
+  assert.equal(result.capabilityId, "general.render-readonly");
+  assert.equal(result.approvalGate, "user-action");
+  assert.deepEqual(result.suppressedRuleIds, []);
+  assert.deepEqual(result.secondarySignals, ["public-web-research"]);
 });
