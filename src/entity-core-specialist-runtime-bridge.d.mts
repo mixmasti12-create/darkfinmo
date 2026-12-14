@@ -27,6 +27,7 @@ export interface EntityCoreSpecialistRuntimeBindingReceipt {
   traceId: string;
   executionRunId: string;
   toolContractIds: string[];
+  validUntil: string;
 }
 
 export interface EntityCoreSpecialistRuntimeBridgeOptions {
@@ -115,6 +116,7 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
       executionRunId: string;
       toolContractId: string;
       receiptId: string;
+      invocationCount: number;
     }>;
     retire(input: {
       accountId: string;
