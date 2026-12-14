@@ -11,6 +11,7 @@ export type EntityCoreEvolutionProposalArtifact = {
     acceptanceCriteria: string[];
   } | null;
   proposalVersion: 1 | 2;
+  baselineStatus?: "not-captured";
   expectedEffect?: string;
   successMetric?: string;
   riskNote?: string;
