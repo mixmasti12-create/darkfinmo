@@ -3,6 +3,8 @@ import type {
   UniversalEntityTask,
   UniversalEntityExecutionStep,
   UniversalEntityOrchestrator,
+  UniversalEntityExecutor,
+  UniversalEntityExecutorInput,
 } from "./entity-core-orchestrator.mjs";
 
 export interface EntityCoreSpecialistRuntimeToolContract {
@@ -77,7 +79,7 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
     specialist: EntityCoreTaskScopedSpecialist;
     task: UniversalEntityTask;
     step: UniversalEntityExecutionStep;
-    priorOutputs: Array<Record<string, unknown>>;
+    priorOutputs: UniversalEntityExecutorInput["priorOutputs"];
     privateMemory: Array<Record<string, unknown>>;
     workspace: Record<string, unknown>;
     tools: EntityCoreSpecialistRuntimeToolContract[];
@@ -221,13 +223,7 @@ export function createEntityCoreSpecialistRuntimeBridge(
     bindingId: string;
     toolContractIds: string[];
     validUntil: string;
-    executor(input: {
-      task: UniversalEntityTask;
-      step: UniversalEntityExecutionStep;
-      context?: Record<string, unknown>;
-      signal?: AbortSignal;
-      priorOutputs?: Array<Record<string, unknown>>;
-    }): Promise<Record<string, unknown>>;
+    executor: UniversalEntityExecutor;
   }>;
   registerWithOrchestrator(
     orchestrator: Pick<UniversalEntityOrchestrator, "registerExecutor" | "unregisterExecutor" | "getExecutorIds">,
@@ -239,13 +235,7 @@ export function createEntityCoreSpecialistRuntimeBridge(
     toolContractIds: string[];
     validUntil: string;
     registeredWithOrchestrator: true;
-    executor(input: {
-      task: UniversalEntityTask;
-      step: UniversalEntityExecutionStep;
-      context?: Record<string, unknown>;
-      signal?: AbortSignal;
-      priorOutputs?: Array<Record<string, unknown>>;
-    }): Promise<Record<string, unknown>>;
+    executor: UniversalEntityExecutor;
   }>;
   retire(specialistId: string, reason: "completed" | "failed" | "cancelled" | "expired"): Promise<{
     specialistId: string;
@@ -254,12 +244,6 @@ export function createEntityCoreSpecialistRuntimeBridge(
   }>;
   retireForTask(taskId: string, reason: "completed" | "failed" | "cancelled"): Promise<Array<{ specialistId: string; retired: true; reason: string }>>;
   retireExpired(): Promise<Array<{ specialistId: string; retired: true; reason: string }>>;
-  getExecutors(): Record<string, (input: {
-    task: UniversalEntityTask;
-    step: UniversalEntityExecutionStep;
-    context?: Record<string, unknown>;
-    signal?: AbortSignal;
-    priorOutputs?: Array<Record<string, unknown>>;
-  }) => Promise<Record<string, unknown>>>;
+  getExecutors(): Record<string, UniversalEntityExecutor>;
   getExecutorIds(): string[];
 };
