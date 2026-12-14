@@ -11,10 +11,19 @@ function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function numberValue(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : 0;
+function numberValue(value, field = "Outcome count") {
+  // Missing optional counters remain compatible with older report versions,
+  // but a present malformed value must not be silently displayed as zero.
+  if (value === undefined || value === null) return 0;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(field + " must be a non-negative safe integer.");
+  }
+  return value;
+}
+function optionalBoolean(value, field) {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== "boolean") throw new Error(field + " must be a boolean.");
+  return value;
 }
 
 function textValue(value, fallback) {
@@ -22,20 +31,28 @@ function textValue(value, fallback) {
 }
 
 function metricRows(rows, fields) {
-  if (!Array.isArray(rows)) return [];
-  return rows.flatMap(value => {
-    if (!isRecord(value) || typeof value.agentId !== "string") return [];
+  if (!Array.isArray(rows)) throw new Error("Outcome report agent metrics must be an array.");
+  const seen = new Set();
+  return rows.map((value, index) => {
+    if (!isRecord(value) || typeof value.agentId !== "string" || !Object.hasOwn(ROLE_NAMES, value.agentId)) {
+      throw new Error("Outcome report agent metric " + index + " has an unknown or malformed canonical role ID.");
+    }
     const agentId = value.agentId;
-    return [{
+    if (seen.has(agentId)) throw new Error("Outcome report contains duplicate metrics for " + agentId + ".");
+    seen.add(agentId);
+    const displayName = value.displayName === undefined || value.displayName === null
+      ? ROLE_NAMES[agentId]
+      : textValue(value.displayName, ROLE_NAMES[agentId]);
+    return {
       agentId,
-      displayName: textValue(value.displayName, ROLE_NAMES[agentId] ?? agentId),
-      completed: numberValue(value[fields.completed]),
-      riskVerified: numberValue(value[fields.verified]),
-      unverified: numberValue(value[fields.unverified]),
-      reviewsPassed: numberValue(value[fields.reviewsPassed]),
-      reviewsFailed: numberValue(value[fields.reviewsFailed]),
-      sampleMayBeTruncated: value.sampleMayBeTruncated === true,
-    }];
+      displayName,
+      completed: numberValue(value[fields.completed], agentId + "." + fields.completed),
+      riskVerified: numberValue(value[fields.verified], agentId + "." + fields.verified),
+      unverified: numberValue(value[fields.unverified], agentId + "." + fields.unverified),
+      reviewsPassed: numberValue(value[fields.reviewsPassed], agentId + "." + fields.reviewsPassed),
+      reviewsFailed: numberValue(value[fields.reviewsFailed], agentId + "." + fields.reviewsFailed),
+      sampleMayBeTruncated: optionalBoolean(value.sampleMayBeTruncated, agentId + ".sampleMayBeTruncated"),
+    };
   });
 }
 
@@ -77,14 +94,14 @@ export function normalizeNodeAgentPerformanceReport(value) {
     sampleLabel: "Sampled missions",
     reviewsLabel: "Risk review receipts",
     generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(sample.sampledMissionCount),
+    sampled: numberValue(sample.sampledMissionCount, "Node sampledMissionCount"),
     completed: total(agents, "completed"),
     riskVerified: total(agents, "riskVerified"),
     unverified: total(agents, "unverified"),
     reviewsPassed: total(agents, "reviewsPassed"),
     reviewsFailed: total(agents, "reviewsFailed"),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true
-      || outerSampling.sampleMayBeTruncated === true,
+    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Node sampling.sampleMayBeTruncated")
+      || optionalBoolean(outerSampling.sampleMayBeTruncated, "Node outer sampling.sampleMayBeTruncated"),
     agents,
     interpretation: textValue(value.interpretation, "Node Agent OS reports only its own bounded local ledger."),
   };
@@ -106,13 +123,13 @@ export function normalizeBrowserAgentOutcomeReport(value) {
     sampleLabel: "Sampled missions",
     reviewsLabel: "Risk review receipts",
     generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(value.sampledMissionCount),
+    sampled: numberValue(value.sampledMissionCount, "Browser sampledMissionCount"),
     completed: total(agents, "completed"),
     riskVerified: total(agents, "riskVerified"),
     unverified: total(agents, "unverified"),
     reviewsPassed: total(agents, "reviewsPassed"),
     reviewsFailed: total(agents, "reviewsFailed"),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true,
+    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Browser sampling.sampleMayBeTruncated"),
     agents,
     interpretation: textValue(value.interpretation, "Browser Agent OS reports only its own IndexedDB ledger."),
   };
@@ -135,13 +152,13 @@ export function normalizeEntityCoreOutcomeReport(value) {
     sampleLabel: "Sampled canonical tasks",
     reviewsLabel: "Risk review records",
     generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(value.sampledTaskCount),
-    completed: numberValue(value.completedStepDeliverableCount),
-    riskVerified: numberValue(value.riskVerifiedStepCount),
-    unverified: numberValue(value.unverifiedCompletedStepCount),
-    reviewsPassed: numberValue(value.riskReviewPassedCount),
-    reviewsFailed: numberValue(value.riskReviewFailedCount),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true,
+    sampled: numberValue(value.sampledTaskCount, "Entity Core sampledTaskCount"),
+    completed: numberValue(value.completedStepDeliverableCount, "Entity Core completedStepDeliverableCount"),
+    riskVerified: numberValue(value.riskVerifiedStepCount, "Entity Core riskVerifiedStepCount"),
+    unverified: numberValue(value.unverifiedCompletedStepCount, "Entity Core unverifiedCompletedStepCount"),
+    reviewsPassed: numberValue(value.riskReviewPassedCount, "Entity Core riskReviewPassedCount"),
+    reviewsFailed: numberValue(value.riskReviewFailedCount, "Entity Core riskReviewFailedCount"),
+    sampleMayBeTruncated: optionalBoolean(sampling.sampleMayBeTruncated, "Entity Core sampling.sampleMayBeTruncated"),
     agents,
     interpretation: textValue(value.interpretation, "Entity Core reports only account-linked records in this browser profile."),
   };
