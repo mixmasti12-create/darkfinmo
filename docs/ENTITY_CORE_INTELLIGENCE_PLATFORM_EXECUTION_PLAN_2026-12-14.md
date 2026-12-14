@@ -106,6 +106,8 @@ Implementation work units:
 
 **Acceptance:** a search request can be answered through a working free/public-source path without a paid key; if a source fails, the system reports the failure and tries a permitted alternative. Source attribution and timestamps survive into the chat answer.
 
+Public practitioner research, competitive benchmarking, source-rights review and free-tier verification for this stream must follow [the Public Practitioner Research and Safe Benchmarking Protocol](ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md). It is an evidence-gathering method—not permission to probe protected services, automate consumer subscriptions, reuse unlicensed code or introduce providers without validation.
+
 ### P2 — Entity Core as an intelligence and execution engine
 
 - Use the Universal Agent Runtime as the single task execution lifecycle. Do not create a parallel hidden orchestration loop inside the chat component.
@@ -239,6 +241,7 @@ After the chat-result contract and task/evidence interfaces are reviewed, indepe
 | F — Local/free engine | Local model, deterministic tools, provider/cost routing, quotas | Model Centre and capability contracts | No mandatory paid key or paid fallback |
 | G — Evolution | Evidence review, improvement proposals and outcome measurement | Task/evidence contracts | Controlled, measurable adaptation |
 | H — Quality/security | Cross-stream integration, negative-path, recovery and regression gates | Shared contracts and completed slices | Verified release candidate |
+| I — Practitioner research | Official documentation, public developer experiences, licence/terms review and controlled benchmark design | P1/P5 requirements and existing architecture contracts | Evidence-linked candidate experiments; no direct code copying or unauthorised access |
 
 Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed owner. Integrate small changes through review, exact-head checks and regression testing. Do not merge or deploy as part of this plan.
 
@@ -249,7 +252,7 @@ The existing user-requested daily DarkFinMo continuation schedule is the work ca
 1. Re-read this plan and inspect the latest GitHub main commit, open PRs, current exact-head workflow results and production deployment evidence.
 2. Reconcile the live roadmap, Digital Workforce Charter, acceptance matrix, work-unit status, Entity Core checkpoint, continuation checkpoint and recovery instructions.
 3. Review the current chat/search implementation and the most recent user-visible acceptance failure.
-4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe.
+4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe. Use the public research protocol only when findings can inform that work unit; do not create a competing product or let research displace P0.
 5. Split independent implementation into separate branches/PRs where useful; do not create no-op PRs.
 6. Run targeted tests and rely on exact-head GitHub Actions for repository-wide verification. Record running, passed, failed and unavailable separately.
 7. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
