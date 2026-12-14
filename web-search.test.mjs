@@ -343,3 +343,115 @@ test("public search response reader retains a bounded text fallback for simple f
   assert.equal(await readLimitedResponseText(response, 64), "bounded response");
   await assert.rejects(readLimitedResponseText(response, 4), error => error.code === "upstream_response_too_large");
 });
+
+
+test("trusted public source adapters aggregate in parallel with lineage and process-local health", async () => {
+  const calls = [];
+  const service = createFreeWebSearchService({
+    sourceAdapters: [
+      {
+        id: "official-regulator", name: "Official regulator HTML",
+        type: "official_public_source", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async ({ query, timeRange, timeoutMs, signal }) => {
+          calls.push({ id: "official-regulator", query, timeRange, timeoutMs, hasSignal: Boolean(signal) });
+          return [{ title: "Regulator release", url: "https://regulator.example/release#top", snippet: "Primary-source release.", publishedDate: "2026-12-10" }];
+        },
+      },
+      {
+        id: "community-index", name: "Community public index",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => {
+          calls.push({ id: "community-index" });
+          return [
+            { title: "Duplicate title", url: "https://regulator.example/release", snippet: "Search snippet." },
+            { title: "Second source", url: "https://public.example/second", snippet: "Another public page." },
+          ];
+        },
+      },
+      {
+        id: "unavailable-feed", name: "Public Atom feed",
+        type: "public_atom_feed", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => { calls.push({ id: "unavailable-feed" }); throw new Error("feed offline"); },
+      },
+    ],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when an adapter succeeds"); },
+    now: (() => { let value = Date.parse("2026-12-14T12:00:00.000Z"); return () => value++; })(),
+  });
+  const result = await service.search("current regulator release", { timeRange: "month" });
+  assert.equal(calls.length, 3);
+  assert.ok(calls.some((call) => call.id === "official-regulator" && call.query === "current regulator release"
+    && call.timeRange === "month" && call.timeoutMs > 0 && call.hasSignal));
+  assert.equal(result.searchAttemptCount, 3);
+  assert.equal(result.resultCount, 2);
+  const primary = result.results.find((item) => item.url === "https://regulator.example/release");
+  assert.deepEqual(primary.searchProviderIds, ["official-regulator", "community-index"]);
+  assert.deepEqual(primary.searchProviders, ["Official regulator HTML", "Community public index"]);
+  assert.equal(primary.searchProviderCount, 2);
+  assert.equal(result.searchSources.find((item) => item.id === "unavailable-feed").status, "unavailable");
+  assert.equal(result.searchSources.find((item) => item.id === "official-regulator").status, "ok");
+  const status = service.status();
+  assert.equal(status.apiKeyRequired, false);
+  assert.equal(status.paidProviderRequired, false);
+  assert.equal(status.healthScope, "process-local; counters reset when this server process restarts");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "official-regulator").health.lastStatus, "ok");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "official-regulator").health.consecutiveFailures, 0);
+  assert.equal(status.sourceRegistry.find((item) => item.id === "unavailable-feed").health.consecutiveFailures, 1);
+});
+
+test("trusted adapter registry rejects duplicate IDs, unsafe access modes, key requirements, bad types and oversized registries", () => {
+  const adapter = {
+    id: "official-source", name: "Official source", type: "official_public_source",
+    accessMode: "anonymous_public_http", requiresApiKey: false, run: async () => [],
+  };
+  const invalid = [
+    [adapter, { ...adapter }],
+    [{ ...adapter, accessMode: "authenticated" }],
+    [{ ...adapter, requiresApiKey: true }],
+    [{ ...adapter, type: "paid_search_api" }],
+    [{ ...adapter, run: null }],
+    Array.from({ length: 9 }, (_, index) => ({ ...adapter, id: "source-" + index })),
+  ];
+  for (const sourceAdapters of invalid) {
+    assert.throws(() => createFreeWebSearchService({ sourceAdapters }), /unique|anonymous public HTTP|must not require API keys|Unsupported|run function|at most 8/i);
+  }
+  assert.throws(() => createFreeWebSearchService({ sourceAdapters: [{ ...adapter, id: "Not-Lowercase" }] }), /stable lowercase identifiers/);
+});
+
+test("registered adapters cannot inject malformed or unsafe result URLs", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "untrusted-results", name: "Untrusted result source",
+      type: "public_rss_feed", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [
+        { title: "Bad protocol", url: "javascript:alert(1)" },
+        { title: "Credential URL", url: "https://user:pass@example.com/private" },
+        { title: "Localhost", url: "http://localhost/private" },
+        { title: "<script>alert(1)</script>Safe title", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful excerpt." },
+        null,
+      ],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used because a valid result remains."); },
+  });
+  const result = await service.search("public page");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "Safe title");
+  assert.equal(result.results[0].snippet, "Useful excerpt.");
+  assert.equal(result.results[0].searchProviderIds[0], "untrusted-results");
+});
+
+test("adapter timeout is bounded and reflected in process-local health", async () => {
+  const service = createFreeWebSearchService({
+    timeoutMs: 20,
+    sourceAdapters: [{
+      id: "slow-public-index", name: "Slow public index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: () => new Promise(() => {}),
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback unavailable"); },
+  });
+  await assert.rejects(service.search("slow source"), (error) => error.code === "search_unavailable");
+  const health = service.status().sourceRegistry[0].health;
+  assert.equal(health.lastStatus, "unavailable");
+  assert.equal(health.consecutiveFailures, 1);
+  assert.ok(health.lastFailureAt);
+});
