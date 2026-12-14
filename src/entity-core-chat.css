@@ -50,7 +50,7 @@
 .entity-chat-attachment strong{color:var(--text);font-size:10px}
 .entity-chat-attachment small{color:var(--muted);font-size:9px}
 .entity-chat-sources{display:grid;gap:7px;margin-top:4px}
-.entity-chat-sources>strong{color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.05em}
+.entity-chat-sources>summary{color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.05em;cursor:pointer}
 .entity-chat-sources>a{display:grid;gap:4px;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);text-decoration:none}
 .entity-chat-sources>a>span{font-size:10px;font-weight:700;line-height:1.4}
 .entity-chat-sources>a small{color:var(--muted);font-size:9px;line-height:1.45;overflow-wrap:anywhere}
@@ -152,6 +152,7 @@
   align-items:center;
   justify-content:space-between;
   gap:10px;
+  cursor:pointer;
 }
 .entity-chat-execution-trace-head strong{
   font-size:11px;
