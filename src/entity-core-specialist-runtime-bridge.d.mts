@@ -2,6 +2,7 @@ import type { EntityCoreTaskScopedSpecialist } from "./entity-core-specialist-fa
 import type {
   UniversalEntityTask,
   UniversalEntityExecutionStep,
+  UniversalEntityOrchestrator,
 } from "./entity-core-orchestrator.mjs";
 
 export interface EntityCoreSpecialistRuntimeToolContract {
@@ -202,6 +203,24 @@ export function createEntityCoreSpecialistRuntimeBridge(
     bindingId: string;
     toolContractIds: string[];
     validUntil: string;
+    executor(input: {
+      task: UniversalEntityTask;
+      step: UniversalEntityExecutionStep;
+      context?: Record<string, unknown>;
+      signal?: AbortSignal;
+      priorOutputs?: Array<Record<string, unknown>>;
+    }): Promise<Record<string, unknown>>;
+  }>;
+  registerWithOrchestrator(
+    orchestrator: Pick<UniversalEntityOrchestrator, "registerExecutor" | "unregisterExecutor" | "getExecutorIds">,
+    specialistOrId: EntityCoreTaskScopedSpecialist | string,
+  ): Promise<{
+    specialistId: string;
+    executorId: string;
+    bindingId: string;
+    toolContractIds: string[];
+    validUntil: string;
+    registeredWithOrchestrator: true;
     executor(input: {
       task: UniversalEntityTask;
       step: UniversalEntityExecutionStep;
