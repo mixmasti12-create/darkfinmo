@@ -707,21 +707,21 @@ function serializeEvolutionProposal(item) {
   };
   let content = JSON.stringify(payload);
   if (content.length > 790) {
-    payload.t = payload.t.slice(0, 45);
-    payload.o = payload.o.slice(0, 55);
-    payload.r = payload.r.slice(0, 65);
-    payload.e = payload.e.slice(0, 60);
-    payload.m = payload.m.slice(0, 60);
-    payload.kx = payload.kx.slice(0, 60);
-    payload.x = payload.x.slice(0, 65);
-    payload.b = payload.b.slice(0, 60);
-    payload.c = payload.c.slice(0, 50);
+    payload.t = payload.t.slice(0, 40);
+    payload.o = payload.o.slice(0, 42);
+    payload.r = payload.r.slice(0, 50);
+    payload.e = payload.e.slice(0, 48);
+    payload.m = payload.m.slice(0, 48);
+    payload.kx = payload.kx.slice(0, 45);
+    payload.x = payload.x.slice(0, 48);
+    payload.b = payload.b.slice(0, 48);
+    payload.c = payload.c.slice(0, 38);
     if (Array.isArray(payload.p)) {
       payload.p = [
-        payload.p[0].slice(0, 65),
-        payload.p[1].map((value) => value.slice(0, 34)),
-        payload.p[2].map((value) => value.slice(0, 34)),
-        payload.p[3].map((value) => value.slice(0, 34)),
+        payload.p[0].slice(0, 55),
+        payload.p[1].map((value) => value.slice(0, 28)),
+        payload.p[2].map((value) => value.slice(0, 28)),
+        payload.p[3].map((value) => value.slice(0, 28)),
       ];
     }
     content = JSON.stringify(payload);
