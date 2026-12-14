@@ -26,8 +26,17 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
   assert.match(chat, /taskId: universalTask\.taskId/);
   assert.match(chat, /traceId: universalTask\.traceId/);
-  assert.match(chat, /Planned agent roles:/);
-  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.doesNotMatch(chat, /Execution plan ·|Planned agent roles:/,
+    "Internal execution plans must stay in the task ledger rather than becoming permanent assistant messages.");
+  assert.doesNotMatch(chat, /These are planned steps, not completed operations/,
+    "The transcript must prioritize the completed deliverable over plan boilerplate.");
+  assert.match(chat, /<details className="entity-chat-sources">/,
+    "Source inspection remains available as a compact disclosure.");
+  assert.match(chat, /Sources \(\{message\.sources\.length\}\) · unverified leads/);
+  assert.match(chat, /<details className="entity-chat-execution-trace" aria-label="Task execution trace">/,
+    "Execution evidence remains inspectable without dominating the chat.");
+  assert.doesNotMatch(chat, /Task \{message\.taskId\.slice\(0, 14\)\}/,
+    "Internal task identifiers must not be repeated beside every assistant answer.");
   assert.match(chat, /createEntityCoreCapabilityExecutor/);
   assert.match(taskCore, /taskId\?: string/);
   assert.match(taskCore, /traceId\?: string/);
