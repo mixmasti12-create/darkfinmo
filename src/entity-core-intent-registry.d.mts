@@ -25,6 +25,7 @@ export interface EntityCoreIntentContext {
   quantComplexBenchmark?: boolean;
   quantStandardBenchmark?: boolean;
   connectorIntent?: "github" | "render" | "both" | null;
+  connectorIntentSource?: "explicit" | "pending-capability" | null;
   experience?: boolean;
   activity?: boolean;
   coding?: boolean;
