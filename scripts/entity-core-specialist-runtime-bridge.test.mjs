@@ -34,8 +34,10 @@ function makeHarness(overrides = {}) {
     invocations: [],
     memoryReads: [],
     memoryWrites: [],
+    memoryPurges: [],
     workspaceReads: [],
     workspaceWrites: [],
+    workspacePurges: [],
     reviews: [],
     retirements: [],
     toolCalls: [],
@@ -188,9 +190,10 @@ function makeHarness(overrides = {}) {
           namespace: input.namespace,
         };
       },
-      purge: async (input) => ({
-        purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace,
-      }),
+      purge: async (input) => {
+        records.memoryPurges.push(input);
+        return { purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace };
+      },
     },
     workspaces: {
       load: async (input) => {
@@ -209,9 +212,10 @@ function makeHarness(overrides = {}) {
           namespace: input.namespace,
         };
       },
-      purge: async (input) => ({
-        purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace,
-      }),
+      purge: async (input) => {
+        records.workspacePurges.push(input);
+        return { purged: true, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace };
+      },
     },
     riskReview: async (input) => {
       records.reviews.push(input);
@@ -612,7 +616,8 @@ test("retirement refuses to purge while the host cannot confirm in-flight execut
   });
   const { bound } = await bindDefault(h);
   await assert.rejects(h.bridge.retire(bound.specialistId, "cancelled"), /runtime binding is revoked and in-flight work is fenced/);
-  assert.equal(h.records.memoryReads.length, 0);
+  assert.equal(h.records.memoryPurges.length, 0);
+  assert.equal(h.records.workspacePurges.length, 0);
   assert.equal(h.records.retirements.length, 0);
   assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
 });
@@ -628,6 +633,8 @@ test("a confirmed revocation removes local executor before a failed private-stor
   const { bound } = await bindDefault(h);
   await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /confirmed private-memory purge/);
   assert.equal(h.records.disables.length, 1);
+  assert.equal(h.records.memoryPurges.length, 1);
+  assert.equal(h.records.workspacePurges.length, 0);
   assert.deepEqual(h.bridge.getExecutorIds(), []);
   assert.equal(h.records.retirements.length, 0);
 });
