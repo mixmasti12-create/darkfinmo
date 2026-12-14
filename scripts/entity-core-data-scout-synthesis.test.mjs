@@ -4,6 +4,9 @@ import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
 } from "../src/entity-core-data-scout-synthesis.mjs";
+import {
+  buildEntityCorePublicResearchRetrievalSummary,
+} from "../src/entity-core-public-research-report-audit.mjs";
 
 const sources = [
   {
@@ -104,4 +107,39 @@ test("Data Scout prompt rejects invalid URLs, timestamps and unbounded source co
     query: "Research this.",
     sources: [],
   }), /one to six already-retrieved/);
+});
+
+
+test("public retrieval summary is useful without a loaded model and never upgrades previews into verified findings", () => {
+  const summary = buildEntityCorePublicResearchRetrievalSummary({
+    query: "Search for battery recycling developments",
+    sources: [{
+      title: "Government battery recycling programme",
+      snippet: "Public programme information and eligibility details.",
+      pageExcerpt: "The agency describes its battery recycling programme.",
+    }],
+    warning: "One secondary source could not be retrieved.",
+  });
+  assert.match(summary, /Retrieval-only summary/);
+  assert.match(summary, /no generative model was loaded/);
+  assert.match(summary, /Government battery recycling programme/);
+  assert.match(summary, /Unverified page excerpt/);
+  assert.match(summary, /not a model-generated factual synthesis/);
+  assert.match(summary, /claim truth/);
+  assert.match(summary, /Research warning:/);
+});
+
+test("public retrieval summary clearly reports empty retrieval and enforces its bounds", () => {
+  const summary = buildEntityCorePublicResearchRetrievalSummary({
+    query: "Search for a public source",
+    sources: [],
+    warning: "The public search adapter is unavailable.",
+  });
+  assert.match(summary, /did not retrieve any usable public source leads/);
+  assert.match(summary, /Research warning:/);
+  assert.throws(() => buildEntityCorePublicResearchRetrievalSummary({ query: " " }), /original user query/);
+  assert.throws(() => buildEntityCorePublicResearchRetrievalSummary({
+    query: "Research",
+    sources: Array.from({ length: 9 }, () => ({ title: "Source" })),
+  }), /at most 8/);
 });
