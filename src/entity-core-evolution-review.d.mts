@@ -54,6 +54,12 @@ export type EntityCoreEvolutionReviewRecommendation = {
     evidenceToCollect: string[];
     acceptanceCriteria: string[];
   } | null;
+  expectedEffect: string;
+  successMetric: string;
+  riskNote: string;
+  testPlan: string;
+  rollbackPlan: string;
+  resourceImpact: string;
   riskReview: {
     reviewerAgentId: "risk-auditor";
     passed: boolean;
