@@ -137,13 +137,13 @@ function normalizeContext(value) {
 }
 
 function selectionMethod(selected, context) {
+  if (context.connectorIntent) return "selected-connector";
+  if (context.quantComplexBenchmark || context.quantStandardBenchmark) return "explicit-benchmark-command";
   if (context.pendingCapabilityId && selected.capabilityId === context.pendingCapabilityId) {
     return "pending-capability";
   }
-  if (context.connectorIntent) return "selected-connector";
-  if (context.quantComplexBenchmark || context.quantStandardBenchmark) return "explicit-benchmark-command";
   if (selected.kind === "document-analysis" || selected.kind === "source-code-review") {
-    return context.hasAttachments ? "attached-file-context" : "pending-document-capability";
+    return "attached-file-context";
   }
   if (selected.kind === "finance-research" && context.financeDomain) return "finance-domain-context";
   if (selected.kind === "finance-research" && context.tickerDetected) return "ticker-symbol-pattern";
