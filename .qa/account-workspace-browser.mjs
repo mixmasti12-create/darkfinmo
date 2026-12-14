@@ -934,20 +934,6 @@ async function submitGeneralConversation(page, prompt) {
   return { responseText, task };
 }
 
-async function waitForConnectorTaskTerminal(page, capabilityId, requestText, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  let latest = null;
-  while (Date.now() < deadline) {
-    latest = await latestConnectorTask(page, capabilityId, requestText);
-    if (latest && !["created", "planned", "running"].includes(latest.status)) return latest;
-    await page.waitForTimeout(250);
-  }
-  throw new Error("Entity Core task did not reach a terminal or waiting disposition within "
-    + timeoutMs + "ms: " + JSON.stringify(latest && {
-      taskId: latest.taskId, status: latest.status, summary: latest.summary,
-    }));
-}
-
 async function submitFinanceChat(page, prompt) {
   const priorRequestCount = financeRequests.length;
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
