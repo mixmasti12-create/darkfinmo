@@ -276,6 +276,31 @@ test("runtime binding registers a separate task-scoped executor without changing
   assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
 });
 
+test("a caller-supplied specialist object cannot override the persisted owner-scoped identity", async () => {
+  let observedObjective;
+  const h = makeHarness({
+    tools: {
+      invoke: async (input) => {
+        observedObjective = input.specialist.objective;
+        return { items: [{ title: "A public result", url: "https://example.org/source" }] };
+      },
+    },
+  });
+  const specialist = await h.createSpecialist();
+  const forged = { ...specialist, objective: "Caller-substituted objective." };
+  const bound = await h.bridge.register(forged);
+  const step = {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: bound.executorId,
+    instruction: "Research the requested domain question.",
+    expectedOutcome: "A source-backed, Risk-reviewed specialist result.",
+  };
+  await bound.executor({ task: TASK, step });
+  assert.equal(observedObjective, specialist.objective);
+  assert.notEqual(observedObjective, forged.objective);
+});
+
 test("execution binds account, parent task, trace and run and exposes only Risk-approved receipt-backed output", async () => {
   const h = makeHarness();
   const { specialist, bound, step } = await bindDefault(h);
