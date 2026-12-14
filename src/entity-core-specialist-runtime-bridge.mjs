@@ -213,6 +213,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     ["persist binding", options.specialists?.persistBinding],
     ["reserve tool invocation", options.specialists?.reserveToolInvocation],
     ["record tool invocation", options.specialists?.recordToolInvocation],
+    ["disable specialist runtime binding", options.specialists?.disableBinding],
     ["retire specialist", options.specialists?.retire],
     ["read private memory", options.memory?.read],
     ["append private memory", options.memory?.append],
@@ -689,6 +690,18 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     return Object.freeze({ ...registration, registeredWithOrchestrator: true });
   }
 
+  function detachRuntimeRegistration(specialistId) {
+    const attached = attachedOrchestrators.get(specialistId);
+    if (attached) {
+      for (const orchestrator of attached) {
+        try { orchestrator.unregisterExecutor(executorIdFor(specialistId)); }
+        catch { /* Durable revocation already prevents tool execution. */ }
+      }
+      attachedOrchestrators.delete(specialistId);
+    }
+    bindings.delete(specialistId);
+  }
+
   async function retire(specialistIdInput, reasonInput) {
     const specialistId = requiredText(specialistIdInput, "Specialist ID", 150);
     const reason = requiredText(reasonInput, "Specialist retirement reason", 40);
@@ -703,6 +716,23 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     if (reason === "expired" && now().getTime() < Date.parse(active.lifecycle.expiresAt)) {
       throw new Error("A specialist cannot be retired as expired before its expiry time.");
     }
+    const disabled = await options.specialists.disableBinding({
+      accountId: ownerAccountId,
+      specialistId,
+      taskBinding: { ...active.taskBinding },
+      requireFutureInvocationRevocation: true,
+      requireNoInFlightExecutions: true,
+    });
+    if (!disabled || disabled.disabled !== true || disabled.noInFlightExecutions !== true
+      || disabled.accountId !== ownerAccountId || disabled.specialistId !== specialistId
+      || disabled.taskId !== active.taskBinding.taskId
+      || disabled.traceId !== active.taskBinding.traceId
+      || disabled.executionRunId !== active.taskBinding.executionRunId) {
+      throw new Error("Specialist retirement cannot purge private data until its exact runtime binding is revoked and in-flight work is fenced.");
+    }
+    // Stop new calls through this process immediately; a failed purge is
+    // retriable by specialist ID but does not leave an executable local callback.
+    detachRuntimeRegistration(specialistId);
     const memoryPurge = await options.memory.purge({
       accountId: ownerAccountId,
       specialistId,
@@ -747,15 +777,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       throw new Error("Specialist retirement remains incomplete until binding and both private stores are confirmed purged.");
     }
     if (await accountId() !== ownerAccountId) throw new Error("Owner account changed during specialist retirement.");
-    const attached = attachedOrchestrators.get(specialistId);
-    if (attached) {
-      for (const orchestrator of attached) {
-        try { orchestrator.unregisterExecutor(executorIdFor(specialistId)); }
-        catch { /* The durable binding is already disabled; stale registry callbacks fail closed. */ }
-      }
-      attachedOrchestrators.delete(specialistId);
-    }
-    bindings.delete(specialistId);
+    detachRuntimeRegistration(specialistId);
     return Object.freeze({ specialistId, retired: true, reason });
   }
 
