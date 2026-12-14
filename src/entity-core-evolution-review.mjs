@@ -812,7 +812,7 @@ export async function runEntityCoreEvolutionReview(input) {
     "Each recommendation must contain title, observation, recommendation, targetAgentId, sourceReferences, expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact and optional targetedResearchPlan.",
     "expectedEffect states the observable improvement. successMetric defines a measurable before/after signal; do not invent a baseline and say it must be captured before an experiment if absent.",
     "riskNote identifies the main regression or safety risk. testPlan names a bounded reproducible regression or isolated comparison. rollbackPlan specifies a reversible restoration. resourceImpact states compute, network, storage or human-review cost, including when unknown.",
-    "These are proposals only. Do not run an experiment, modify code, activate changes or claim measured improvement."
+    "These are proposals only. Do not run an experiment, modify code, activate changes or claim measured improvement.",
     "Allowed targetAgentId values: data-scout, quant-strategist, risk-auditor, ux-intelligence. Research plans must target data-scout and must be suggestions only.",
     "A targetedResearchPlan may contain objective, questions, evidenceToCollect, acceptanceCriteria. It must describe what a human could approve as a future user-initiated research task.",
     "Every recommendation must cite one or more exact source references from availableSourceReferences. Never invent IDs.",
