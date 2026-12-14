@@ -154,3 +154,113 @@ test("Android bridge allows the Node report only as a bodyless GET at both reque
   const bodylessGates = activity.match(/body == null \|\| body\.length\(\) == 0/g) ?? [];
   assert.ok(bodylessGates.length >= 3);
 });
+
+
+test("outcome normalizers reject malformed counters instead of silently converting them into zero", () => {
+  const nodeBase = {
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 1,
+      agentMetrics: [agentMetric("data-scout", { completedDeliverableCount: 2 })],
+    },
+  };
+  for (const invalid of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "2", true]) {
+    assert.throws(() => normalizeNodeAgentPerformanceReport({
+      ...nodeBase,
+      operationalOutcomeSample: {
+        ...nodeBase.operationalOutcomeSample,
+        agentMetrics: [agentMetric("data-scout", { completedDeliverableCount: invalid })],
+      },
+    }), /non-negative safe integer/);
+  }
+  assert.throws(() => normalizeBrowserAgentOutcomeReport({
+    runtime: "browser-agent-os",
+    scope: "finance_only",
+    agentMetrics: [agentMetric("quant-strategist", { completedDeliverableCount: 1.25 })],
+  }), /non-negative safe integer/);
+  assert.throws(() => normalizeEntityCoreOutcomeReport({
+    status: "available",
+    runtime: "entity-core",
+    sampledTaskCount: -1,
+    agentMetrics: [agentMetric("data-scout")],
+  }), /non-negative safe integer/);
+});
+
+test("outcome normalizers reject duplicate or unknown role rows and malformed sample flags", () => {
+  const duplicate = [
+    agentMetric("data-scout", { completedDeliverableCount: 1 }),
+    agentMetric("data-scout", { completedDeliverableCount: 2 }),
+  ];
+  assert.throws(() => normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: { sampledMissionCount: 1, agentMetrics: duplicate },
+  }), /duplicate metrics/);
+  assert.throws(() => normalizeBrowserAgentOutcomeReport({
+    runtime: "browser-agent-os",
+    scope: "finance_only",
+    agentMetrics: [agentMetric("temporary-unknown-agent")],
+  }), /unknown or malformed canonical role ID/);
+  assert.throws(() => normalizeEntityCoreOutcomeReport({
+    status: "available",
+    runtime: "entity-core",
+    agentMetrics: [agentMetric("risk-auditor", { sampleMayBeTruncated: "false" })],
+  }), /sampleMayBeTruncated must be a boolean/);
+});
+
+test("outcome normalizers retain backward-compatible defaults for omitted optional counters", () => {
+  const node = normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 0,
+      agentMetrics: [agentMetric("data-scout")],
+    },
+  });
+  assert.equal(node.completed, 0);
+  assert.equal(node.riskVerified, 0);
+  assert.equal(node.sampleMayBeTruncated, false);
+});
+
+
+test("outcome reports preserve canonical employee labels and aggregate per-employee truncation", () => {
+  const node = normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 1,
+      agentMetrics: [agentMetric("data-scout", {
+        displayName: "Commander",
+        sampleMayBeTruncated: true,
+      })],
+    },
+  });
+  assert.equal(node.agents[0].displayName, "Data Scout");
+  assert.equal(node.sampleMayBeTruncated, true);
+
+  const browser = normalizeBrowserAgentOutcomeReport({
+    runtime: "browser-agent-os",
+    scope: "finance_only",
+    agentMetrics: [agentMetric("quant-strategist", { sampleMayBeTruncated: true })],
+  });
+  assert.equal(browser.sampleMayBeTruncated, true);
+
+  const entity = normalizeEntityCoreOutcomeReport({
+    status: "available",
+    runtime: "entity-core",
+    agentMetrics: [agentMetric("risk-auditor", { sampleMayBeTruncated: true })],
+  });
+  assert.equal(entity.agents[0].displayName, "Risk Auditor");
+  assert.equal(entity.sampleMayBeTruncated, true);
+});
+
+test("outcome report totals reject aggregate counts beyond safe integer precision", () => {
+  const huge = Number.MAX_SAFE_INTEGER;
+  assert.throws(() => normalizeNodeAgentPerformanceReport({
+    scope: "finance_only",
+    operationalOutcomeSample: {
+      sampledMissionCount: 1,
+      agentMetrics: [
+        agentMetric("data-scout", { completedDeliverableCount: huge }),
+        agentMetric("quant-strategist", { completedDeliverableCount: 1 }),
+      ],
+    },
+  }), /exceeds safe integer precision/);
+});
