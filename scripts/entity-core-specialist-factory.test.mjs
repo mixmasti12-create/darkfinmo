@@ -214,6 +214,44 @@ test("the factory enforces a local per-task count and requires atomic durable re
   }), /not durably reserved/);
 });
 
+test("concurrent specialist creation keeps the durable per-task limit and monotonic observed count", async () => {
+  const durableCounts = new Map();
+  let reservationQueue = Promise.resolve();
+  const reserveSpecialist = async (input) => {
+    const decision = reservationQueue.then(() => {
+      const current = durableCounts.get(input.taskId) ?? 0;
+      if (current >= input.maxActiveSpecialistsPerTask) {
+        return { accepted: false, persisted: false, activeCount: current };
+      }
+      const next = current + 1;
+      durableCounts.set(input.taskId, next);
+      return { accepted: true, persisted: true, activeCount: next };
+    });
+    reservationQueue = decision.then(() => undefined);
+    const result = await decision;
+    // Deliberately return lower reservation counts later than higher counts.
+    await new Promise((resolve) => setTimeout(resolve, (4 - Math.min(result.activeCount, 3)) * 3));
+    return result;
+  };
+  const { factory } = makeFactory({ reserveSpecialist });
+  const requests = Array.from({ length: 8 }, (_, index) => factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: parentTask,
+    objective: "Research concurrent request " + index,
+    scope: "Use public sources only and preserve provenance.",
+  }));
+  const outcomes = await Promise.allSettled(requests);
+  const accepted = outcomes.filter((item) => item.status === "fulfilled");
+  const rejected = outcomes.filter((item) => item.status === "rejected");
+  assert.equal(accepted.length, ENTITY_CORE_SPECIALIST_FACTORY_LIMITS.maxActiveSpecialistsPerTask);
+  assert.equal(rejected.length, 8 - ENTITY_CORE_SPECIALIST_FACTORY_LIMITS.maxActiveSpecialistsPerTask);
+  assert.equal(durableCounts.get(parentTask.taskId), ENTITY_CORE_SPECIALIST_FACTORY_LIMITS.maxActiveSpecialistsPerTask);
+  assert.equal(factory.getActiveCount(parentTask.taskId), ENTITY_CORE_SPECIALIST_FACTORY_LIMITS.maxActiveSpecialistsPerTask,
+    "A delayed lower reservation response must not regress the observed active count.");
+  assert.ok(accepted.every((item) => item.value.executionBinding.enabled === false),
+    "A successful reservation still does not grant executable tool access.");
+});
+
 test("specialist retirement requires explicit private-memory and workspace purge confirmation", async () => {
   const { factory, records } = makeFactory();
   const specialist = await factory.create({
