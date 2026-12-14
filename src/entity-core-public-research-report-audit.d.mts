@@ -3,6 +3,8 @@ export interface PublicResearchSource {
   url: string;
   publishedAt?: string | null;
   retrievedAt: string;
+  pagePublishedAt?: string | null;
+  pageRetrievedAt?: string | null;
 }
 
 export interface PublicResearchCommanderReport {
@@ -23,6 +25,17 @@ export interface PublicResearchReportReview {
 }
 
 export declare const PUBLIC_RESEARCH_REPORT_LIMITATIONS: string;
+
+export interface PublicResearchRetrievalSummarySource extends PublicResearchSource {
+  snippet?: string | null;
+  pageExcerpt?: string | null;
+}
+
+export declare function buildEntityCorePublicResearchRetrievalSummary(input: {
+  query: string;
+  sources?: readonly PublicResearchRetrievalSummarySource[];
+  warning?: string | null;
+}): string;
 
 export declare function buildEntityCorePublicResearchReportText(
   answer: string,

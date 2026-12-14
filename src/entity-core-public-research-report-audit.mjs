@@ -21,6 +21,46 @@ function normalizedHttpsUrl(value) {
   try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; }
   catch { return null; }
 }
+/** Build a deterministic retrieval digest when public retrieval succeeds but no local model is loaded. */
+export function buildEntityCorePublicResearchRetrievalSummary(input = {}) {
+  const query = typeof input.query === "string"
+    ? input.query.trim().replace(/\s+/g, " ").slice(0, 400)
+    : "";
+  if (!query) throw new TypeError("Public research retrieval summary requires the original user query.");
+  const sources = Array.isArray(input.sources) ? input.sources : [];
+  if (sources.length > MAX_SOURCES) {
+    throw new RangeError("Public research retrieval summaries support at most " + MAX_SOURCES + " accepted source records.");
+  }
+  const previewText = (value, max) => typeof value === "string"
+    ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max)
+    : "";
+  const lines = [
+    "Retrieval-only summary (no generative model was loaded).",
+    "Data Scout searched public sources for: " + query,
+    sources.length
+      ? "Data Scout retrieved " + sources.length + " source lead(s). The previews below are excerpts of retrieved page or search-provider text."
+      : "Data Scout did not retrieve any usable public source leads for this request.",
+    "This is a deterministic retrieval digest, not a model-generated factual synthesis. Source previews are unverified; they do not establish claim truth, publisher authenticity, independent corroboration, completeness or timeliness.",
+  ];
+  if (sources.length) {
+    lines.push("Unverified source previews:");
+    for (const [index, source] of sources.entries()) {
+      if (!source || typeof source !== "object" || Array.isArray(source)) {
+        throw new TypeError("Public research retrieval summary source record is malformed.");
+      }
+      const title = cleanText(source.title, "Source title", 220);
+      const pageExcerpt = previewText(source.pageExcerpt, 320);
+      const snippet = previewText(source.snippet, 320);
+      const preview = pageExcerpt || snippet || "No preview text was returned.";
+      const previewLabel = pageExcerpt ? "Unverified page excerpt" : "Unverified search snippet";
+      lines.push((index + 1) + ". " + title + "\n" + previewLabel + ": " + preview);
+    }
+  }
+  const warning = previewText(input.warning, 300);
+  if (warning) lines.push("Research warning: " + warning);
+  return lines.join("\n\n");
+}
+
 /** Attach accepted source links, timestamps and an explicit evidence boundary. */
 export function buildEntityCorePublicResearchReportText(answer, sources = []) {
   const draftAnswer = cleanText(answer, "Commander draft answer", 7000);
@@ -36,10 +76,19 @@ export function buildEntityCorePublicResearchReportText(answer, sources = []) {
     const title = cleanText(source.title, "Source title", 220);
     const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
       ? source.publishedAt.trim().slice(0, 80) : "not reported";
-    const retrievedAt = cleanText(source.retrievedAt, "Source retrieval timestamp", 80);
-    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Source retrieval timestamp must be a valid date.");
-    return ["[" + (index + 1) + "] " + title, "URL: " + url,
-      "Published: " + publishedAt, "Retrieved: " + retrievedAt].join("\n");
+    const retrievedAt = cleanText(source.retrievedAt, "Search-result retrieval timestamp", 80);
+    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Search-result retrieval timestamp must be a valid date.");
+    const pageRetrievedAt = typeof source.pageRetrievedAt === "string"
+      && Number.isFinite(Date.parse(source.pageRetrievedAt))
+      ? new Date(source.pageRetrievedAt).toISOString()
+      : null;
+    return [
+      "[" + (index + 1) + "] " + title,
+      "URL: " + url,
+      "Published: " + publishedAt,
+      "Search results retrieved: " + retrievedAt,
+      ...(pageRetrievedAt ? ["Original page retrieved: " + pageRetrievedAt] : []),
+    ].join("\n");
   });
   const sourceSection = sourceLines.length
     ? "Accepted source links (metadata reviewed; claims unverified):\n" + sourceLines.join("\n\n")
