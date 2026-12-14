@@ -583,9 +583,10 @@ test("the optional tools console does not interrupt a task owned by the active c
 });
 
 test("Entity Core uses the shared versioned planner and persists its plan without dumping internals into the transcript", async () => {
-  const [chat, planner, core] = await Promise.all([
+  const [chat, planner, registry, core] = await Promise.all([
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-planner.mjs"),
+    read("src/entity-core-intent-registry.mjs"),
     read("src/autonomous-entity-core.ts"),
   ]);
   assert.match(chat, /await import\("\.\/entity-core-planner\.mjs"\)/);
@@ -594,7 +595,8 @@ test("Entity Core uses the shared versioned planner and persists its plan withou
     "The shared planner output remains attached to the canonical task.");
   assert.doesNotMatch(chat, /Execution plan · |These are planned steps, not completed operations/,
     "The internal plan is retained in the task ledger, not printed as assistant transcript filler.");
-  assert.match(planner, /finance-news-direct-research/);
+  assert.match(registry, /route: "finance-news-direct-research"/,
+    "Finance & News remains an explicit capability in the typed planner registry.");
   assert.match(planner, /produce-analysis-and-scenarios/);
   assert.doesNotMatch(planner, /await-human-acceptance/);
   assert.match(planner, /preserve-source-provenance/);
@@ -603,9 +605,10 @@ test("Entity Core uses the shared versioned planner and persists its plan withou
 });
 
 test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {
-  const [chat, planner, skills, capabilities, consoleSource] = await Promise.all([
+  const [chat, planner, registry, skills, capabilities, consoleSource] = await Promise.all([
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-planner.mjs"),
+    read("src/entity-core-intent-registry.mjs"),
     read("src/entity-core-skills.ts"),
     read("src/entity-core-capabilities.ts"),
     read("src/autonomous-entity-console.tsx"),
@@ -614,8 +617,8 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(chat, /Never execute, import, compile, shell out, install packages, modify local files or write to a repository/);
   assert.match(chat, /const codeAssistanceRequested = executionPlan\.codeRelated/);
   assert.match(chat, /maxTokens: codeAssistanceRequested \? 768 : 512/);
-  assert.match(planner, /route = "coding-assistance"/);
-  assert.match(planner, /route = "source-code-review"/);
+  assert.match(registry, /route: "coding-assistance"/);
+  assert.match(registry, /route: "source-code-review"/);
   assert.match(skills, /skillId: "general\.coding-assistance"/);
   assert.match(skills, /handlerId: "generateCodeWithLocalModel"/);
   assert.match(capabilities, /id: "general\.coding-assistance"/);
