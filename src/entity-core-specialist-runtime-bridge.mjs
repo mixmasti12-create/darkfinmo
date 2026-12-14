@@ -289,17 +289,20 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
   async function bind(specialistOrId) {
     const ownerAccountId = await accountId();
     const specialist = await loadDefinition(specialistOrId, ownerAccountId);
-    const contracts = normalizeToolContracts(await options.tools.listContracts({
+    const contractRows = await options.tools.listContracts({
       accountId: ownerAccountId,
       specialistId: specialist.specialistId,
       capabilityIds: [...specialist.capabilityIds],
-    }), specialist);
+    });
+    if (await accountId() !== ownerAccountId) throw new Error("Owner account changed while specialist tools were being resolved.");
+    const contracts = normalizeToolContracts(contractRows, specialist);
     const contractIds = contracts.map((item) => item.contractId);
     const expiry = Math.min(Date.parse(specialist.lifecycle.expiresAt),
       now().getTime() + specialist.resourceLimits.maxWallTimeMs);
     if (!Number.isFinite(expiry) || expiry <= now().getTime()) {
       throw new Error("Expired specialist identities cannot be bound to the runtime.");
     }
+    if (await accountId() !== ownerAccountId) throw new Error("Owner account changed before the specialist binding was persisted.");
     const persisted = await options.specialists.persistBinding({
       accountId: ownerAccountId,
       specialistId: specialist.specialistId,
@@ -375,6 +378,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         namespace: specialist.memoryPolicy.namespace,
         limit: MAX_MEMORY_ITEMS,
       });
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed while specialist memory was being loaded.");
       if (!Array.isArray(memory) || memory.length > MAX_MEMORY_ITEMS) {
         throw new Error("Specialist memory adapter returned an invalid task-private memory set.");
       }
@@ -386,9 +390,11 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         namespace: specialist.workspacePolicy.namespace,
       });
       const workspace = object(workspaceValue, "Specialist private workspace", 12_000);
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed while specialist workspace was being loaded.");
       assertLive(specialist, signal, deadline);
 
       const allowed = new Map(binding.contracts.map((contract) => [contract.contractId, contract]));
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist planning.");
       const plan = normalizePlan(await options.plan({
         specialist: object(specialist, "Specialist identity", 16_000),
         task: object(task, "Parent task", 20_000),
@@ -514,6 +520,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }
 
       assertLive(specialist, signal, deadline);
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist synthesis.");
       const synthesized = await options.synthesize({
         specialist: object(specialist, "Specialist identity", 16_000),
         task: object(task, "Parent task", 20_000),
@@ -544,6 +551,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }
 
       assertLive(specialist, signal, deadline);
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist Risk review.");
       const review = await options.riskReview({
         accountId: binding.accountId,
         reviewerAgentId: specialist.requiredReviewerAgentId,
@@ -568,6 +576,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }
       assertLive(specialist, signal, deadline);
 
+      if (await accountId() !== binding.accountId) throw new Error("Owner account changed before reviewed specialist output was stored.");
       if (memoryEntries.length) {
         const saved = await options.memory.append({
           accountId: binding.accountId,
@@ -577,6 +586,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           entries: memoryEntries,
           evidenceRefs: receipts.map((item) => item.receiptId),
         });
+        if (await accountId() !== binding.accountId) throw new Error("Owner account changed during specialist private-memory persistence.");
         if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
           || saved.specialistId !== specialist.specialistId
           || saved.taskId !== task.taskId || saved.traceId !== task.traceId
@@ -595,6 +605,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           entries: workspaceEntries,
           evidenceRefs: receipts.map((item) => item.receiptId),
         });
+        if (await accountId() !== binding.accountId) throw new Error("Owner account changed during specialist workspace persistence.");
         if (!saved || saved.persisted !== true || saved.accountId !== binding.accountId
           || saved.specialistId !== specialist.specialistId
           || saved.taskId !== task.taskId || saved.traceId !== task.traceId
