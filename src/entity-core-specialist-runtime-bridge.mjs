@@ -246,9 +246,12 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
   }
 
   async function loadDefinition(specialistOrId, ownerAccountId) {
-    const loaded = typeof specialistOrId === "string"
-      ? await options.specialists.load({ accountId: ownerAccountId, specialistId: requiredText(specialistOrId, "Specialist ID", 150) })
-      : specialistOrId;
+    // Treat the host's account-scoped durable record as authoritative. A
+    // structurally valid caller-supplied object is never sufficient identity.
+    const specialistId = typeof specialistOrId === "string"
+      ? requiredText(specialistOrId, "Specialist ID", 150)
+      : requiredText(specialistOrId?.specialistId, "Specialist ID", 150);
+    const loaded = await options.specialists.load({ accountId: ownerAccountId, specialistId });
     if (!validateEntityCoreTaskScopedSpecialist(loaded)) {
       throw new Error("Host persistence returned an invalid task-scoped specialist identity.");
     }
