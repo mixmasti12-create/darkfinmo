@@ -128,7 +128,7 @@ function normalizePlan(value, allowedContracts, specialist) {
   return { summary, toolCalls: calls };
 }
 
-function normalizeMemoryEntries(value) {
+function normalizeMemoryEntries(value, allowedEvidenceRefs) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 6) throw new Error("Specialist memory proposals exceeded their limit.");
   return value.map((item, index) => {
@@ -146,7 +146,7 @@ function normalizeMemoryEntries(value) {
   });
 }
 
-function normalizeWorkspaceEntries(value) {
+function normalizeWorkspaceEntries(value, allowedEvidenceRefs) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_WORKSPACE_ENTRIES) {
     throw new Error("Specialist workspace proposals exceeded their limit.");
