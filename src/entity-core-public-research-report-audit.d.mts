@@ -3,6 +3,8 @@ export interface PublicResearchSource {
   url: string;
   publishedAt?: string | null;
   retrievedAt: string;
+  pagePublishedAt?: string | null;
+  pageRetrievedAt?: string | null;
 }
 
 export interface PublicResearchCommanderReport {
