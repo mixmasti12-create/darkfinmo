@@ -669,12 +669,16 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       || typeof orchestrator.getExecutorIds !== "function") {
       throw new Error("Specialist orchestrator integration requires register, unregister and executor-list methods.");
     }
-    const registration = await register(specialistOrId);
+    const requestedSpecialistId = typeof specialistOrId === "string"
+      ? requiredText(specialistOrId, "Specialist ID", 150)
+      : requiredText(specialistOrId?.specialistId, "Specialist ID", 150);
+    const expectedExecutorId = executorIdFor(requestedSpecialistId);
     const existingIds = orchestrator.getExecutorIds();
     if (!Array.isArray(existingIds)) throw new Error("Universal Entity Core orchestrator returned an invalid executor registry.");
-    if (existingIds.includes(registration.executorId)) {
+    if (existingIds.includes(expectedExecutorId)) {
       throw new Error("The specialist executor ID is already occupied in this orchestrator.");
     }
+    const registration = await register(specialistOrId);
     const registeredId = orchestrator.registerExecutor(registration.executorId, registration.executor);
     if (registeredId !== registration.executorId || !orchestrator.getExecutorIds().includes(registration.executorId)) {
       throw new Error("Universal Entity Core orchestrator did not confirm the specialist executor registration.");
