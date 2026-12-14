@@ -695,38 +695,38 @@ const EVOLUTION_PROPOSAL_ARTIFACT_KIND = "entity-core-evolution-proposal";
 function serializeEvolutionProposal(item) {
   const plan = item.targetedResearchPlan;
   const payload = {
-    v: 1,
-    k: EVOLUTION_PROPOSAL_ARTIFACT_KIND,
-    t: item.title,
-    o: item.observation,
-    r: item.recommendation,
-    a: item.targetAgentId,
-    ok: item.riskReview.passed === true,
+    v: 2, k: EVOLUTION_PROPOSAL_ARTIFACT_KIND,
+    t: item.title, o: item.observation, r: item.recommendation,
+    a: item.targetAgentId, ok: item.riskReview.passed === true,
+    e: item.expectedEffect, m: item.successMetric, kx: item.riskNote,
+    x: item.testPlan, b: item.rollbackPlan, c: item.resourceImpact,
     p: plan ? [
-      plan.objective,
-      plan.questions.slice(0, 1),
-      plan.evidenceToCollect.slice(0, 1),
-      plan.acceptanceCriteria.slice(0, 1),
+      plan.objective, plan.questions.slice(0, 1),
+      plan.evidenceToCollect.slice(0, 1), plan.acceptanceCriteria.slice(0, 1),
     ] : null,
   };
   let content = JSON.stringify(payload);
   if (content.length > 790) {
-    payload.t = payload.t.slice(0, 60);
-    payload.o = payload.o.slice(0, 72);
-    payload.r = payload.r.slice(0, 82);
+    payload.t = payload.t.slice(0, 45);
+    payload.o = payload.o.slice(0, 55);
+    payload.r = payload.r.slice(0, 65);
+    payload.e = payload.e.slice(0, 60);
+    payload.m = payload.m.slice(0, 60);
+    payload.kx = payload.kx.slice(0, 60);
+    payload.x = payload.x.slice(0, 65);
+    payload.b = payload.b.slice(0, 60);
+    payload.c = payload.c.slice(0, 50);
     if (Array.isArray(payload.p)) {
       payload.p = [
-        payload.p[0].slice(0, 82),
-        payload.p[1].map((value) => value.slice(0, 44)),
-        payload.p[2].map((value) => value.slice(0, 44)),
-        payload.p[3].map((value) => value.slice(0, 44)),
+        payload.p[0].slice(0, 65),
+        payload.p[1].map((value) => value.slice(0, 34)),
+        payload.p[2].map((value) => value.slice(0, 34)),
+        payload.p[3].map((value) => value.slice(0, 34)),
       ];
     }
     content = JSON.stringify(payload);
   }
-  if (content.length > 790) {
-    throw new Error("Evolution proposal exceeded the persistent workspace artifact limit.");
-  }
+  if (content.length > 790) throw new Error("Evolution proposal exceeded the persistent workspace artifact limit.");
   return content;
 }
 
@@ -809,7 +809,10 @@ export async function runEntityCoreEvolutionReview(input) {
     "You are Evolution Agent, DarkFinMo's advisory-only meta-improvement analyst.",
     "Use only this Entity Core task, its own trace events and checkpoints, and the exact linked Finance mission snapshot when supplied. Identify a concrete process weakness or conclude that evidence is insufficient. Distinguish handoff failures from specialist execution outcomes.",
     "Return JSON only with keys summary and recommendations. Propose zero to three narrow, reversible process improvements.",
-    "Each recommendation must contain title, observation, recommendation, targetAgentId, sourceReferences and optional targetedResearchPlan.",
+    "Each recommendation must contain title, observation, recommendation, targetAgentId, sourceReferences, expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact and optional targetedResearchPlan.",
+    "expectedEffect states the observable improvement. successMetric defines a measurable before/after signal; do not invent a baseline and say it must be captured before an experiment if absent.",
+    "riskNote identifies the main regression or safety risk. testPlan names a bounded reproducible regression or isolated comparison. rollbackPlan specifies a reversible restoration. resourceImpact states compute, network, storage or human-review cost, including when unknown.",
+    "These are proposals only. Do not run an experiment, modify code, activate changes or claim measured improvement."
     "Allowed targetAgentId values: data-scout, quant-strategist, risk-auditor, ux-intelligence. Research plans must target data-scout and must be suggestions only.",
     "A targetedResearchPlan may contain objective, questions, evidenceToCollect, acceptanceCriteria. It must describe what a human could approve as a future user-initiated research task.",
     "Every recommendation must cite one or more exact source references from availableSourceReferences. Never invent IDs.",
@@ -833,24 +836,37 @@ export async function runEntityCoreEvolutionReview(input) {
     const observation = text(raw.observation ?? "", 120, "Recommendation observation");
     const recommendation = text(raw.recommendation ?? "", 140, "Recommendation text");
     const targetAgentId = String(raw.targetAgentId ?? "");
+    const expectedEffect = text(raw.expectedEffect ?? "", 100, "Expected effect");
+    const successMetric = text(raw.successMetric ?? "", 100, "Success metric");
+    const riskNote = text(raw.riskNote ?? "", 90, "Proposal risk note");
+    const testPlan = text(raw.testPlan ?? "", 100, "Proposal test plan");
+    const rollbackPlan = text(raw.rollbackPlan ?? "", 100, "Proposal rollback plan");
+    const resourceImpact = text(raw.resourceImpact ?? "", 80, "Proposal resource impact");
     const sourceReferences = normalizeReferences(raw.sourceReferences, allowedReferences);
     const targetedResearchPlan = targetAgentId === "data-scout" ? normalizeResearchPlan(raw.targetedResearchPlan) : null;
     const researchMaterial = targetedResearchPlan
       ? [targetedResearchPlan.objective, ...targetedResearchPlan.questions, ...targetedResearchPlan.evidenceToCollect, ...targetedResearchPlan.acceptanceCriteria].join("\n")
       : "";
-    if (!title || !observation || !recommendation || !TARGET_AGENTS.has(targetAgentId)
-      || !sourceReferences.length
-      || FORBIDDEN_ACTION.test(title + "\n" + observation + "\n" + recommendation + "\n" + researchMaterial)) continue;
+    const proposalControls = [expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact];
+    if (!title || !observation || !recommendation || proposalControls.some((value) => !value)
+      || !TARGET_AGENTS.has(targetAgentId) || !sourceReferences.length
+      || FORBIDDEN_ACTION.test([title, observation, recommendation, ...proposalControls, researchMaterial].join("\n"))) continue;
 
     const riskResult = await infer(model, "Risk Auditor", [
       "You are Risk Auditor separately assessing one proposed process improvement for DarkFinMo.",
       "Check whether its cited Entity Core task and linked mission records support it, whether it overgeneralizes, or whether it implies unsafe authority or unverified facts.",
       "Return JSON only with keys passed (boolean), explanation (short text), objections (array of short texts). Set passed false when unsupported, overbroad or unsafe.",
+      "Review the evidence, expected effect, success metric, risk note, test plan, rollback plan and resource impact together.",
+      "Reject vague or invented baselines, unsafe tests, irreversible changes, authority expansion, hidden recurring costs or unsupported claims.",
       "Passing this review does not activate doctrine. Human approval is still required.",
     ].join("\n"), {
       task: snapshot.task, trace: snapshot.trace, checkpoints: snapshot.checkpoints,
       linkedMission: snapshot.linkedMission,
-      candidate: { title, observation, recommendation, targetAgentId, sourceReferences, targetedResearchPlan },
+      candidate: {
+        title, observation, recommendation, targetAgentId, sourceReferences,
+        expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact,
+        targetedResearchPlan,
+      },
     }, 160, { ...modelInvocationContext, stepId: "risk-review-proposal-" + (index + 1) });
     const risk = riskResult.value;
     modelInvocations.push(riskResult.invocation);
@@ -860,6 +876,7 @@ export async function runEntityCoreEvolutionReview(input) {
       && !FORBIDDEN_ACTION.test(riskExplanation + "\n" + objections.join("\n"));
     recommendations.push({
       title, observation, recommendation, targetAgentId, sourceReferences, targetedResearchPlan,
+      expectedEffect, successMetric, riskNote, testPlan, rollbackPlan, resourceImpact,
       riskReview: {
         reviewerAgentId: "risk-auditor",
         passed: riskPassed,
