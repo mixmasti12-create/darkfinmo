@@ -1,7 +1,8 @@
 ## Verified production release and Entity Core chat-result update — 14 December 2026
 
-**GitHub main:** `2abad9b6c4c9abc0077e350c2e6d1626329a64cf` (PR #691).
-**Production:** Render `darkfinmo-production` is `live` on this exact SHA, deployment [`dep-dcfo70afngtc73fmhdbg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfo70afngtc73fmhdbg), released 14 December 2026 at 05:51:35 UTC. The existing Free Singapore service remains on `main`, one instance, `autoDeploy=yes`, `autoDeployTrigger=checksPass`.
+**Verified application-source release:** `2abad9b6c4c9abc0077e350c2e6d1626329a64cf` (PR #691).
+**Production release evidence:** Render deployment [`dep-dcfo70afngtc73fmhdbg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfo70afngtc73fmhdbg) successfully served that application-source SHA and recorded `deploy_ended: succeeded` at 05:51:35 UTC on 14 December 2026. The existing Free Singapore service remains on `main`, one instance, `autoDeploy=yes`, `autoDeployTrigger=checksPass`.
+**Documentation checkpoint commit:** PR #693 merged as `3d31159637755cf1e7b6a6b1d5430e60b4f09688`. It changes only the five checkpoint documents; the application-source release above is unchanged. Render auto-deploys every qualifying `main` commit, so the deployment record for this documentation-only commit must be checked separately rather than assuming it is the same deployment.
 
 ### Newly merged work
 
