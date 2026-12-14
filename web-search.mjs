@@ -82,7 +82,7 @@ function normalizeResults(payload) {
   for (const raw of payload.results) {
     if (!raw || typeof raw !== "object") continue;
     const url = safeHttpUrl(raw.url);
-    const title = cleanText(raw.title, 240);
+    const title = cleanAdapterText(raw.title, 240);
     if (!url || !title || seen.has(url)) continue;
     seen.add(url);
     results.push({
@@ -341,6 +341,16 @@ function normalizeSourceAdapters(value, defaults) {
   });
 }
 
+function cleanAdapterText(value, max = 900) {
+  return String(value ?? "")
+    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
 function normalizeAdapterResults(value, adapter) {
   if (!Array.isArray(value)) {
     throw makeError("search_adapter_invalid_result", "A registered public source adapter returned a non-array result.", 502);
@@ -356,8 +366,8 @@ function normalizeAdapterResults(value, adapter) {
     const publication = normalizePublishedDate(raw.publishedDate ?? raw.publishedAt ?? raw.pubDate);
     results.push({
       title, url,
-      snippet: cleanText(raw.snippet ?? raw.content ?? raw.description ?? "", 700),
-      engine: cleanText(raw.engine ?? raw.source ?? adapter.name, 100) || adapter.name,
+      snippet: cleanAdapterText(raw.snippet ?? raw.content ?? raw.description ?? "", 700),
+      engine: cleanAdapterText(raw.engine ?? raw.source ?? adapter.name, 100) || adapter.name,
       publishedDate: publication.publishedDate,
       publicationDateStatus: publication.publicationDateStatus,
     });
@@ -596,7 +606,7 @@ export function createFreeWebSearchService(options = {}) {
       timeRangeFiltering: timeRange
         ? newsOnlyFallback
           ? "Google News RSS query included a requested time operator; verify each item's publication date."
-          : "Requested from each available public search source; actual filtering depends on enabled adapters. Check each source's publication date."
+          : "Requested from each available public search engine; actual filtering depends on enabled engines. Check each result's publication date."
         : "No time-range filter requested.",
       newsOnlyFallback, searchSources,
       searchSourceCount: successfulSources.length,
