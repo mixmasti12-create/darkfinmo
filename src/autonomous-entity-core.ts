@@ -759,6 +759,28 @@ export function createInitialEntityModelUsage(): EntityModelUsage {
     lastCallAt: null, lastModelName: null,
   };
 }
+export interface EntityCoreTaskScopedSpecialistRegistryRecord {
+  accountId: string;
+  specialist: Record<string, unknown>;
+  binding: Record<string, unknown> | null;
+  invocationCount: number;
+  reservations: Array<Record<string, unknown>>;
+  toolReceipts: Array<Record<string, unknown>>;
+  retired: boolean;
+  createdAt: string;
+  updatedAt: string;
+  retiredAt?: string;
+  retirementReason?: string;
+}
+export interface EntityCoreTaskScopedSpecialistPrivateRecord {
+  accountId: string;
+  specialistId: string;
+  taskBinding: { taskId: string; traceId: string; executionRunId: string };
+  namespace: string;
+  entries?: Array<Record<string, unknown>>;
+  artifacts?: Array<Record<string, unknown>>;
+  updatedAt: string;
+}
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   tasks?: EntityTaskRecord[];
@@ -778,6 +800,12 @@ export interface EntityState {
   executionVerifications?: EntityCoreExecutionVerification[];
   /** Append-only, account-bound human dispositions; these do not establish claim truth or investment approval. */
   executionClaimDispositions?: EntityCoreExecutionClaimDisposition[];
+  /** Owner-scoped, task/run-bound temporary specialist identities and durable execution receipts. */
+  taskScopedSpecialists?: EntityCoreTaskScopedSpecialistRegistryRecord[];
+  /** Ephemeral private memory for temporary specialists; purged on retirement. */
+  taskScopedSpecialistMemory?: EntityCoreTaskScopedSpecialistPrivateRecord[];
+  /** Ephemeral private workspaces for temporary specialists; purged on retirement. */
+  taskScopedSpecialistWorkspaces?: EntityCoreTaskScopedSpecialistPrivateRecord[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
   hypotheses?: EntityHypothesis[];
