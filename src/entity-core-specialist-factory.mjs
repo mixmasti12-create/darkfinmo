@@ -387,7 +387,13 @@ export function createEntityCoreSpecialistFactory(options = {}) {
       throw new Error("Specialist creation was not durably reserved under the per-task limit; no executable employee was created.");
     }
     issued.set(specialistId, specialist);
-    activeByTask.set(taskBinding.taskId, activeCount + 1);
+    // The durable reservation adapter is authoritative across runtime
+    // instances. Concurrent creates can resolve out of order, so never let a
+    // delayed lower count overwrite a newer observed reservation count.
+    activeByTask.set(
+      taskBinding.taskId,
+      Math.max(activeByTask.get(taskBinding.taskId) ?? 0, reservation.activeCount),
+    );
     return clone(specialist);
   }
 
