@@ -253,9 +253,10 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     return specialist;
   }
 
-  async function getCurrentContracts(specialist, expectedContracts) {
+  async function getCurrentContracts(specialist, expectedContracts, expectedAccountId) {
+    if (await accountId() !== expectedAccountId) throw new Error("Owner account changed before a specialist tool invocation.");
     const current = normalizeToolContracts(await options.tools.listContracts({
-      accountId: await accountId(),
+      accountId: expectedAccountId,
       specialistId: specialist.specialistId,
       capabilityIds: [...specialist.capabilityIds],
     }), specialist);
@@ -270,7 +271,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         || refreshed.outputContractId !== expected.outputContractId
         || refreshed.registrationStatus !== expected.registrationStatus
         || refreshed.permissionKeys.length !== expected.permissionKeys.length
-        || refreshed.permissionKeys.some((key, index) => key !== expected.permissionKeys[index])) {
+        || expected.permissionKeys.some((key) => !refreshed.permissionKeys.includes(key))) {
         throw new Error("A bound specialist tool contract changed or is no longer executable; execution was denied.");
       }
     }
@@ -309,11 +310,13 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       || persisted.taskId !== specialist.taskBinding.taskId
       || persisted.traceId !== specialist.taskBinding.traceId
       || persisted.executionRunId !== specialist.taskBinding.executionRunId
+      || persisted.validUntil !== new Date(expiry).toISOString()
       || !Array.isArray(persisted.toolContractIds)
       || persisted.toolContractIds.length !== contractIds.length
       || persisted.toolContractIds.some((id, index) => id !== contractIds[index])) {
       throw new Error("The host did not durably confirm the exact specialist runtime binding; execution remains disabled.");
     }
+    if (await accountId() !== ownerAccountId) throw new Error("Owner account changed while the specialist binding was being persisted.");
     const binding = Object.freeze({
       accountId: ownerAccountId,
       bindingId: persisted.bindingId,
@@ -390,7 +393,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       }), allowed, specialist);
       assertLive(specialist, signal, deadline);
 
-      const currentContracts = await getCurrentContracts(specialist, binding.contracts);
+      const currentContracts = await getCurrentContracts(specialist, binding.contracts, binding.accountId);
       const toolResults = [];
       const receipts = [];
       for (const call of plan.toolCalls) {
