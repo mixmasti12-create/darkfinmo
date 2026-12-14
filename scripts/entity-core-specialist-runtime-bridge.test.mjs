@@ -30,6 +30,7 @@ function makeHarness(overrides = {}) {
   const records = {
     bindings: [],
     reservations: [],
+    disables: [],
     invocations: [],
     memoryReads: [],
     memoryWrites: [],
@@ -141,6 +142,18 @@ function makeHarness(overrides = {}) {
           toolContractId: input.toolContractId,
           invocationCount: input.invocationCount,
           receiptId: "tool-receipt-" + input.invocationCount,
+        };
+      },
+      disableBinding: async (input) => {
+        records.disables.push(input);
+        return {
+          disabled: true,
+          noInFlightExecutions: true,
+          accountId: input.accountId,
+          specialistId: input.specialistId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
         };
       },
       retire: async (input) => {
@@ -583,6 +596,42 @@ test("orchestrator executor collisions are rejected rather than overwritten", as
   assert.equal(h.records.bindings.length, 0);
 });
 
+test("retirement refuses to purge while the host cannot confirm in-flight execution fencing", async () => {
+  const h = makeHarness({
+    specialists: {
+      disableBinding: async (input) => ({
+        disabled: true,
+        noInFlightExecutions: false,
+        accountId: input.accountId,
+        specialistId: input.specialistId,
+        taskId: input.taskBinding.taskId,
+        traceId: input.taskBinding.traceId,
+        executionRunId: input.taskBinding.executionRunId,
+      }),
+    },
+  });
+  const { bound } = await bindDefault(h);
+  await assert.rejects(h.bridge.retire(bound.specialistId, "cancelled"), /runtime binding is revoked and in-flight work is fenced/);
+  assert.equal(h.records.memoryReads.length, 0);
+  assert.equal(h.records.retirements.length, 0);
+  assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
+});
+
+test("a confirmed revocation removes local executor before a failed private-store purge", async () => {
+  const h = makeHarness({
+    memory: {
+      purge: async (input) => ({
+        purged: false, accountId: input.accountId, specialistId: input.specialistId, namespace: input.namespace,
+      }),
+    },
+  });
+  const { bound } = await bindDefault(h);
+  await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /confirmed private-memory purge/);
+  assert.equal(h.records.disables.length, 1);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+  assert.equal(h.records.retirements.length, 0);
+});
+
 test("parent task closeout disables binding and confirms both private-data purges", async () => {
   const h = makeHarness();
   const { specialist, bound } = await bindDefault(h);
@@ -595,7 +644,7 @@ test("parent task closeout disables binding and confirms both private-data purge
   assert.deepEqual(h.bridge.getExecutorIds(), []);
 });
 
-test("retirement failure keeps the binding registered rather than claiming cleanup", async () => {
+test("a final lifecycle write failure does not restore an already revoked specialist executor", async () => {
   const h = makeHarness({
     specialists: {
       retire: async (input) => ({
@@ -608,7 +657,9 @@ test("retirement failure keeps the binding registered rather than claiming clean
   });
   const { bound } = await bindDefault(h);
   await assert.rejects(h.bridge.retire(bound.specialistId, "failed"), /remains incomplete/);
-  assert.deepEqual(h.bridge.getExecutorIds(), [bound.executorId]);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+  assert.equal(h.records.disables.length, 1);
+  assert.equal(h.records.memoryWrites.length, 0);
 });
 
 test("expiry cleanup reads only the authenticated owner's active specialist records", async () => {
