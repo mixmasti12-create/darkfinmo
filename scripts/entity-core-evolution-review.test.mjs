@@ -239,6 +239,28 @@ test("Evolution re-research preparation requires a Risk-passed Data Scout brief 
   assert.equal(buildEntityCoreEvolutionResearchPrompt(approved.slice(0, -2)), null);
 });
 
+
+test("Evolution does not ask Risk Auditor to review a proposal that lacks measurable experiment controls", async () => {
+  const { task, traceEvents } = fixture();
+  const incomplete = { ...candidate };
+  delete incomplete.expectedEffect;
+  delete incomplete.successMetric;
+  delete incomplete.riskNote;
+  delete incomplete.testPlan;
+  delete incomplete.rollbackPlan;
+  delete incomplete.resourceImpact;
+  const seen = [];
+  const model = responseModel([
+    { summary: "Task diagnosis.", diagnosticThemes: [] },
+    { summary: "One incomplete improvement suggestion.", recommendations: [incomplete] },
+  ], seen);
+  const result = await runReview({ task, traceEvents, model });
+  assert.equal(result.recommendationCount, 0);
+  assert.equal(seen.length, 2, "Risk Auditor must not be asked to review an incomplete proposal.");
+  assert.equal(result.followUpTasksCreated, 0);
+  assert.equal(result.doctrineActivated, false);
+});
+
 test("unsupported references drop the candidate rather than preserving a cross-task claim", async () => {
   const { task, traceEvents } = fixture();
   const model = responseModel([
