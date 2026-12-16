@@ -43,7 +43,7 @@ test("the public-source specialist never routes Finance, connectors or document-
 test("the expansion query is deterministic, bounded and never contains permission/tool overrides", () => {
   assert.equal(
     buildEntityCorePublicResearchExpansionQuery("Run a deep dive into battery recycling policy."),
-    "Run a into battery recycling policy. official reports primary sources",
+    "battery recycling policy. official reports primary sources",
   );
   assert.ok(buildEntityCorePublicResearchExpansionQuery("x".repeat(2_000)).length <= 400);
   assert.throws(() => buildEntityCorePublicResearchExpansionQuery(" "), /Research request/);
