@@ -1411,7 +1411,7 @@ try {
   // specialist's one permitted search is in flight. This exercises the real
   // chat -> Commander -> Universal Runtime -> specialist abort -> terminal
   // parent transition -> binding revocation -> private-store purge path.
-  const cancellationPrompt = "Please perform a deep dive into offshore wind permitting policy in 2026. Compare official regulator guidance and cite primary sources.";
+  const cancellationPrompt = "Please perform a deep dive into offshore wind permitting policy in 2026. Compare official public agency guidance and cite primary sources.";
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
   await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
   await page.getByRole("textbox", { name: "Message Entity Core" }).fill(cancellationPrompt);
@@ -1419,9 +1419,16 @@ try {
 
   const cancellationSearchQuery = await Promise.race([
     cancellationSearchStarted,
-    page.waitForTimeout(45_000).then(() => {
+    page.waitForTimeout(45_000).then(async () => {
+      const diagnostic = await readSpecialistMission("offshore wind permitting policy");
       throw new Error("The signed-in cancellation mission never reached its temporary specialist search. Diagnostics: "
-        + JSON.stringify({ calls: cancellationMissionCalls, pageErrors: pageErrors.slice(-8) }));
+        + JSON.stringify({
+          calls: cancellationMissionCalls,
+          task: diagnostic.task ?? null,
+          specialists: diagnostic.specialists ?? [],
+          recentTasks: diagnostic.recentTasks ?? [],
+          pageErrors: pageErrors.slice(-8),
+        }));
     }),
   ]);
   assert.match(cancellationSearchQuery, /official reports primary sources/i);
