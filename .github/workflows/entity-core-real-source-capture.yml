@@ -44,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: entity-core-real-source-capture-qualification
+  group: entity-core-real-source-capture-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

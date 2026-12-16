@@ -1403,6 +1403,35 @@ try {
     "Temporary private memory must be purged when the specialist retires.");
   assert.equal(specialistResult.privateWorkspaceCount, 0,
     "Temporary private workspace must be purged when the specialist retires.");
+
+  // P0: assert the finished research answer is published into the same
+  // originating chat transcript as the user's request, not only in the task
+  // ledger or execution trace. The fixture answer is synthetic and deliberately
+  // states its own evidence limitations.
+  const originatingTranscript = page.locator(".entity-chat-transcript");
+  const originatingUserMessage = originatingTranscript
+    .locator(".entity-chat-message.is-user")
+    .filter({ hasText: specialistPrompt });
+  await originatingUserMessage.waitFor({ state: "visible" });
+  const publishedResearchAnswer = originatingTranscript
+    .locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Synthetic browser acceptance only: the two retrieved test records/ });
+  await publishedResearchAnswer.waitFor({ state: "visible" });
+  const publishedAnswerText = await publishedResearchAnswer.last().innerText();
+  assert.match(publishedAnswerText,
+    /tax eligibility, effective dates, legal interpretation or any real-world policy conclusion/i,
+    "The assistant answer must preserve the fixture's explicit uncertainty instead of turning synthetic leads into claims.");
+  const publishedSources = publishedResearchAnswer.last().locator("details.entity-chat-sources");
+  await publishedSources.waitFor({ state: "attached" });
+  assert.match(await publishedSources.locator("summary").innerText(),
+    /^SOURCES \(2\) · UNVERIFIED LEADS$/i,
+    "The originating assistant answer must expose both accepted public-source leads as unverified sources.");
+  await publishedSources.locator("summary").click();
+  const publishedSourceText = await publishedSources.innerText();
+  assert.match(publishedSourceText, /Synthetic energy ministry hydrogen policy register/);
+  assert.match(publishedSourceText, /Synthetic public finance tax-incentive notice/);
+  assert.match(publishedSourceText, /Search publication:/);
+  assert.match(publishedSourceText, /Search retrieved:/);
   assert.deepEqual(pageErrors, [],
     "The live chat-to-specialist browser mission must not emit uncaught application errors.");
   console.log("PASS: Signed-in Entity Core chat → one temporary public-research specialist → exact task/run/owner binding → one read-only search receipt → persisted Risk Auditor verdict → runtime revocation and private-store purge (synthetic public-source fixture only).");
