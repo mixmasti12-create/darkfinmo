@@ -147,6 +147,7 @@ const authRequests = [];
 const ownerAccountId = "11111111-1111-4111-8111-111111111111";
 const ownerFixtureTime = "2026-12-13T10:00:00.000Z";
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
+const specialistMissionCalls = { search: 0, pages: 0, queries: [] };
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("console", (message) => {
   if (message.type() === "error" && pageErrors.length < 20) {
@@ -361,8 +362,122 @@ async function readFinanceTask() {
   }, query);
 }
 
+async function readSpecialistMission() {
+  return page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const state = await new Promise((resolve, reject) => {
+        const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+      const task = [...tasks].reverse().find((item) =>
+        item.capabilityId === "general.public-web-research"
+        && !item.parentTaskId
+        && typeof item.query === "string"
+        && /renewable hydrogen tax policy/i.test(item.query));
+      if (!task) {
+        return {
+          task: null,
+          recentTasks: tasks.slice(-6).map((item) => ({
+            taskId: item.taskId,
+            parentTaskId: item.parentTaskId ?? null,
+            capabilityId: item.capabilityId,
+            query: item.query,
+            status: item.status,
+          })),
+        };
+      }
+      const records = (state?.taskScopedSpecialists ?? []).filter((record) =>
+        record?.specialist?.taskBinding?.taskId === task.taskId);
+      const specialistIds = new Set(records.map((record) => record.specialist.specialistId));
+      return {
+        task: {
+          taskId: task.taskId,
+          traceId: task.traceId,
+          executionRunId: task.executionRunId,
+          status: task.status,
+          capabilityId: task.capabilityId,
+          query: task.query,
+          executionPlanSteps: (task.executionPlan?.steps ?? []).map((step) => ({
+            stepId: step.stepId,
+            agentId: step.agentId,
+            executorId: step.executorId,
+            dependsOn: step.dependsOn ?? [],
+          })),
+        },
+        specialists: records.map((record) => ({
+          specialistId: record.specialist.specialistId,
+          templateId: record.specialist.templateId,
+          taskBinding: record.specialist.taskBinding,
+          retired: record.retired,
+          retirementReason: record.retirementReason ?? null,
+          bindingStatus: record.binding?.status ?? null,
+          toolReceipts: (record.toolReceipts ?? []).map((receipt) => ({
+            status: receipt.status,
+            toolContractId: receipt.toolContractId,
+            invocationCount: receipt.invocationCount,
+          })),
+          riskReviews: (record.riskReviews ?? []).map((review) => ({
+            status: review.status,
+            reviewerAgentId: review.reviewerAgentId,
+            reviewType: review.reviewType,
+            toolInvocationReceiptIds: review.toolInvocationReceiptIds ?? [],
+          })),
+        })),
+        privateMemoryCount: (state?.taskScopedSpecialistMemory ?? [])
+          .filter((item) => specialistIds.has(item.specialistId)).length,
+        privateWorkspaceCount: (state?.taskScopedSpecialistWorkspaces ?? [])
+          .filter((item) => specialistIds.has(item.specialistId)).length,
+        traceEvents: (state?.taskTrace ?? [])
+          .filter((event) => event.taskId === task.taskId)
+          .map((event) => ({
+            eventType: event.orchestrationEventType,
+            agentId: event.agentId,
+            stepId: event.stepId,
+            toolId: event.toolId,
+          })),
+      };
+    } finally {
+      db.close();
+    }
+  });
+}
+
 try {
   await page.route("**/api/v1/research/search*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    const searchQuery = requestUrl.searchParams.get("q") ?? "";
+    if (/renewable hydrogen tax policy/i.test(searchQuery)) {
+      specialistMissionCalls.search += 1;
+      specialistMissionCalls.queries.push(searchQuery);
+      const supplemental = specialistMissionCalls.search > 1;
+      const retrievedAt = new Date().toISOString();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrievedAt,
+          results: [supplemental ? {
+            title: "Synthetic public finance tax-incentive notice",
+            url: "https://research.example.test/supplemental/tax-incentive-notice",
+            snippet: "Synthetic browser fixture describing a separate public tax-incentive notice.",
+            publishedAt: "2026-12-11T10:00:00.000Z",
+          } : {
+            title: "Synthetic energy ministry hydrogen policy register",
+            url: "https://research.example.test/baseline/hydrogen-policy-register",
+            snippet: "Synthetic browser fixture describing a public energy-policy register.",
+            publishedAt: "2026-12-10T10:00:00.000Z",
+          }],
+        }),
+      });
+      return;
+    }
     const retrievedAt = new Date().toISOString();
     await route.fulfill({
       status: 200,
@@ -371,6 +486,35 @@ try {
         retrievedAt,
         results: [],
         warning: "The general-news lane is fixed to no results in this instrument-specific acceptance; the official SEC filing lead is supplied by the dedicated instrument research fixture.",
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/research/page", async (route) => {
+    let requestedUrl = "";
+    try {
+      const body = route.request().postDataJSON();
+      requestedUrl = body && typeof body.url === "string" ? body.url : "";
+    } catch {}
+    if (!requestedUrl.includes("research.example.test")) {
+      await route.continue();
+      return;
+    }
+    specialistMissionCalls.pages += 1;
+    const supplemental = requestedUrl.includes("/supplemental/");
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        title: supplemental
+          ? "Synthetic public finance tax-incentive notice"
+          : "Synthetic energy ministry hydrogen policy register",
+        publishedAt: supplemental ? "2026-12-11T10:00:00.000Z" : "2026-12-10T10:00:00.000Z",
+        retrievedAt,
+        text: supplemental
+          ? "Synthetic acceptance content only. The public finance notice describes a hypothetical tax-incentive scope and its stated effective period. This text is not a real legal instrument or policy claim."
+          : "Synthetic acceptance content only. The energy ministry register describes a hypothetical renewable hydrogen programme and its stated document date. This text is not a real government publication or policy claim.",
       }),
     });
   });
@@ -1044,6 +1188,78 @@ try {
   assert.equal(afterEvolution.traceEvents.some((event) => event.agentId === "evolution-agent"), false,
     "The post-task Evolution review must stay outside ordinary specialist mission dispatch.");
   assert.deepEqual(pageErrors, [], "The owner-triggered Evolution review must not emit uncaught application errors.");
+
+  const specialistPrompt = "Please perform a deep dive into 2026 renewable hydrogen tax policy and official government incentives. Compare primary sources and cite evidence.";
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(specialistPrompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const specialistDeadline = Date.now() + 90_000;
+  let specialistResult = await readSpecialistMission();
+  while (!specialistResult.task || ["created", "planned", "running", "waiting"].includes(specialistResult.task.status)) {
+    if (Date.now() >= specialistDeadline) break;
+    await page.waitForTimeout(300);
+    specialistResult = await readSpecialistMission();
+  }
+  if (!specialistResult.task || specialistResult.task.status !== "completed") {
+    throw new Error("The signed-in deep-research specialist mission did not complete. Bounded diagnostics: "
+      + JSON.stringify({
+        calls: specialistMissionCalls,
+        task: specialistResult.task ?? null,
+        recentTasks: specialistResult.recentTasks ?? [],
+        specialists: specialistResult.specialists ?? [],
+        bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-1_200),
+        pageErrors: pageErrors.slice(-10),
+      }));
+  }
+
+  assert.equal(specialistResult.task.capabilityId, "general.public-web-research");
+  assert.equal(specialistMissionCalls.search, 2,
+    "Data Scout must perform its primary search and the temporary specialist must perform exactly one supplementary public search.");
+  assert.equal(specialistMissionCalls.pages, 2,
+    "Both bounded public-search results must pass through the same-origin page reader.");
+  assert.match(specialistMissionCalls.queries[0], /renewable hydrogen tax policy/i);
+  assert.match(specialistMissionCalls.queries[1], /official reports primary sources/i,
+    "The specialist must use the deterministic public-source expansion, not a second copy of the original query.");
+  assert.ok(specialistResult.task.executionPlanSteps.some((step) =>
+    step.stepId === "expand-public-evidence"
+      && step.agentId === "commander"
+      && typeof step.executorId === "string"
+      && step.executorId.startsWith("entity-core-specialist:")),
+  "The root Commander plan must include the registered temporary specialist step.");
+  assert.ok(specialistResult.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.stepId === "expand-public-evidence"
+      && event.agentId === "commander"),
+  "The temporary specialist step must execute in the same parent task trace.");
+  assert.equal(specialistResult.specialists.length, 1,
+    "Exactly one temporary researcher must be persisted for the deep-research parent task.");
+  const specialist = specialistResult.specialists[0];
+  assert.equal(specialist.templateId, "public-source-domain-researcher.v1");
+  assert.equal(specialist.taskBinding.taskId, specialistResult.task.taskId);
+  assert.equal(specialist.taskBinding.traceId, specialistResult.task.traceId);
+  assert.equal(specialist.taskBinding.executionRunId, specialistResult.task.executionRunId);
+  assert.equal(specialist.retired, true,
+    "The temporary researcher must be durably retired before the parent task is reported complete.");
+  assert.equal(specialist.retirementReason, "completed");
+  assert.equal(specialist.bindingStatus, "disabled",
+    "The specialist runtime binding must be revoked before completion.");
+  assert.equal(specialist.toolReceipts.length, 1,
+    "The specialist may use exactly one registered public-search tool invocation.");
+  assert.equal(specialist.toolReceipts[0].status, "succeeded");
+  assert.equal(specialist.riskReviews.length, 1,
+    "The specialist deliverable must have one persisted Risk Auditor review receipt.");
+  assert.equal(specialist.riskReviews[0].reviewerAgentId, "risk-auditor");
+  assert.equal(specialist.riskReviews[0].status, "passed");
+  assert.equal(specialist.riskReviews[0].reviewType, "specialist-deliverable-integrity");
+  assert.equal(specialistResult.privateMemoryCount, 0,
+    "Temporary private memory must be purged when the specialist retires.");
+  assert.equal(specialistResult.privateWorkspaceCount, 0,
+    "Temporary private workspace must be purged when the specialist retires.");
+  assert.deepEqual(pageErrors, [],
+    "The live chat-to-specialist browser mission must not emit uncaught application errors.");
+  console.log("PASS: Signed-in Entity Core chat → one temporary public-research specialist → exact task/run/owner binding → one read-only search receipt → persisted Risk Auditor verdict → runtime revocation and private-store purge (synthetic public-source fixture only).");
 
   console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
