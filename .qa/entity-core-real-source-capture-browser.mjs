@@ -15,6 +15,7 @@ page.setDefaultTimeout(25_000);
 // The five-specialist finance mission below still captures the actual SEC page.
 await page.addInitScript(() => {
   window.__darkfinmoEvolutionMockCalls = [];
+  window.__darkfinmoSpecialistMockCalls = [];
   Object.defineProperty(navigator, "gpu", {
     configurable: true,
     value: {
@@ -82,7 +83,15 @@ await page.addInitScript(() => {
           const system = messages.find((item) => item.role === "system")?.content ?? "";
           let role;
           let payload;
-          if (system.includes("You are Commander conducting")) {
+          if (system.includes("You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.")) {
+            role = "public-research-synthesis";
+            payload = {
+              answer: "Synthetic browser acceptance only: the two retrieved test records describe separate hypothetical public-policy leads. Their contents and publisher identities remain unverified. This fixture cannot establish tax eligibility, effective dates, legal interpretation or any real-world policy conclusion.",
+              needs: [],
+              followUpQuestion: "",
+            };
+            window.__darkfinmoSpecialistMockCalls.push(role);
+          } else if (system.includes("You are Commander conducting")) {
             role = "commander";
             payload = {
               summary: "The completed Finance & News task retained the captured source and its review checkpoints.",
@@ -404,6 +413,13 @@ async function readSpecialistMission() {
           status: task.status,
           capabilityId: task.capabilityId,
           query: task.query,
+          capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
+            stageId: checkpoint.stageId,
+            status: checkpoint.status,
+            executorId: checkpoint.executorId,
+            summary: checkpoint.summary,
+            attempt: checkpoint.attempt,
+          })),
           executionPlanSteps: (task.executionPlan?.steps ?? []).map((step) => ({
             stepId: step.stepId,
             agentId: step.agentId,
@@ -441,6 +457,23 @@ async function readSpecialistMission() {
             agentId: event.agentId,
             stepId: event.stepId,
             toolId: event.toolId,
+          })),
+        executionInvocations: (state?.executionToolInvocations ?? [])
+          .filter((item) => item.taskId === task.taskId)
+          .map((item) => ({
+            stepId: item.stepId,
+            agentId: item.agentId,
+            toolId: item.toolId,
+            status: item.status,
+            resultDisposition: item.resultDisposition,
+          })),
+        riskVerifications: (state?.executionVerifications ?? [])
+          .filter((item) => item.taskId === task.taskId)
+          .map((item) => ({
+            reviewedStepId: item.reviewedStepId,
+            reviewerStepId: item.reviewerStepId,
+            verificationStatus: item.verificationStatus,
+            reviewScope: item.reviewScope,
           })),
       };
     } finally {
@@ -1214,12 +1247,21 @@ try {
         task: specialistResult.task ?? null,
         recentTasks: specialistResult.recentTasks ?? [],
         specialists: specialistResult.specialists ?? [],
+        traceEvents: specialistResult.traceEvents ?? [],
+        executionInvocations: specialistResult.executionInvocations ?? [],
+        riskVerifications: specialistResult.riskVerifications ?? [],
+        specialistModelCalls: await page.evaluate(() => window.__darkfinmoSpecialistMockCalls ?? []),
         bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-1_200),
         pageErrors: pageErrors.slice(-10),
       }));
   }
 
   assert.equal(specialistResult.task.capabilityId, "general.public-web-research");
+  assert.deepEqual(
+    await page.evaluate(() => window.__darkfinmoSpecialistMockCalls ?? []),
+    ["public-research-synthesis"],
+    "Commander must synthesize the Risk-reviewed source leads before the independent report Risk gate and publication.",
+  );
   assert.equal(specialistMissionCalls.search, 2,
     "Data Scout must perform its primary search and the temporary specialist must perform exactly one supplementary public search.");
   assert.equal(specialistMissionCalls.pages, 2,
