@@ -15,6 +15,7 @@ export function normalizeEntityCoreSpecialistResearchSources(value: unknown): {
 };
 export function reviewEntityCoreSpecialistResearchMetadata(input: {
   sources: unknown;
+  invalidSourceCount?: number;
   toolResults: Array<{ invocationReceiptId?: unknown; output?: unknown }>;
   toolInvocationReceiptIds: string[];
 }): {
