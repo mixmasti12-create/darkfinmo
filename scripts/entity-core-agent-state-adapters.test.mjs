@@ -1735,6 +1735,22 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
     }),
     /conflicting specialist Risk review retry/,
   );
+  const failedReview = await runtimeState.specialists.recordRiskReview({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: registration.bindingId,
+    taskBinding: specialist.taskBinding,
+    reviewerAgentId: "risk-auditor",
+    status: "failed",
+    deliverableHash: "sha256:" + "f".repeat(64),
+    toolInvocationReceiptIds: output.toolInvocationReceiptIds,
+    summary: "Risk Auditor rejected an alternate specialist deliverable with an unsupported finding.",
+    reviewChecks: [{ checkId: "finding_supported_by_receipt", status: "failed" }],
+  });
+  assert.equal(failedReview.passed, false);
+  assert.equal(failedReview.status, "failed",
+    "a veto must be persisted as a first-class negative Risk review receipt");
+
   h.setAccount("88888888-8888-4888-8888-888888888888");
   await assert.rejects(
     () => runtimeState.specialists.recordRiskReview({
@@ -1758,8 +1774,8 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
   assert.equal(retired[0].retired, true);
   assert.equal(h.getState().taskScopedSpecialists[0].retired, true);
   assert.equal(h.getState().taskScopedSpecialists[0].binding.status, "disabled");
-  assert.equal(h.getState().taskScopedSpecialists[0].riskReviews.length, 1,
-    "the independent Risk audit receipt is retained after ephemeral data purge");
+  assert.equal(h.getState().taskScopedSpecialists[0].riskReviews.length, 2,
+    "passing and failed Risk audit receipts are retained after ephemeral data purge");
   assert.equal(h.getState().taskScopedSpecialistMemory.length, 0);
   assert.equal(h.getState().taskScopedSpecialistWorkspaces.length, 0);
   assert.deepEqual(bridge.getExecutorIds(), []);
