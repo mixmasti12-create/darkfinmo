@@ -396,9 +396,11 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
     await options.updateState((state) => {
       assertTask(state, accountId, binding, false);
       const record = findSpecialistRecord(state, accountId, specialistId);
-      if (record.retired || !record.binding || record.binding.bindingId !== bindingId
+      if (record.retired || !record.binding || record.binding.status !== "enabled"
+        || record.binding.bindingId !== bindingId
+        || Date.parse(record.binding.validUntil) <= options.now().getTime()
         || !sameBinding(record.specialist.taskBinding, binding)) {
-        throw new Error("Specialist tool receipt does not match a persisted binding and task identity.");
+        throw new Error("Specialist tool receipt does not match a live persisted binding and task identity.");
       }
       const reservation = record.reservations.find((item) =>
         validateReservationShape(item)
@@ -406,8 +408,11 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
         && item.bindingId === bindingId
         && item.toolContractId === toolContractId
         && sameBinding(item.taskBinding, binding));
-      if (!reservation || reservation.status !== "reserved") {
-        throw new Error("Specialist tool receipt has no matching unused durable invocation reservation.");
+      const recordedAt = options.now().getTime();
+      if (!reservation || reservation.status !== "reserved"
+        || !Number.isFinite(recordedAt)
+        || Date.parse(reservation.expiresAt) <= recordedAt) {
+        throw new Error("Specialist tool receipt has no matching unexpired durable invocation reservation.");
       }
       const nextReservations = record.reservations.map((item) => item === reservation
         ? { ...item, status, completedAt: nowIso() }
