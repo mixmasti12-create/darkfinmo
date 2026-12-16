@@ -8355,8 +8355,16 @@ export function EntityCoreChat() {
                   throw new Error("The temporary public researcher returned no bounded source manifest.");
                 }
                 const normalized = normalizeEntityCoreSpecialistResearchSources(output.sources);
-                const invalidSourceCount = (Number.isSafeInteger(output.invalidSourceCount) ? output.invalidSourceCount : 0)
-                  + normalized.invalidCount;
+                const reportedInvalidSourceCount = output.invalidSourceCount;
+                const invalidSourceCount = (
+                  reportedInvalidSourceCount === undefined
+                    ? 0
+                    : typeof reportedInvalidSourceCount === "number"
+                      && Number.isSafeInteger(reportedInvalidSourceCount)
+                      && reportedInvalidSourceCount >= 0
+                      ? reportedInvalidSourceCount
+                      : 1
+                ) + normalized.invalidCount;
                 const seen = new Set(publicResearchResult.sources.map((item) => safePublicUrl(item.url)).filter(Boolean));
                 const supplementalSources = normalized.sources
                   .filter((item) => !seen.has(item.url))
