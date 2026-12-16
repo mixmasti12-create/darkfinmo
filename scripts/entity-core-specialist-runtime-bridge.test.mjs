@@ -647,6 +647,66 @@ test("an owner account switch during an in-flight specialist tool blocks result 
   assert.equal(h.records.workspaceWrites.length, 0, "No specialist workspace may be written after the account switch.");
 });
 
+test("specialist wall-time expiry aborts an in-flight tool and preserves only a failed invocation receipt", async () => {
+  let h;
+  let toolStarted = false;
+  let abortObserved = false;
+  let synthesisCalls = 0;
+  h = makeHarness({
+    tools: {
+      invoke: async (input) => {
+        h.records.toolCalls.push(input);
+        toolStarted = true;
+        await new Promise((resolve, reject) => {
+          if (input.signal.aborted) {
+            abortObserved = true;
+            reject(input.signal.reason ?? new Error("aborted"));
+            return;
+          }
+          input.signal.addEventListener("abort", () => {
+            abortObserved = true;
+            reject(input.signal.reason ?? new Error("aborted"));
+          }, { once: true });
+        });
+        return { items: [{ title: "Must not complete", url: "https://example.org/source" }] };
+      },
+    },
+    synthesize: async () => {
+      synthesisCalls += 1;
+      return {
+        summary: "Must not publish after wall-time expiry.",
+        result: { findings: ["Blocked."] },
+        memoryEntries: [],
+        workspaceEntries: [],
+      };
+    },
+  });
+  const specialist = await h.createSpecialist({ maxWallTimeMs: 250 });
+  const bound = await h.bridge.register(specialist);
+  const step = {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: bound.executorId,
+    instruction: "Research the requested domain question.",
+    expectedOutcome: "A source-backed, Risk-reviewed specialist result.",
+  };
+
+  await assert.rejects(
+    bound.executor({ task: TASK, step }),
+    /Specialist tool public-search failed/,
+  );
+
+  assert.equal(toolStarted, true, "The timeout must occur after the permitted tool has started.");
+  assert.equal(abortObserved, true, "The bounded specialist signal must abort the in-flight tool.");
+  assert.equal(h.records.reservations.length, 1, "The durable invocation budget must remain consumed.");
+  assert.equal(h.records.invocations.length, 1, "The interrupted tool must retain one failure receipt.");
+  assert.equal(h.records.invocations[0].status, "failed");
+  assert.equal(synthesisCalls, 0, "Commander-facing synthesis must not receive an expired tool result.");
+  assert.equal(h.records.reviews.length, 0, "Risk review must not run after the specialist execution expires.");
+  assert.equal(h.records.memoryWrites.length, 0, "Expired work must not enter specialist memory.");
+  assert.equal(h.records.workspaceWrites.length, 0, "Expired work must not enter the specialist workspace.");
+});
+
 test("wall-time and expiry budgets stop work before a result can be reviewed or published", async () => {
   const h = makeHarness();
   const { specialist, bound, step } = await bindDefault(h);
