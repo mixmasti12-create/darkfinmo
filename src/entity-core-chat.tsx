@@ -8212,7 +8212,11 @@ export function EntityCoreChat() {
             const expansionQuery = buildEntityCorePublicResearchExpansionQuery(userText);
             let registeredSpecialistExecutorId = "";
             const specialistBridge = createEntityCoreSpecialistRuntimeBridge({
-              getAuthenticatedAccountId: readAuthenticatedOwnerId,
+              getAuthenticatedAccountId: async () => {
+                const ownerId = await readAuthenticatedOwnerId();
+                if (!ownerId) throw new Error("A verified signed-in owner is required for temporary specialist execution.");
+                return ownerId;
+              },
               tools: {
                 listContracts: async ({ accountId, capabilityIds }) => {
                   const ownerNow = await readAuthenticatedOwnerId();
@@ -8342,9 +8346,9 @@ export function EntityCoreChat() {
                 };
               },
               riskReview: async (input) => {
-                const result = isPlainObject(input.deliverable.result) ? input.deliverable.result : {};
+                const result = input.deliverable.result;
                 const integrity = reviewEntityCoreSpecialistResearchMetadata({
-                  sources: result.sources,
+                  sources: Array.isArray(result.sources) ? result.sources : [],
                   invalidSourceCount: result.invalidSourceCount,
                   toolResults: input.toolResults,
                   toolInvocationReceiptIds: input.toolInvocationReceiptIds,
@@ -8361,7 +8365,26 @@ export function EntityCoreChat() {
                   summary: integrity.summary,
                   reviewChecks: integrity.checks,
                 });
-                return { ...receipt, passed: receipt.status === "passed" };
+                if (receipt.persisted !== true || !["passed", "failed"].includes(String(receipt.status))
+                  || typeof receipt.receiptId !== "string" || typeof receipt.reviewOutputHash !== "string") {
+                  throw new Error("The host did not persist the exact temporary specialist Risk review receipt.");
+                }
+                return {
+                  persisted: true as const,
+                  reviewerAgentId: "risk-auditor" as const,
+                  passed: receipt.status === "passed",
+                  status: receipt.status === "passed" ? "passed" as const : "failed" as const,
+                  accountId: input.accountId,
+                  taskId: String(receipt.taskId),
+                  traceId: String(receipt.traceId),
+                  executionRunId: String(receipt.executionRunId),
+                  specialistId: input.specialistId,
+                  bindingId: input.bindingId,
+                  deliverableHash: String(receipt.deliverableHash),
+                  reviewOutputHash: receipt.reviewOutputHash,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                  receiptId: receipt.receiptId,
+                };
               },
             });
             // Retain the close-out handle before creation/binding. If any later
