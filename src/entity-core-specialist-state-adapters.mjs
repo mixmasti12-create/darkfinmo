@@ -520,24 +520,11 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       throw new Error("A failed specialist Risk review requires at least one failed deterministic check.");
     }
 
-    const reviewMaterial = {
-      accountId,
-      specialistId,
-      bindingId,
-      taskBinding: binding,
-      reviewerAgentId: "risk-auditor",
-      reviewType: "specialist-deliverable-integrity",
-      status,
-      deliverableHash,
-      toolInvocationReceiptIds: receiptIds,
-      summary,
-      reviewChecks,
-    };
-    const reviewOutputHash = await sha256(stableJson(reviewMaterial), "Risk review output");
     const createdReceiptId = requiredText(options.makeId("specialist-risk-review"), "Risk review receipt ID", 180);
     let acknowledgement = null;
+    let reviewOutputHash = null;
 
-    await options.updateState((state) => {
+    await options.updateState(async (state) => {
       assertTask(state, accountId, binding, true);
       const record = findSpecialistRecord(state, accountId, specialistId);
       if (record.retired || !record.binding || record.binding.status !== "enabled"
@@ -568,6 +555,20 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
           invocationCount: receipt.invocationCount,
         };
       });
+      const reviewMaterial = {
+        accountId,
+        specialistId,
+        bindingId,
+        taskBinding: binding,
+        reviewerAgentId: "risk-auditor",
+        reviewType: "specialist-deliverable-integrity",
+        status,
+        deliverableHash,
+        toolInvocationReceiptRefs,
+        summary,
+        reviewChecks,
+      };
+      reviewOutputHash = await sha256(stableJson(reviewMaterial), "Risk review output");
       const existingReviews = record.riskReviews ?? [];
       const duplicate = existingReviews.find((item) =>
         item.bindingId === bindingId
