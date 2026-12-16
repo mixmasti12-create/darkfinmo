@@ -255,9 +255,10 @@ The existing user-requested daily DarkFinMo continuation schedule is the work ca
 4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe. Use the public research protocol only when findings can inform that work unit; do not create a competing product or let research displace P0.
 5. Split independent implementation into separate branches/PRs where useful; do not create no-op PRs.
 6. Run targeted tests and rely on exact-head GitHub Actions for repository-wide verification. Record running, passed, failed and unavailable separately.
-7. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
-8. Leave sign-in/owner-operated acceptance until P9. If blocked there, continue all other safe independent work.
-9. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
+7. Apply the standing merge rule above only when every applicable gate is green and the exact PR head/base remain unchanged; otherwise leave the PR open. After a merge, verify post-merge checks and Render's automatic deployment separately.
+8. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
+9. Leave sign-in/owner-operated acceptance until P9. If blocked there, continue all other safe independent work.
+10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
 
 The automation cadence is daily and approximate in Asia/Kolkata local time. It is a ChatGPT development task, not a DarkFinMo-hosted worker or recurring app job. It does not promise unattended continuous coding between scheduled runs.
 
@@ -300,14 +301,14 @@ Every implementation work unit must have:
 - No secret extraction, credential harvesting, quota evasion, paywall bypass or terms-of-service circumvention.
 - No self-granted permissions, self-approval, unbounded agent creation or unrestricted shell/browser access.
 - No production Render/Neon setting, secret, role, schema or data changes; no production migrations.
-- No merging PRs or deploying to Render during automated continuation; prepare reviewed PRs and report readiness.
+- **Standing user-authorized merge rule:** PRs may be merged directly to `main` without another prompt only after re-checking the exact PR head and current base, reviewing the complete diff, confirming no duplicate/conflicting changes, requiring all applicable exact-head GitHub Actions and external statuses to pass, satisfying applicable reviews/rulesets, confirming clean mergeability, and resolving all security, secrets, licensing, permission, architecture and acceptance blockers. If any gate is incomplete or uncertain, do not merge. After merge, separately verify the resulting `main` SHA, post-merge checks and the existing checks-pass Render auto-deployment. This does not authorize manual Render deployment or production settings, secrets, credentials, roles, schemas, data, migrations, paid services, workers or external side effects.
 - No hosted workers, scheduled app jobs, Android background execution or external side effects until their independent security and commissioning gates pass.
 - No real-money trading, broker execution or paper trading.
 - No claim that synthetic qualification proves real inference, factual truth, investment skill or owner acceptance.
 
 ## 9. Current baseline and first executable task
 
-Baseline must be re-verified on the first run; the previous conversation observed GitHub main at `1962038fdc562ef07329f44394e8da495b1f3d24`, with PR #664's stock-picker browser timing fix based on that main. Do not assume this remains current.
+**Verified baseline — 16 December 2026:** GitHub `main` is `16177fa2183d598c812237afcf70e68b9e6f8349`, created by squash-merging PR [#707](https://github.com/mixmasti12-create/darkfinmo/pull/707). PR #706's Device Capability Profile is part of its parent mainline `88d2d1d0727a2af7ba72a593477cf69073ee41f3`; its post-merge CI, browser smoke, GitLab mirror and CircleCI passed, and Render deployment `dep-dchdi9utlv9c739s60q0` is live on exact `88d2d1d…`. PR #707 exact head `1d1247edcc56b9fc50f1f44b8f679a3c1a0f6012` passed PR/push DarkFinMo CI and CircleCI before merge. It adds synthetic runtime-bridge tests for owner account switching and in-flight wall-time expiry. Post-merge DarkFinMo CI and GitLab mirror for `16177fa…` were queued at the last verification; Render still served `88d2d1d…` and had not yet produced a deployment for `16177fa…`. Do not claim post-merge validation or production deployment on `16177fa…` until exact evidence confirms both. Recheck all source evidence at the beginning of each continuation; this paragraph is a timestamped checkpoint, not a substitute for live verification.
 
 **First implementation task after this plan is recorded:** trace a plain Entity Core chat search request end-to-end, identify why its researched result is not rendered as the answer in the chat screen, then implement and test the smallest correct fix. Do not begin by adding more dashboard widgets or generic status panels. Continue with free-source reliability in the next dependency-ready workstream.
 
