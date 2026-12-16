@@ -1875,3 +1875,46 @@ test("specialist tool receipts reject results arriving after the durable invocat
   assert.equal(h.getState().taskScopedSpecialists[0].reservations[0].status, "reserved",
     "the stale reservation remains visible for bounded interruption/retirement handling");
 });
+
+
+test("the universal agent dispatcher exposes owner-bound persistent adapters for task-scoped specialists", async () => {
+  const { createEntityCoreAgentCapabilityExecutors } = await import("../src/entity-core-agent-dispatch.mjs");
+  const account = "77777777-7777-4777-8777-777777777777";
+  let state = createInitialEntityState();
+  const dispatch = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: {
+      version: 1,
+      route: "public-web-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{
+        stepId: "collect-public-sources",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        instruction: "Collect public sources.",
+        expectedOutcome: "A bounded source manifest.",
+      }],
+    },
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({ status: "completed", summary: "Test executor." }),
+    },
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true }; },
+    getCurrentAccountId: async () => account,
+    authorize: async () => true,
+  });
+  const specialist = dispatch.specialistRuntime;
+  assert.equal(typeof specialist.specialists.load, "function");
+  assert.equal(typeof specialist.specialists.reserveSpecialist, "function");
+  assert.equal(typeof specialist.specialists.persistBinding, "function");
+  assert.equal(typeof specialist.specialists.reserveToolInvocation, "function");
+  assert.equal(typeof specialist.specialists.recordToolInvocation, "function");
+  assert.equal(typeof specialist.specialists.disableBinding, "function");
+  assert.equal(typeof specialist.specialists.retire, "function");
+  assert.equal(typeof specialist.memory.read, "function");
+  assert.equal(typeof specialist.memory.append, "function");
+  assert.equal(typeof specialist.memory.purge, "function");
+  assert.equal(typeof specialist.workspaces.load, "function");
+  assert.equal(typeof specialist.workspaces.append, "function");
+  assert.equal(typeof specialist.workspaces.purge, "function");
+});
