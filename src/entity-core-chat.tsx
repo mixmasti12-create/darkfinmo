@@ -71,6 +71,7 @@ import {
 } from "./entity-core-handoff-receipt-correlation.mjs";
 
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
+import type { EntityCoreSpecialistRuntimeBridgeOptions } from "./entity-core-specialist-runtime-bridge.mjs";
 import { isEntityCoreInstrumentResearchRequest } from "./entity-core-instrument-request.mjs";
 
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
@@ -8170,7 +8171,15 @@ export function EntityCoreChat() {
               "The temporary researcher was not created because this task has no matching authenticated owner and execution-run identity. Data Scout will continue with the standard public-research path.",
             );
           } else {
-            const specialistStores = agentDispatch.specialistRuntime;
+            const specialistStores = agentDispatch.specialistRuntime as unknown as {
+              specialists: EntityCoreSpecialistRuntimeBridgeOptions["specialists"] & {
+                reserveSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                recordRiskReview(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+              };
+              memory: EntityCoreSpecialistRuntimeBridgeOptions["memory"];
+              workspaces: EntityCoreSpecialistRuntimeBridgeOptions["workspaces"];
+            };
             const readLivePublicResearchRegistry = async () => {
               const liveCapabilities = getEntityCoreCapabilities({
                 indexedDbSupported: typeof indexedDB !== "undefined",
@@ -8206,12 +8215,27 @@ export function EntityCoreChat() {
                   .filter((item) => ["available", "session-only"].includes(item.status))
                   .map((item) => item.id);
               },
-              reserveSpecialist: specialistStores.specialists.reserveSpecialist,
-              retireSpecialist: specialistStores.specialists.retireSpecialist,
+              reserveSpecialist: async (input) => {
+                const receipt = await specialistStores.specialists.reserveSpecialist(input as unknown as Record<string, unknown>);
+                return receipt as unknown as
+                  | { accepted: true; persisted: true; activeCount: number }
+                  | { accepted: false; persisted: false; activeCount: number };
+              },
+              retireSpecialist: async (input) => {
+                const receipt = await specialistStores.specialists.retireSpecialist(input as unknown as Record<string, unknown>);
+                return receipt as unknown as {
+                  retired: boolean;
+                  privateMemoryPurged: boolean;
+                  privateWorkspacePurged: boolean;
+                };
+              },
             });
             const expansionQuery = buildEntityCorePublicResearchExpansionQuery(userText);
             let registeredSpecialistExecutorId = "";
             const specialistBridge = createEntityCoreSpecialistRuntimeBridge({
+              specialists: specialistStores.specialists,
+              memory: specialistStores.memory,
+              workspaces: specialistStores.workspaces,
               getAuthenticatedAccountId: async () => {
                 const ownerId = await readAuthenticatedOwnerId();
                 if (!ownerId) throw new Error("A verified signed-in owner is required for temporary specialist execution.");
@@ -8252,20 +8276,36 @@ export function EntityCoreChat() {
                 },
                 invoke: async (input) => {
                   const ownerNow = await readAuthenticatedOwnerId();
+                  const invocationTask = input.task as {
+                    ownerId?: unknown; taskId?: unknown; traceId?: unknown; executionRunId?: unknown;
+                    conversationId?: unknown; capabilityId?: unknown;
+                  } | undefined;
+                  const invocationStep = input.step as {
+                    stepId?: unknown; agentId?: unknown; executorId?: unknown;
+                  } | undefined;
+                  const invocationContract = input.contract as {
+                    executorId?: unknown; contractId?: unknown;
+                  } | undefined;
+                  const invocationParameters = input.input as Record<string, unknown> | undefined;
+                  const invocationContext = input.context as Record<string, unknown> | undefined;
                   if (!ownerNow || ownerNow !== authenticatedOwnerId
                     || input.accountId !== authenticatedOwnerId
-                    || input.task?.ownerId !== authenticatedOwnerId
-                    || input.task?.taskId !== trackedTask!.taskId
-                    || input.task?.traceId !== trackedTask!.traceId
-                    || input.task?.executionRunId !== trackedTask!.executionRunId
-                    || input.step?.stepId !== "expand-public-evidence"
-                    || input.step?.agentId !== "commander"
-                    || input.step?.executorId !== registeredSpecialistExecutorId
-                    || input.contract?.executorId !== "entity-core-public-research"
-                    || input.contract?.contractId !== "entity-core:entity-core-public-research"
-                    || input.input?.query !== expansionQuery
+                    || invocationTask?.ownerId !== authenticatedOwnerId
+                    || invocationTask?.taskId !== trackedTask!.taskId
+                    || invocationTask?.traceId !== trackedTask!.traceId
+                    || invocationTask?.executionRunId !== trackedTask!.executionRunId
+                    || invocationStep?.stepId !== "expand-public-evidence"
+                    || invocationStep?.agentId !== "commander"
+                    || invocationStep?.executorId !== registeredSpecialistExecutorId
+                    || invocationContract?.executorId !== "entity-core-public-research"
+                    || invocationContract?.contractId !== "entity-core:entity-core-public-research"
+                    || invocationParameters?.query !== expansionQuery
                     || input.signal?.aborted
-                    || !isAuthorizedTaskStep(input.task, input.step.stepId, input.context)) {
+                    || !isAuthorizedTaskStep(
+                      invocationTask as Parameters<typeof isAuthorizedTaskStep>[0],
+                      "expand-public-evidence",
+                      invocationContext,
+                    )) {
                     throw new Error("The temporary public researcher refused a stale, unowned, unplanned, or out-of-scope search invocation.");
                   }
                   const research = await runPublicResearch(expansionQuery, input.signal);
@@ -8310,7 +8350,7 @@ export function EntityCoreChat() {
                 if (toolResults.length !== 1 || !publicResearchResult) {
                   throw new Error("The temporary public researcher requires its exact single tool result and the Data Scout baseline.");
                 }
-                const output = toolResults[0]?.output;
+                const output = toolResults[0]?.output as Record<string, unknown> | undefined;
                 if (!output || !Array.isArray(output.sources)) {
                   throw new Error("The temporary public researcher returned no bounded source manifest.");
                 }
@@ -8417,7 +8457,7 @@ export function EntityCoreChat() {
               stepId: "expand-public-evidence",
               instruction: "Commander dispatches one reviewed task-scoped public-source researcher to supplement Data Scout with official reports and primary-source leads. It has one read-only search invocation and no ability to spawn, expand scope, write or publish.",
               expectedOutcome: "A bounded supplemental source manifest with exact tool and persisted Risk metadata-integrity receipts. Source claims remain unverified until the canonical Risk Auditor source review.",
-              agentId: "commander",
+              agentId: "commander" as const,
               executorId: registration.executorId,
               dependsOn: ["collect-public-evidence"],
             };
