@@ -67,3 +67,19 @@ test("metadata review refuses an empty specialist result and malformed input", (
   }).status, "failed");
   assert.throws(() => reviewEntityCoreSpecialistResearchMetadata(null), /input must be an object/);
 });
+test("metadata review rejects negative or fractional upstream invalid-source counts", () => {
+  const toolResults = [{
+    invocationReceiptId: "receipt-1",
+    output: { sources: [source("one")] },
+  }];
+  for (const invalidSourceCount of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const result = reviewEntityCoreSpecialistResearchMetadata({
+      sources: [source("one")],
+      invalidSourceCount,
+      toolResults,
+      toolInvocationReceiptIds: ["receipt-1"],
+    });
+    assert.equal(result.status, "failed");
+    assert.ok(result.checks.some((check) => check.checkId === "source_rows_complete" && check.status === "failed"));
+  }
+});
