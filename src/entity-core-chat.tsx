@@ -578,26 +578,42 @@ function parseModelReply(raw: string): ModelReply {
   if (!text) throw new Error("The local model returned an empty response.");
   return { answer: text, needs: [], followUpQuestion: "" };
 }
-async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise<ResearchResponse> {
+function createForwardedResearchAbortController(parentSignal?: AbortSignal) {
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(
+    parentSignal?.reason ?? new Error("Parent task cancelled public research."),
+  );
+  if (parentSignal?.aborted) abortFromParent();
+  else parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  return {
+    controller,
+    cleanup: () => parentSignal?.removeEventListener("abort", abortFromParent),
+  };
+}
+
+async function retrievePublicResearchPages(
+  sources: EntityChatSource[],
+  parentSignal?: AbortSignal,
+): Promise<ResearchResponse> {
   if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
   const pageWarnings: string[] = [];
   for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
+    const linkedAbort = createForwardedResearchAbortController(parentSignal);
     try {
-      const controller = new AbortController();
       const { pageResponse, pageBody } = await runWithTimeout(async () => {
         const pageResponse = await fetch("/api/v1/research/page", {
           method: "POST",
           headers: { Accept: "application/json", "Content-Type": "application/json" },
           cache: "no-store",
           body: JSON.stringify({ url: source.url }),
-          signal: controller.signal,
+          signal: linkedAbort.controller.signal,
         });
         const pageBody: unknown = await pageResponse.json().catch(() => null);
         return { pageResponse, pageBody };
       }, {
         timeoutMs: 15_000,
         errorMessage: "Public source page retrieval timed out after 15 seconds.",
-        onTimeout: () => controller.abort(),
+        onTimeout: () => linkedAbort.controller.abort(),
       });
       if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
         const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
@@ -640,6 +656,8 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageStatus = "retrieved-unverified";
     } catch (caught) {
       pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
+    } finally {
+      linkedAbort.cleanup();
     }
   }
   const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
@@ -653,21 +671,27 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
   };
 }
 
-async function runPublicResearch(query: string): Promise<ResearchResponse> {
-  const controller = new AbortController();
-  const { response, body } = await runWithTimeout(async () => {
-    const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: controller.signal,
+async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 25_000,
+      errorMessage: "Entity Core public research timed out after 25 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
     });
-    const body: unknown = await response.json().catch(() => null);
-    return { response, body };
-  }, {
-    timeoutMs: 25_000,
-    errorMessage: "Entity Core public research timed out after 25 seconds.",
-    onTimeout: () => controller.abort(),
-  });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
@@ -697,7 +721,7 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
       pageStatus: "search-snippet-only",
     }];
   });
-  const result = await retrievePublicResearchPages(sources);
+  const result = await retrievePublicResearchPages(sources, parentSignal);
   return {
     ...result,
     warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
