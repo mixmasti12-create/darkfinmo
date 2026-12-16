@@ -2,6 +2,7 @@ import { validateEntityCoreTaskScopedSpecialist } from "./entity-core-specialist
 
 export const ENTITY_CORE_SPECIALIST_EXECUTOR_PREFIX = "entity-core-specialist:";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SHA256_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const MAX_REGISTERED_TOOL_CONTRACTS = 40;
 const MAX_TOOL_INPUT_BYTES = 8_000;
 const MAX_TOOL_RESULT_BYTES = 16_000;
