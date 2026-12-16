@@ -101,7 +101,8 @@ function findSpecialistRecord(state, accountId, specialistId) {
     || !Array.isArray(record.reservations)
     || !Array.isArray(record.toolReceipts)
     || (record.riskReviews !== undefined
-      && (!Array.isArray(record.riskReviews) || record.riskReviews.length > MAX_RISK_REVIEWS))) {
+      && (!Array.isArray(record.riskReviews) || record.riskReviews.length > MAX_RISK_REVIEWS
+        || record.riskReviews.some((item) => !validateRiskReviewShape(item))))) {
     throw new Error("The persisted specialist registry record failed validation.");
   }
   return record;
@@ -132,6 +133,48 @@ function validateReservationShape(item) {
     && ["reserved", "succeeded", "failed", "interrupted"].includes(item.status)
     && typeof item.expiresAt === "string"
     && Number.isFinite(Date.parse(item.expiresAt));
+}
+
+function validateRiskReviewShape(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)
+    || typeof item.receiptId !== "string" || !item.receiptId.trim()
+    || typeof item.accountId !== "string" || !ACCOUNT_UUID.test(item.accountId)
+    || typeof item.specialistId !== "string" || !item.specialistId.trim()
+    || typeof item.bindingId !== "string" || !item.bindingId.trim()
+    || typeof item.taskId !== "string" || !item.taskId.trim()
+    || typeof item.traceId !== "string" || !item.traceId.trim()
+    || typeof item.executionRunId !== "string" || !item.executionRunId.trim()
+    || item.reviewerAgentId !== "risk-auditor"
+    || item.reviewType !== "specialist-deliverable-integrity"
+    || !["passed", "failed"].includes(item.status)
+    || !SHA256_DIGEST.test(item.deliverableHash ?? "")
+    || !SHA256_DIGEST.test(item.reviewOutputHash ?? "")
+    || typeof item.summary !== "string" || !item.summary.trim() || item.summary.length > 800
+    || typeof item.recordedAt !== "string" || !Number.isFinite(Date.parse(item.recordedAt))
+    || !Array.isArray(item.toolInvocationReceiptIds)
+    || item.toolInvocationReceiptIds.length < 1
+    || item.toolInvocationReceiptIds.length > MAX_TOOL_RECEIPTS
+    || new Set(item.toolInvocationReceiptIds).size !== item.toolInvocationReceiptIds.length
+    || !Array.isArray(item.toolInvocationReceiptRefs)
+    || item.toolInvocationReceiptRefs.length !== item.toolInvocationReceiptIds.length
+    || !Array.isArray(item.reviewChecks)
+    || item.reviewChecks.length < 1
+    || item.reviewChecks.length > 16) return false;
+  if (item.toolInvocationReceiptIds.some((id) => typeof id !== "string" || !id.trim())
+    || item.toolInvocationReceiptRefs.some((receipt, index) =>
+      !receipt || typeof receipt !== "object" || Array.isArray(receipt)
+      || receipt.receiptId !== item.toolInvocationReceiptIds[index]
+      || !SHA256_DIGEST.test(receipt.outputHash ?? "")
+      || typeof receipt.toolContractId !== "string" || !receipt.toolContractId.trim()
+      || !Number.isSafeInteger(receipt.invocationCount) || receipt.invocationCount < 1)) return false;
+  if (item.reviewChecks.some((check) =>
+    !check || typeof check !== "object" || Array.isArray(check)
+    || typeof check.checkId !== "string" || !/^[a-z][a-z0-9_]{0,79}$/.test(check.checkId)
+    || !["passed", "failed", "not_applicable"].includes(check.status))) return false;
+  if (new Set(item.reviewChecks.map((check) => check.checkId)).size !== item.reviewChecks.length) return false;
+  if (item.status === "passed" && item.reviewChecks.some((check) => check.status !== "passed")) return false;
+  if (item.status === "failed" && !item.reviewChecks.some((check) => check.status === "failed")) return false;
+  return true;
 }
 
 function receiptId(makeId) {
@@ -534,17 +577,19 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
         throw new Error("Specialist Risk review does not match a live owner/task-bound runtime binding.");
       }
       const storedReceipts = Array.isArray(record.toolReceipts) ? record.toolReceipts : [];
-      const matchedReceipts = storedReceipts.filter((item) => receiptIds.includes(item.receiptId));
+      const bindingReceipts = storedReceipts.filter((item) =>
+        item.bindingId === bindingId
+        && item.accountId === accountId
+        && item.specialistId === specialistId
+        && item.taskId === binding.taskId
+        && item.traceId === binding.traceId
+        && item.executionRunId === binding.executionRunId);
+      const matchedReceipts = bindingReceipts.filter((item) => receiptIds.includes(item.receiptId));
       if (matchedReceipts.length !== receiptIds.length
+        || bindingReceipts.length !== receiptIds.length
         || matchedReceipts.some((item) => item.status !== "succeeded"
-          || item.accountId !== accountId
-          || item.specialistId !== specialistId
-          || item.bindingId !== bindingId
-          || item.taskId !== binding.taskId
-          || item.traceId !== binding.traceId
-          || item.executionRunId !== binding.executionRunId
           || !SHA256_DIGEST.test(item.outputHash ?? ""))) {
-        throw new Error("Specialist Risk review references a missing, failed, or differently bound tool receipt.");
+        throw new Error("Specialist Risk review must reference every exact successful tool receipt for its binding and no others.");
       }
       const toolInvocationReceiptRefs = receiptIds.map((receiptId) => {
         const receipt = matchedReceipts.find((item) => item.receiptId === receiptId);
@@ -570,6 +615,9 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       };
       reviewOutputHash = await sha256(stableJson(reviewMaterial), "Risk review output");
       const existingReviews = record.riskReviews ?? [];
+      if (existingReviews.some((item) => item.receiptId === createdReceiptId)) {
+        throw new Error("Specialist Risk review receipt ID collided with an existing durable review receipt.");
+      }
       const duplicate = existingReviews.find((item) =>
         item.bindingId === bindingId
         && item.deliverableHash === deliverableHash
