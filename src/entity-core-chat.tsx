@@ -8395,9 +8395,15 @@ export function EntityCoreChat() {
               },
               riskReview: async (input) => {
                 const result = input.deliverable.result;
+                const reportedInvalidSourceCount = result.invalidSourceCount;
+                const invalidSourceCount = typeof reportedInvalidSourceCount === "number"
+                  && Number.isSafeInteger(reportedInvalidSourceCount)
+                  && reportedInvalidSourceCount >= 0
+                  ? reportedInvalidSourceCount
+                  : 1;
                 const integrity = reviewEntityCoreSpecialistResearchMetadata({
                   sources: Array.isArray(result.sources) ? result.sources : [],
-                  invalidSourceCount: result.invalidSourceCount,
+                  invalidSourceCount,
                   toolResults: input.toolResults,
                   toolInvocationReceiptIds: input.toolInvocationReceiptIds,
                 });
