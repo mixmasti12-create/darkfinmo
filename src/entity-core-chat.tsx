@@ -3398,6 +3398,7 @@ export function EntityCoreChat() {
     let working: EntityChatConversation = existing;
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
+    let retireTaskScopedSpecialists: ((taskId: string, reason: "completed" | "failed" | "cancelled") => Promise<unknown>) | null = null;
     let heartbeatTimer: number | null = null;
     let canonicalLeaseTimer: number | null = null;
     let canonicalExecutionClaim: { taskId: string; claimantId: string; generation: number; accountId: string } | null = null;
@@ -8110,10 +8111,311 @@ export function EntityCoreChat() {
         onEvent: (event) => {
           if (event.type !== "task_planned") pendingOrchestrationEvents.push(event);
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
-          else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
+          else if (event.type === "step_started" && event.stepId === "expand-public-evidence") {
+            setStreamingText("Commander is running one bounded temporary public-source researcher…");
+          } else if (event.type === "step_completed" && event.stepId === "expand-public-evidence") {
+            setStreamingText("Supplementary public-source leads collected. Risk Auditor will review the combined evidence.");
+          } else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
         },
       });
+
+      // Dynamic specialists are used only for an explicitly requested deep
+      // public-research task. Ordinary research and every other capability keep
+      // the unchanged six-employee plan. The temporary researcher borrows one
+      // existing Data Scout-owned, read-only public-search contract; it does not
+      // gain a canonical employee identity or a broader permission set.
+      if (taskCapability === "general.public-web-research"
+        && executionPlan.route === "public-web-research"
+        && !pendingRecord
+        && !resumeCandidate
+        && shouldResearch
+        && !connectorIntent
+        && !isInstrumentResearchQuery(userText)) {
+        const [
+          { selectEntityCoreSpecialistRequirement, buildEntityCorePublicResearchExpansionQuery },
+          { createEntityCoreSpecialistFactory },
+          { createEntityCoreSpecialistRuntimeBridge },
+          { normalizeEntityCoreSpecialistResearchSources, reviewEntityCoreSpecialistResearchMetadata },
+        ] = await Promise.all([
+          import("./entity-core-specialist-planner.mjs"),
+          import("./entity-core-specialist-factory.mjs"),
+          import("./entity-core-specialist-runtime-bridge.mjs"),
+          import("./entity-core-specialist-research-contract.mjs"),
+        ]);
+        const requirement = selectEntityCoreSpecialistRequirement({
+          capabilityId: taskCapability,
+          route: executionPlan.route,
+          query: userText,
+        });
+        if (requirement) {
+          const readAuthenticatedOwnerId = async (): Promise<string | null> => {
+            if (!authConfigured || !neonClient) return null;
+            try {
+              const session = await neonClient.auth.getSession();
+              const id = !session.error && typeof session.data?.user?.id === "string"
+                ? session.data.user.id : null;
+              return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
+                ? id.toLowerCase() : null;
+            } catch {
+              return null;
+            }
+          };
+          const authenticatedOwnerId = await readAuthenticatedOwnerId();
+          const taskOwnerId = typeof trackedTask.canonicalAccountId === "string"
+            ? trackedTask.canonicalAccountId.toLowerCase() : null;
+          if (!authenticatedOwnerId || !taskOwnerId || authenticatedOwnerId !== taskOwnerId
+            || !trackedTask.executionRunId) {
+            setTaskStorageNotice(
+              "The temporary researcher was not created because this task has no matching authenticated owner and execution-run identity. Data Scout will continue with the standard public-research path.",
+            );
+          } else {
+            const specialistStores = agentDispatch.specialistRuntime;
+            const readLivePublicResearchRegistry = async () => {
+              const liveCapabilities = getEntityCoreCapabilities({
+                indexedDbSupported: typeof indexedDB !== "undefined",
+                localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
+                browserWorkerSupported: typeof Worker !== "undefined",
+                fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
+              });
+              const registeredExecutorIds = Object.keys(capabilityHandlerImplementations);
+              const liveSkills = getEntityCoreSkills(liveCapabilities, registeredExecutorIds);
+              const publicResearchCapability = liveCapabilities.find((item) =>
+                item.id === "general.public-web-research"
+                && ["available", "session-only"].includes(item.status));
+              if (!publicResearchCapability) {
+                throw new Error("The public-research capability is not currently executable; no temporary researcher was created.");
+              }
+              const publicResearchSkill = liveSkills.find((item) =>
+                item.skillId === "general.public-web-research"
+                && item.capabilityId === "general.public-web-research"
+                && item.registered);
+              if (!publicResearchSkill) {
+                throw new Error("The public-research skill is not fully registered; no temporary researcher was created.");
+              }
+              return { liveCapabilities, registeredExecutorIds, liveSkills };
+            };
+            const specialistFactory = createEntityCoreSpecialistFactory({
+              listRegisteredSkillIds: async () => {
+                const live = await readLivePublicResearchRegistry();
+                return live.liveSkills.filter((item) => item.registered).map((item) => item.skillId);
+              },
+              listRegisteredCapabilityIds: async () => {
+                const live = await readLivePublicResearchRegistry();
+                return live.liveCapabilities
+                  .filter((item) => ["available", "session-only"].includes(item.status))
+                  .map((item) => item.id);
+              },
+              reserveSpecialist: specialistStores.specialists.reserveSpecialist,
+              retireSpecialist: specialistStores.specialists.retireSpecialist,
+            });
+            const expansionQuery = buildEntityCorePublicResearchExpansionQuery(userText);
+            let registeredSpecialistExecutorId = "";
+            const specialistBridge = createEntityCoreSpecialistRuntimeBridge({
+              getAuthenticatedAccountId: readAuthenticatedOwnerId,
+              tools: {
+                listContracts: async ({ accountId, capabilityIds }) => {
+                  const ownerNow = await readAuthenticatedOwnerId();
+                  if (!ownerNow || ownerNow !== accountId.toLowerCase()
+                    || accountId.toLowerCase() !== authenticatedOwnerId
+                    || !capabilityIds.includes("general.public-web-research")) return [];
+                  const live = await readLivePublicResearchRegistry();
+                  const contracts = getEntityCoreToolContracts(live.liveCapabilities, live.registeredExecutorIds);
+                  const scoutContract = contracts.find((contract) =>
+                    contract.executorId === "entity-core-public-research"
+                    && contract.ownerAgentIds.includes("data-scout")
+                    && contract.executableAgentIds.includes("data-scout")
+                    && contract.executable === true
+                    && ["enabled", "session-only"].includes(contract.registrationStatus)
+                    && contract.permissionKeys.includes("entity.research.read"));
+                  if (!scoutContract) return [];
+                  // Explicit Commander delegation narrows the existing Data Scout
+                  // contract to one public-read permission; it does not impersonate
+                  // Data Scout or expose the rest of the employee's tool scope.
+                  return [{
+                    runtime: "entity-core" as const,
+                    contractId: "entity-core:" + scoutContract.toolId,
+                    toolId: scoutContract.toolId,
+                    capabilityId: "general.public-web-research",
+                    permissionKeys: ["entity.research.read"],
+                    registrationStatus: scoutContract.registrationStatus as "enabled" | "session-only",
+                    executable: true,
+                    inputContractId: scoutContract.inputContractId,
+                    outputContractId: scoutContract.outputContractId,
+                    executorId: scoutContract.executorId,
+                    dataBoundary: scoutContract.dataBoundary,
+                  }];
+                },
+                invoke: async (input) => {
+                  const ownerNow = await readAuthenticatedOwnerId();
+                  if (!ownerNow || ownerNow !== authenticatedOwnerId
+                    || input.accountId !== authenticatedOwnerId
+                    || input.task?.ownerId !== authenticatedOwnerId
+                    || input.task?.taskId !== trackedTask!.taskId
+                    || input.task?.traceId !== trackedTask!.traceId
+                    || input.task?.executionRunId !== trackedTask!.executionRunId
+                    || input.step?.stepId !== "expand-public-evidence"
+                    || input.step?.agentId !== "commander"
+                    || input.step?.executorId !== registeredSpecialistExecutorId
+                    || input.contract?.executorId !== "entity-core-public-research"
+                    || input.contract?.contractId !== "entity-core:entity-core-public-research"
+                    || input.input?.query !== expansionQuery
+                    || input.signal?.aborted
+                    || !isAuthorizedTaskStep(input.task, input.step.stepId, input.context)) {
+                    throw new Error("The temporary public researcher refused a stale, unowned, unplanned, or out-of-scope search invocation.");
+                  }
+                  const research = await runPublicResearch(expansionQuery, input.signal);
+                  const normalized = normalizeEntityCoreSpecialistResearchSources(research.sources);
+                  return {
+                    sources: normalized.sources,
+                    invalidSourceCount: normalized.invalidCount,
+                    warning: research.warning ?? null,
+                  };
+                },
+              },
+              authorizeToolInvocation: async (input) => {
+                const ownerNow = await readAuthenticatedOwnerId();
+                return ownerNow === authenticatedOwnerId
+                  && input.accountId === authenticatedOwnerId
+                  && input.task.ownerId === authenticatedOwnerId
+                  && input.task.taskId === trackedTask!.taskId
+                  && input.task.traceId === trackedTask!.traceId
+                  && input.task.executionRunId === trackedTask!.executionRunId
+                  && input.step.stepId === "expand-public-evidence"
+                  && input.step.agentId === "commander"
+                  && input.step.executorId === registeredSpecialistExecutorId
+                  && input.context.userInitiated === true
+                  && input.permissionKeys.length === 1
+                  && input.permissionKeys[0] === "entity.research.read"
+                  && input.toolContractId === "entity-core:entity-core-public-research"
+                  && isAuthorizedTaskStep(input.task, input.step.stepId, input.context);
+              },
+              plan: async ({ tools }) => {
+                const tool = tools.find((item) =>
+                  item.executorId === "entity-core-public-research"
+                  && item.contractId === "entity-core:entity-core-public-research");
+                if (tools.length !== 1 || !tool) {
+                  throw new Error("The temporary public researcher requires exactly one live, bounded public-search tool contract.");
+                }
+                return {
+                  summary: "Run one supplementary public-search pass for official reports and primary sources.",
+                  toolCalls: [{ toolContractId: tool.contractId, input: { query: expansionQuery } }],
+                };
+              },
+              synthesize: async ({ toolResults }) => {
+                if (toolResults.length !== 1 || !publicResearchResult) {
+                  throw new Error("The temporary public researcher requires its exact single tool result and the Data Scout baseline.");
+                }
+                const output = toolResults[0]?.output;
+                if (!output || !Array.isArray(output.sources)) {
+                  throw new Error("The temporary public researcher returned no bounded source manifest.");
+                }
+                const normalized = normalizeEntityCoreSpecialistResearchSources(output.sources);
+                const invalidSourceCount = (Number.isSafeInteger(output.invalidSourceCount) ? output.invalidSourceCount : 0)
+                  + normalized.invalidCount;
+                const seen = new Set(publicResearchResult.sources.map((item) => safePublicUrl(item.url)).filter(Boolean));
+                const supplementalSources = normalized.sources
+                  .filter((item) => !seen.has(item.url))
+                  .slice(0, 4);
+                const retainedDataScoutSources = publicResearchResult.sources.slice(
+                  0,
+                  Math.max(0, MAX_RESEARCH_SOURCES - supplementalSources.length),
+                );
+                publicResearchResult = {
+                  ...publicResearchResult,
+                  sources: [...retainedDataScoutSources, ...supplementalSources],
+                  warning: [
+                    publicResearchResult.warning,
+                    typeof output.warning === "string" ? output.warning : "",
+                    invalidSourceCount ? "The temporary researcher returned " + invalidSourceCount + " malformed or duplicate source lead(s); its integrity review will veto incomplete metadata." : "",
+                    "A bounded temporary public-source researcher supplemented Data Scout; source statements remain unverified.",
+                  ].filter(Boolean).join(" ") || null,
+                };
+                return {
+                  summary: "The temporary public-source researcher returned " + supplementalSources.length
+                    + " distinct supplementary lead(s); Data Scout's original source manifest remains separately recorded.",
+                  result: {
+                    sources: supplementalSources,
+                    invalidSourceCount,
+                    warning: typeof output.warning === "string" ? output.warning : null,
+                  },
+                };
+              },
+              riskReview: async (input) => {
+                const result = isPlainObject(input.deliverable.result) ? input.deliverable.result : {};
+                const integrity = reviewEntityCoreSpecialistResearchMetadata({
+                  sources: result.sources,
+                  invalidSourceCount: result.invalidSourceCount,
+                  toolResults: input.toolResults,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                });
+                const receipt = await specialistStores.specialists.recordRiskReview({
+                  accountId: input.accountId,
+                  specialistId: input.specialistId,
+                  bindingId: input.bindingId,
+                  taskBinding: input.taskBinding,
+                  reviewerAgentId: "risk-auditor",
+                  status: integrity.status,
+                  deliverableHash: input.deliverableHash,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                  summary: integrity.summary,
+                  reviewChecks: integrity.checks,
+                });
+                return { ...receipt, passed: receipt.status === "passed" };
+              },
+            });
+            // Retain the close-out handle before creation/binding. If any later
+            // step fails, outer task cleanup can still revoke and purge the record.
+            retireTaskScopedSpecialists = specialistBridge.retireForTask.bind(specialistBridge);
+            const specialist = await specialistFactory.create({
+              templateId: requirement.templateId,
+              taskBinding: {
+                taskId: trackedTask.taskId,
+                traceId: trackedTask.traceId,
+                executionRunId: trackedTask.executionRunId,
+              },
+              objective: requirement.objective,
+              scope: requirement.scope,
+              limits: {
+                maxToolInvocations: requirement.maxToolInvocations,
+                maxWallTimeMs: requirement.maxWallTimeMs,
+                maxOutputBytes: requirement.maxOutputBytes,
+                maxLifetimeMs: requirement.maxLifetimeMs,
+              },
+            });
+            const registration = await specialistBridge.registerWithOrchestrator(orchestrator, specialist);
+            registeredSpecialistExecutorId = registration.executorId;
+            const dataScoutIndex = dispatcherPlan.steps.findIndex((step) => step.stepId === "collect-public-evidence");
+            const riskIndex = dispatcherPlan.steps.findIndex((step) => step.stepId === "audit-public-evidence");
+            if (dataScoutIndex < 0 || riskIndex <= dataScoutIndex || dispatcherPlan.steps.length >= 12) {
+              throw new Error("The temporary public researcher cannot be inserted into an invalid or oversized public-research dependency graph.");
+            }
+            const specialistStep = {
+              stepId: "expand-public-evidence",
+              instruction: "Commander dispatches one reviewed task-scoped public-source researcher to supplement Data Scout with official reports and primary-source leads. It has one read-only search invocation and no ability to spawn, expand scope, write or publish.",
+              expectedOutcome: "A bounded supplemental source manifest with exact tool and persisted Risk metadata-integrity receipts. Source claims remain unverified until the canonical Risk Auditor source review.",
+              agentId: "commander",
+              executorId: registration.executorId,
+              dependsOn: ["collect-public-evidence"],
+            };
+            dispatcherPlan.steps.splice(riskIndex, 0, specialistStep);
+            const canonicalRiskStep = dispatcherPlan.steps.find((step) => step.stepId === "audit-public-evidence");
+            if (!canonicalRiskStep) throw new Error("Canonical Risk Auditor source-review step disappeared during specialist plan expansion.");
+            canonicalRiskStep.dependsOn = [specialistStep.stepId];
+            plannedCapabilitySteps.set(specialistStep.stepId, specialistStep);
+            // Persist the expanded graph on the existing root Entity Core task
+            // before planning/execution so recovery cannot lose the delegation.
+            taskState = await persistSharedEntityState({
+              ...taskState!,
+              tasks: (taskState!.tasks ?? []).map((item) => item.taskId === trackedTask!.taskId
+                ? { ...item, executionPlan: dispatcherPlan as unknown as EntityExecutionPlan, updatedAt: new Date().toISOString() }
+                : item),
+            });
+            trackedTask = taskState?.tasks?.find((item) => item.taskId === trackedTask!.taskId) ?? trackedTask;
+          }
+        }
+      }
+
       if (financeNewsChildPlans) {
         executeFinanceNewsChildCoordinator = async (coordinatorInput: UniversalEntityExecutorInput) => {
           beginCapabilityExecution();
@@ -9187,6 +9489,21 @@ export function EntityCoreChat() {
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
     } finally {
+      if (retireTaskScopedSpecialists && trackedTask) {
+        try {
+          const finalState = taskState ?? await loadEntityState();
+          const finalTask = finalState?.tasks?.find((item) => item.taskId === trackedTask!.taskId);
+          if (finalTask && ["completed", "failed", "interrupted", "cancelled"].includes(finalTask.status)) {
+            const reason = finalTask.status === "completed" ? "completed"
+              : finalTask.status === "failed" ? "failed" : "cancelled";
+            await retireTaskScopedSpecialists(trackedTask.taskId, reason);
+          }
+        } catch (caught) {
+          setTaskStorageNotice("Temporary specialist retirement or private-data purge was not confirmed: "
+            + (caught instanceof Error ? caught.message.slice(0, 180) : "the owner-bound close-out failed")
+            + ". Its short-lived runtime binding remains fail-closed and expires under the reviewed lifetime limit.");
+        }
+      }
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
       if (canonicalLeaseTimer !== null && typeof window !== "undefined") window.clearInterval(canonicalLeaseTimer);
       if (canonicalExecutionClaim) {
