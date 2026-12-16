@@ -1197,7 +1197,12 @@ try {
 
   const specialistDeadline = Date.now() + 90_000;
   let specialistResult = await readSpecialistMission();
-  while (!specialistResult.task || ["created", "planned", "running", "waiting"].includes(specialistResult.task.status)) {
+  const specialistCloseoutConfirmed = (result) =>
+    result.task?.status !== "completed"
+      || (result.specialists?.length === 1 && result.specialists[0].retired === true);
+  while (!specialistResult.task
+    || ["created", "planned", "running", "waiting"].includes(specialistResult.task.status)
+    || !specialistCloseoutConfirmed(specialistResult)) {
     if (Date.now() >= specialistDeadline) break;
     await page.waitForTimeout(300);
     specialistResult = await readSpecialistMission();
