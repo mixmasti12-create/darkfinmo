@@ -44,6 +44,23 @@ function idList(value, field, max = 20) {
   return result;
 }
 
+function stableJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  return "{" + Object.keys(value).sort().map((key) =>
+    JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+}
+
+async function sha256(value, field) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error("Web Crypto is required to record a specialist " + field + " digest.");
+  }
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")).join("");
+}
+
 function bytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
