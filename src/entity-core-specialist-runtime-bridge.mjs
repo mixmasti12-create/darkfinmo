@@ -562,27 +562,46 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
 
       assertLive(specialist, signal, deadline);
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist Risk review.");
+      const deliverable = { summary, result };
+      const deliverableHash = await sha256(stableJson(deliverable), "specialist deliverable");
+      const toolInvocationReceiptIds = receipts.map((item) => item.receiptId);
       const review = await options.riskReview({
         accountId: binding.accountId,
         reviewerAgentId: specialist.requiredReviewerAgentId,
         specialistId: specialist.specialistId,
         bindingId: binding.bindingId,
+        taskBinding: { ...specialist.taskBinding },
         task: object(task, "Parent task", 20_000),
         step: object(step, "Specialist task step", 4_000),
         specialist: object(specialist, "Specialist identity", 16_000),
         plan,
         toolResults: cloneJson(toolResults, "Specialist tool results", specialist.resourceLimits.maxOutputBytes),
-        toolInvocationReceipts: receipts.map((item) => item.receiptId),
-        deliverable: { summary, result },
+        toolInvocationReceiptIds,
+        deliverable,
+        deliverableHash,
       });
-      if (!review || review.reviewerAgentId !== "risk-auditor" || review.passed !== true
-        || review.accountId !== binding.accountId
-        || review.taskId !== task.taskId || review.traceId !== task.traceId
-        || review.executionRunId !== task.executionRunId
-        || review.specialistId !== specialist.specialistId
-        || review.bindingId !== binding.bindingId
-        || typeof review.receiptId !== "string" || !review.receiptId.trim()) {
-        throw new Error("Risk Auditor did not issue an independent passing review for the exact specialist deliverable.");
+      const reviewReceiptsMatch = Array.isArray(review?.toolInvocationReceiptIds)
+        && review.toolInvocationReceiptIds.length === toolInvocationReceiptIds.length
+        && review.toolInvocationReceiptIds.every((receiptId, index) => receiptId === toolInvocationReceiptIds[index]);
+      const reviewShapeValid = Boolean(review)
+        && review.persisted === true
+        && review.reviewerAgentId === "risk-auditor"
+        && typeof review.passed === "boolean"
+        && review.status === (review.passed ? "passed" : "failed")
+        && review.accountId === binding.accountId
+        && review.taskId === task.taskId && review.traceId === task.traceId
+        && review.executionRunId === task.executionRunId
+        && review.specialistId === specialist.specialistId
+        && review.bindingId === binding.bindingId
+        && review.deliverableHash === deliverableHash
+        && SHA256_DIGEST.test(review.reviewOutputHash ?? "")
+        && reviewReceiptsMatch
+        && typeof review.receiptId === "string" && Boolean(review.receiptId.trim());
+      if (!reviewShapeValid) {
+        throw new Error("Risk Auditor did not persist a digest-bound review receipt for the exact specialist deliverable and tool receipts.");
+      }
+      if (!review.passed) {
+        throw new Error("Risk Auditor vetoed the specialist deliverable; its failed review receipt was durably recorded.");
       }
       assertLive(specialist, signal, deadline);
 
@@ -632,6 +651,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         executionBindingReceiptId: binding.bindingId,
         toolInvocationReceiptIds: receipts.map((item) => item.receiptId),
         riskReviewReceiptId: review.receiptId,
+        riskReviewOutputHash: review.reviewOutputHash,
         evidenceRefs: receipts.map((item) => item.receiptId),
       };
     } finally {
