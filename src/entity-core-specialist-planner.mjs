@@ -46,6 +46,7 @@ export function selectEntityCoreSpecialistRequirement(input = {}) {
 /** Builds one deterministic expansion query; it never accepts tool IDs/permissions. */
 export function buildEntityCorePublicResearchExpansionQuery(query) {
   const original = cleanText(query, "Research request", 2_000)
+    .replace(/^(?:please\s+)?(?:run|perform|conduct)\s+(?:a\s+)?(?:deep[ -]dive|deep research|comprehensive research|comprehensive investigation|multi[ -]source investigation|thorough investigation)\s+(?:into|on|of)?\s*/i, "")
     .replace(/\b(?:deep[ -]dive|deep research|comprehensive research|comprehensive investigation|multi[ -]source investigation|thorough investigation)\b/ig, " ")
     .replace(/\s+/g, " ")
     .trim();
