@@ -208,6 +208,16 @@ const ownerAccountId = "11111111-1111-4111-8111-111111111111";
 const ownerFixtureTime = "2026-12-13T10:00:00.000Z";
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 const specialistMissionCalls = { search: 0, pages: 0, queries: [] };
+const cancellationMissionCalls = { search: 0, pages: 0, queries: [] };
+let cancellationSearchAbortExpected = false;
+let cancellationSearchStartedResolve = () => {};
+const cancellationSearchStarted = new Promise((resolve) => {
+  cancellationSearchStartedResolve = resolve;
+});
+let cancellationSearchReleaseResolve = () => {};
+const cancellationSearchRelease = new Promise((resolve) => {
+  cancellationSearchReleaseResolve = resolve;
+});
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("console", (message) => {
   if (message.type() === "error" && pageErrors.length < 20) {
@@ -215,8 +225,13 @@ page.on("console", (message) => {
   }
 });
 page.on("requestfailed", (request) => {
+  const failedUrl = new URL(request.url());
+  const expectedOwnerCancellationAbort = cancellationSearchAbortExpected
+    && failedUrl.pathname === "/api/v1/research/search"
+    && /offshore wind permitting policy/i.test(failedUrl.searchParams.get("q") ?? "");
+  if (expectedOwnerCancellationAbort) return;
   if (pageErrors.length < 20) {
-    pageErrors.push("requestfailed: " + new URL(request.url()).pathname + " · "
+    pageErrors.push("requestfailed: " + failedUrl.pathname + " · "
       + (request.failure()?.errorText ?? "unknown"));
   }
 });
@@ -422,8 +437,8 @@ async function readFinanceTask() {
   }, query);
 }
 
-async function readSpecialistMission() {
-  return page.evaluate(async () => {
+async function readSpecialistMission(queryFragment = "renewable hydrogen tax policy") {
+  return page.evaluate(async (targetQueryFragment) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
@@ -440,7 +455,7 @@ async function readSpecialistMission() {
         item.capabilityId === "general.public-web-research"
         && !item.parentTaskId
         && typeof item.query === "string"
-        && /renewable hydrogen tax policy/i.test(item.query));
+        && item.query.toLowerCase().includes(targetQueryFragment.toLowerCase()));
       if (!task) {
         return {
           task: null,
@@ -530,13 +545,39 @@ async function readSpecialistMission() {
     } finally {
       db.close();
     }
-  });
+  }, queryFragment);
 }
 
 try {
   await page.route("**/api/v1/research/search*", async (route) => {
     const requestUrl = new URL(route.request().url());
     const searchQuery = requestUrl.searchParams.get("q") ?? "";
+    if (/offshore wind permitting policy/i.test(searchQuery)) {
+      cancellationMissionCalls.search += 1;
+      cancellationMissionCalls.queries.push(searchQuery);
+      const supplemental = /official reports primary sources/i.test(searchQuery);
+      if (supplemental) {
+        cancellationSearchStartedResolve(searchQuery);
+        await cancellationSearchRelease;
+        try { await route.abort("aborted"); } catch {}
+        return;
+      }
+      const retrievedAt = new Date().toISOString();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrievedAt,
+          results: [{
+            title: "Synthetic coastal permitting register",
+            url: "https://research.example.test/wind/offshore-permitting-register",
+            snippet: "Synthetic browser fixture describing a hypothetical public coastal permitting register.",
+            publishedAt: "2026-12-10T10:00:00.000Z",
+          }],
+        }),
+      });
+      return;
+    }
     if (/renewable hydrogen tax policy/i.test(searchQuery)) {
       specialistMissionCalls.search += 1;
       specialistMissionCalls.queries.push(searchQuery);
@@ -584,21 +625,28 @@ try {
       await route.continue();
       return;
     }
-    specialistMissionCalls.pages += 1;
+    const cancellationMission = requestedUrl.includes("/wind/");
+    if (cancellationMission) cancellationMissionCalls.pages += 1;
+    else specialistMissionCalls.pages += 1;
     const supplemental = requestedUrl.includes("/supplemental/");
     const retrievedAt = new Date().toISOString();
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        title: supplemental
-          ? "Synthetic public finance tax-incentive notice"
-          : "Synthetic energy ministry hydrogen policy register",
-        publishedAt: supplemental ? "2026-12-11T10:00:00.000Z" : "2026-12-10T10:00:00.000Z",
+        title: cancellationMission
+          ? "Synthetic coastal permitting register"
+          : supplemental
+            ? "Synthetic public finance tax-incentive notice"
+            : "Synthetic energy ministry hydrogen policy register",
+        publishedAt: cancellationMission ? "2026-12-10T10:00:00.000Z"
+          : supplemental ? "2026-12-11T10:00:00.000Z" : "2026-12-10T10:00:00.000Z",
         retrievedAt,
-        text: supplemental
-          ? "Synthetic acceptance content only. The public finance notice describes a hypothetical tax-incentive scope and its stated effective period. This text is not a real legal instrument or policy claim."
-          : "Synthetic acceptance content only. The energy ministry register describes a hypothetical renewable hydrogen programme and its stated document date. This text is not a real government publication or policy claim.",
+        text: cancellationMission
+          ? "Synthetic acceptance content only. This hypothetical coastal permitting register describes a public permitting process. It is not a real regulator publication or legal requirement."
+          : supplemental
+            ? "Synthetic acceptance content only. The public finance notice describes a hypothetical tax-incentive scope and its stated effective period. This text is not a real legal instrument or policy claim."
+            : "Synthetic acceptance content only. The energy ministry register describes a hypothetical renewable hydrogen programme and its stated document date. This text is not a real government publication or policy claim.",
       }),
     });
   });
@@ -1358,6 +1406,121 @@ try {
   assert.deepEqual(pageErrors, [],
     "The live chat-to-specialist browser mission must not emit uncaught application errors.");
   console.log("PASS: Signed-in Entity Core chat → one temporary public-research specialist → exact task/run/owner binding → one read-only search receipt → persisted Risk Auditor verdict → runtime revocation and private-store purge (synthetic public-source fixture only).");
+
+  // Start a second non-finance mission and cancel it while the temporary
+  // specialist's one permitted search is in flight. This exercises the real
+  // chat -> Commander -> Universal Runtime -> specialist abort -> terminal
+  // parent transition -> binding revocation -> private-store purge path.
+  const cancellationPrompt = "Please perform a deep dive into offshore wind permitting policy in 2026. Compare official public agency guidance and cite primary sources.";
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(cancellationPrompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const cancellationSearchQuery = await Promise.race([
+    cancellationSearchStarted,
+    page.waitForTimeout(45_000).then(async () => {
+      const diagnostic = await readSpecialistMission("offshore wind permitting policy");
+      throw new Error("The signed-in cancellation mission never reached its temporary specialist search. Diagnostics: "
+        + JSON.stringify({
+          calls: cancellationMissionCalls,
+          task: diagnostic.task ?? null,
+          specialists: diagnostic.specialists ?? [],
+          recentTasks: diagnostic.recentTasks ?? [],
+          pageErrors: pageErrors.slice(-8),
+        }));
+    }),
+  ]);
+  assert.match(cancellationSearchQuery, /official reports primary sources/i);
+  let cancellationResult = await readSpecialistMission("offshore wind permitting policy");
+  const cancellationStartDeadline = Date.now() + 15_000;
+  while (!cancellationResult.task
+    || cancellationResult.task.status !== "running"
+    || cancellationResult.specialists?.length !== 1) {
+    if (Date.now() >= cancellationStartDeadline) break;
+    await page.waitForTimeout(150);
+    cancellationResult = await readSpecialistMission("offshore wind permitting policy");
+  }
+  if (!cancellationResult.task || cancellationResult.task.status !== "running"
+    || cancellationResult.specialists?.length !== 1) {
+    throw new Error("The owner cancellation mission did not reach the expected running specialist state. Diagnostics: "
+      + JSON.stringify({
+        calls: cancellationMissionCalls,
+        task: cancellationResult.task ?? null,
+        specialists: cancellationResult.specialists ?? [],
+        pageErrors: pageErrors.slice(-8),
+      }));
+  }
+  assert.equal(cancellationResult.specialists[0].retired, false,
+    "The temporary specialist must be active before the owner cancels the parent task.");
+  assert.equal(cancellationResult.specialists[0].bindingStatus, "enabled");
+  assert.equal(cancellationMissionCalls.search, 2,
+    "The cancellation scenario must complete Data Scout's baseline search and reach the single specialist search.");
+  assert.equal(cancellationMissionCalls.pages, 1,
+    "Data Scout must capture the baseline public page before the specialist search is cancelled.");
+
+  const cancelTaskButton = page.getByRole("button", { name: "Cancel task", exact: true });
+  await cancelTaskButton.waitFor({ state: "visible", timeout: 15_000 });
+  cancellationSearchAbortExpected = true;
+  await cancelTaskButton.click();
+  await page.waitForTimeout(150);
+  cancellationSearchReleaseResolve();
+
+  const cancellationCloseoutDeadline = Date.now() + 60_000;
+  let cancellationCloseout = await readSpecialistMission("offshore wind permitting policy");
+  const cancellationClosed = (result) =>
+    result.task?.status === "cancelled"
+      && result.specialists?.length === 1
+      && result.specialists[0].retired === true;
+  while (!cancellationClosed(cancellationCloseout)) {
+    if (Date.now() >= cancellationCloseoutDeadline) break;
+    await page.waitForTimeout(200);
+    cancellationCloseout = await readSpecialistMission("offshore wind permitting policy");
+  }
+  if (!cancellationClosed(cancellationCloseout)) {
+    throw new Error("Owner cancellation did not close and retire the temporary specialist. Diagnostics: "
+      + JSON.stringify({
+        calls: cancellationMissionCalls,
+        task: cancellationCloseout.task ?? null,
+        specialists: cancellationCloseout.specialists ?? [],
+        traceEvents: cancellationCloseout.traceEvents ?? [],
+        pageErrors: pageErrors.slice(-10),
+      }));
+  }
+
+  const cancelledSpecialist = cancellationCloseout.specialists[0];
+  assert.equal(cancellationCloseout.task.status, "cancelled");
+  assert.equal(cancelledSpecialist.retirementReason, "cancelled");
+  assert.equal(cancelledSpecialist.bindingStatus, "disabled",
+    "Owner cancellation must revoke the temporary runtime binding.");
+  assert.ok(cancelledSpecialist.toolReceipts.length <= 1,
+    "Cancellation must not exceed the reviewed single-search invocation budget.");
+  assert.ok(cancelledSpecialist.toolReceipts.every((receipt) => receipt.status !== "succeeded"),
+    "A cancelled in-flight search must not be promoted to successful specialist evidence.");
+  assert.equal(cancelledSpecialist.riskReviews.length, 0,
+    "The specialist must not be synthesized or reviewed after its in-flight search is cancelled.");
+  assert.equal(cancellationCloseout.privateMemoryCount, 0,
+    "Owner cancellation must purge temporary private memory.");
+  assert.equal(cancellationCloseout.privateWorkspaceCount, 0,
+    "Owner cancellation must purge the temporary private workspace.");
+  assert.ok(cancellationCloseout.traceEvents.some((event) => event.eventType === "task_cancelled"),
+    "The parent task ledger must record the owner's cancellation disposition.");
+
+  // Re-open the same browser profile and confirm the cancelled terminal state,
+  // revoked binding and empty private stores survive reload/recovery.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).waitFor({ state: "visible", timeout: 30_000 });
+  const recoveredCancellation = await readSpecialistMission("offshore wind permitting policy");
+  assert.equal(recoveredCancellation.task.status, "cancelled");
+  assert.equal(recoveredCancellation.specialists.length, 1);
+  assert.equal(recoveredCancellation.specialists[0].retired, true);
+  assert.equal(recoveredCancellation.specialists[0].retirementReason, "cancelled");
+  assert.equal(recoveredCancellation.specialists[0].bindingStatus, "disabled");
+  assert.equal(recoveredCancellation.privateMemoryCount, 0);
+  assert.equal(recoveredCancellation.privateWorkspaceCount, 0);
+  assert.deepEqual(pageErrors, [],
+    "Owner cancellation and same-profile recovery must not leave uncaught application errors.");
+  console.log("PASS: Owner cancelled a running chat-dispatched temporary specialist; the parent task became terminal, the specialist binding was revoked, its private stores were purged and the cancelled state survived same-profile reload (synthetic public-search fixture only).");
 
   console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
