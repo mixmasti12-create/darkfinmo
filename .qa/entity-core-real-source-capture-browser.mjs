@@ -1423,8 +1423,8 @@ try {
     "The assistant answer must preserve the fixture's explicit uncertainty instead of turning synthetic leads into claims.");
   const publishedSources = publishedResearchAnswer.last().locator("details.entity-chat-sources");
   await publishedSources.waitFor({ state: "attached" });
-  assert.match(await publishedSources.locator("summary").innerText(),
-    /Sources \\(2\\) · unverified leads/,
+  assert.equal(await publishedSources.locator("summary").innerText(),
+    "Sources (2) · unverified leads",
     "The originating assistant answer must expose both accepted public-source leads as unverified sources.");
   await publishedSources.locator("summary").click();
   const publishedSourceText = await publishedSources.innerText();
