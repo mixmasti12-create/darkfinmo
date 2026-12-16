@@ -82,6 +82,10 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
   const toolResults = input.toolResults;
   const receiptIds = input.toolInvocationReceiptIds;
   const normalized = normalizeEntityCoreSpecialistResearchSources(sources);
+  const invalidSourceCount = input.invalidSourceCount === undefined
+    ? normalized.invalidCount
+    : input.invalidSourceCount;
+  const sourceRowsComplete = Number.isSafeInteger(invalidSourceCount) && invalidSourceCount === 0;
   const resultReceiptIds = Array.isArray(toolResults)
     ? toolResults.map((item) => item?.invocationReceiptId) : [];
   const toolOutputSources = Array.isArray(toolResults)
@@ -108,6 +112,7 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
   const uniqueUrls = new Set(normalized.sources.map((source) => source.url)).size === normalized.sources.length;
   const checks = [
     { checkId: "source_count_bounded", status: sourceCountValid ? "passed" : "failed" },
+    { checkId: "source_rows_complete", status: sourceRowsComplete ? "passed" : "failed" },
     { checkId: "source_urls_https", status: urlsValid ? "passed" : "failed" },
     { checkId: "retrieval_timestamps_valid", status: timestampsValid ? "passed" : "failed" },
     { checkId: "source_urls_unique", status: uniqueUrls ? "passed" : "failed" },
