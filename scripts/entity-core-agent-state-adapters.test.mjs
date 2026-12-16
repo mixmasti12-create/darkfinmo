@@ -1843,7 +1843,7 @@ test("specialist tool receipts reject results arriving after the durable invocat
     specialistId: specialist.specialistId,
     taskBinding: specialist.taskBinding,
     toolContractIds: ["entity-core:public-search"],
-    validUntil: "2026-12-15T00:03:00.000Z",
+    validUntil: "2026-12-15T00:05:00.000Z",
   });
   const reservation = await runtimeState.specialists.reserveToolInvocation({
     accountId: SPECIALIST_ACCOUNT,
