@@ -8291,6 +8291,7 @@ export function EntityCoreChat() {
                 traceId: childTask.traceId,
                 executionRunId: childTask.executionRunId,
                 conversationId,
+                ownerId: childTask.canonicalAccountId ?? undefined,
                 initialEventSequence,
               });
               taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
@@ -8454,6 +8455,7 @@ export function EntityCoreChat() {
         traceId: trackedTask.traceId,
         executionRunId: trackedTask.executionRunId ?? null,
         conversationId: conversationId,
+        ownerId: trackedTask.canonicalAccountId ?? undefined,
         initialEventSequence: lastOrchestrationSequence,
       });
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(

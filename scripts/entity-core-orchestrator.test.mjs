@@ -94,6 +94,8 @@ test("planner is the one entry point and emits a durable task-planned event", ()
   });
   assert.equal(planned.task.objective, "Analyse the company.");
   assert.equal(planned.task.conversationId, "chat-22");
+  assert.equal(planned.task.ownerId, "user-7",
+    "the authenticated account identity must be preserved on the Universal Agent task envelope");
   assert.equal(planned.events[0].type, "task_planned");
   assert.equal(observed.length, 1);
   assert.equal(observed[0].taskId, planned.task.taskId);
