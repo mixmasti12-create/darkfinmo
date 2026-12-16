@@ -891,6 +891,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
 
   return Object.freeze({
     executors: Object.freeze(executors),
+    // Expose the same owner-bound persistent store to the supervised specialist
+    // runtime bridge; this does not register or authorize any dynamic executor.
+    specialistRuntime: stateAdapters.specialistRuntime,
     claimDispositions: stateAdapters.claimDispositions,
     runtime,
     getAgentIds: () => [...activeAgentIds],
