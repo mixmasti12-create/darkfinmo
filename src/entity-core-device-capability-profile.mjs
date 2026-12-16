@@ -74,7 +74,7 @@ function normalizeSnapshot(snapshot, capturedAt) {
     capabilities: Object.freeze({
       registered: Object.freeze(registeredCapabilities),
       browserFeatures: normalizeMap(raw.browserFeatures, FEATURE_KEYS, (v) => typeof v === "boolean", source, capturedAt),
-      permissions: normalizeMap(raw.permissions, PERMISSION_KEYS, (v) => PERMISSION_STATES.has(v), source, capturedAt),
+      permissions: normalizeMap(raw.permissions, PERMISSION_KEYS, (v) => PERMISSION_STATES.has(v) && v !== "unknown", source, capturedAt),
     }),
     resources: Object.freeze({
       hardwareConcurrency: readObservation(resources.hardwareConcurrency, { source, measuredAt: capturedAt, validate: (v) => Number.isInteger(v) && v >= 1 && v <= 1024 ? v : null }),
