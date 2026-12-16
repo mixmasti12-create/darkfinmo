@@ -489,7 +489,7 @@ test("a failed tool invocation is recorded but never synthesized or published", 
   assert.equal(h.records.reviews.length, 0);
 });
 
-test("an unpersisted or mismatched specialist Risk review receipt fails closed", async () => {
+test("an unpersisted specialist Risk review receipt fails closed", async () => {
   const h = makeHarness({
     riskReview: async (input) => ({
       persisted: false,
@@ -506,6 +506,34 @@ test("an unpersisted or mismatched specialist Risk review receipt fails closed",
       reviewOutputHash: "sha256:" + "2".repeat(64),
       toolInvocationReceiptIds: [...input.toolInvocationReceiptIds],
       receiptId: "unpersisted-risk-review",
+    }),
+  });
+  const { bound, step } = await bindDefault(h);
+  await assert.rejects(
+    bound.executor({ task: TASK, step }),
+    /did not persist a digest-bound review receipt/,
+  );
+  assert.equal(h.records.memoryWrites.length, 0);
+  assert.equal(h.records.workspaceWrites.length, 0);
+});
+
+test("a persisted specialist Risk review receipt for another deliverable is rejected", async () => {
+  const h = makeHarness({
+    riskReview: async (input) => ({
+      persisted: true,
+      reviewerAgentId: "risk-auditor",
+      passed: true,
+      status: "passed",
+      accountId: input.accountId,
+      taskId: input.task.taskId,
+      traceId: input.task.traceId,
+      executionRunId: input.task.executionRunId,
+      specialistId: input.specialistId,
+      bindingId: input.bindingId,
+      deliverableHash: "sha256:" + "9".repeat(64),
+      reviewOutputHash: "sha256:" + "3".repeat(64),
+      toolInvocationReceiptIds: [...input.toolInvocationReceiptIds],
+      receiptId: "wrong-deliverable-risk-review",
     }),
   });
   const { bound, step } = await bindDefault(h);
