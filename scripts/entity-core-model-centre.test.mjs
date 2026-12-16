@@ -975,3 +975,126 @@ test("owner Quant receipts bind the Risk model invocation separately from the Ri
   assert.match(chat, /reviewerInvocationId: complexRiskModelInvocation\.invocationId/);
   assert.match(chat, /reviewerOutputHash: complexRiskModelInvocation\.outputHash/);
 });
+
+import {
+  createEntityCoreDeviceCapabilityProfiler,
+  readBrowserDeviceCapabilitySnapshot,
+  ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA,
+} from "../src/entity-core-device-capability-profile.mjs";
+
+test("device capability profile records bounded observations and explicit unknowns", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => new Date("2026-12-16T12:00:00.000Z"),
+    readSnapshot: () => ({
+      source: "test-browser-adapter",
+      runtime: { applicationVersion: "1.2.3", runtimeName: "browser", runtimeVersion: "unknown" },
+      registeredCapabilities: ["entity.research.read", "entity.research.read", "../unsafe"],
+      browserFeatures: { webgpu: true, indexeddb: false },
+      permissions: { camera: "prompt", microphone: "granted", "clipboard-read": "invalid" },
+      resources: {
+        hardwareConcurrency: 4,
+        approximateDeviceMemoryGiB: 2,
+        storageQuotaBytes: 1000000,
+        storageUsageBytes: 200000,
+        gpu: "available",
+      },
+      network: { online: true, effectiveType: "4g", saveData: false },
+      runtimeHealth: { status: "healthy", probeDurationMs: 12.5, sampleCount: 3 },
+    }),
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.schema, ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA);
+  assert.equal(profile.capturedAt, "2026-12-16T12:00:00.000Z");
+  assert.deepEqual(profile.capabilities.registered, ["entity.research.read"]);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, 2);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.confidence, "approximate");
+  assert.equal(profile.capabilities.permissions.camera.value, "prompt");
+  assert.equal(profile.capabilities.permissions["clipboard-read"].value, null);
+  assert.equal(profile.capabilities.permissions["clipboard-read"].confidence, "unknown");
+  assert.equal(profile.runtime.runtimeVersion.value, "unknown");
+  assert.equal(profile.runtime.runtimeVersion.confidence, "unknown");
+  assert.equal(profile.runtimeHealth.probeDurationMs.value, 12.5);
+});
+
+test("device profiler fails closed to unknown values when APIs are absent or malformed", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => ({
+      resources: { hardwareConcurrency: 0, approximateDeviceMemoryGiB: 1e9, storageQuotaBytes: -1, gpu: "maybe" },
+      network: { online: "yes", effectiveType: "5g" },
+      runtimeHealth: { status: "perfect", probeDurationMs: Infinity, sampleCount: -2 },
+    }),
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, null);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, null);
+  assert.equal(profile.resources.storageQuotaBytes.value, null);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.network.online.value, null);
+  assert.equal(profile.network.effectiveType.value, null);
+  assert.equal(profile.runtimeHealth.status.value, null);
+  assert.equal(profile.runtimeHealth.probeDurationMs.value, null);
+  assert.equal(profile.runtimeHealth.sampleCount.value, null);
+  assert.equal(profile.resources.gpu.confidence, "unknown");
+});
+
+test("device profiler records API failure as unknown instead of inventing a device profile", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: async () => { throw new Error("unsupported browser API"); },
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, null);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.network.online.value, null);
+  assert.equal(profile.runtimeHealth.status.value, null);
+});
+
+test("browser capability adapter uses feature detection only and leaves unsupported APIs unknown", async () => {
+  const snapshot = await readBrowserDeviceCapabilitySnapshot({
+    navigatorObject: {
+      hardwareConcurrency: 2,
+      deviceMemory: 1,
+      onLine: true,
+      storage: { estimate: async () => ({ quota: 5000000, usage: 100000 }) },
+      connection: { effectiveType: "3g", saveData: true },
+      gpu: undefined,
+      indexedDB: {},
+    },
+    applicationVersion: "1.0.0",
+  });
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => snapshot,
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.runtime.applicationVersion.value, "1.0.0");
+  assert.equal(profile.resources.hardwareConcurrency.value, 2);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, 1);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.capabilities.browserFeatures.webgpu.value, false);
+  assert.equal(profile.runtimeHealth.status.value, null);
+  assert.equal(profile.runtimeHealth.status.confidence, "unknown");
+  assert.equal(profile.network.effectiveType.value, "3g");
+  assert.equal(profile.network.saveData.value, true);
+});
+
+test("browser storage probe failure preserves independent capability observations", async () => {
+  const snapshot = await readBrowserDeviceCapabilitySnapshot({
+    navigatorObject: {
+      hardwareConcurrency: 4,
+      onLine: true,
+      storage: { estimate: async () => { throw new Error("storage estimate unavailable"); } },
+    },
+  });
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => snapshot,
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, 4);
+  assert.equal(profile.resources.storageQuotaBytes.value, null);
+  assert.equal(profile.resources.storageQuotaBytes.confidence, "unknown");
+  assert.equal(profile.network.online.value, true);
+  assert.equal(profile.runtimeHealth.status.value, null);
+});
