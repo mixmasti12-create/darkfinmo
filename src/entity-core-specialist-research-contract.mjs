@@ -97,10 +97,9 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
     && new Set(receiptIds).size === receiptIds.length
     && resultReceiptIds.length === receiptIds.length
     && resultReceiptIds.every((id, index) => id === receiptIds[index]);
-  const toolOutputMatchesDeliverable = toolOutputSources.length === normalized.sources.length
-    && toolOutputSources.every((item, index) =>
-      safeHttpsUrl(item?.url) === normalized.sources[index]?.url
-      && item?.title === normalized.sources[index]?.title);
+  const toolOutputMatchesDeliverable = toolOutputSources.length >= normalized.sources.length
+    && normalized.sources.every((source) => toolOutputSources.some((item) =>
+      safeHttpsUrl(item?.url) === source.url && item?.title === source.title));
   const sourceCountValid = normalized.sources.length >= 1
     && normalized.sources.length <= MAX_SPECIALIST_RESEARCH_SOURCES
     && normalized.invalidCount === 0;
