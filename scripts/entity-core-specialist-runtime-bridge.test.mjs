@@ -610,6 +610,43 @@ test("a changed signed-in owner account invalidates an existing runtime binding"
   assert.equal(h.records.toolCalls.length, 0);
 });
 
+test("an owner account switch during an in-flight specialist tool blocks result attachment and review", async () => {
+  let h;
+  let synthesisCalls = 0;
+  h = makeHarness({
+    tools: {
+      invoke: async (input) => {
+        h.records.toolCalls.push(input);
+        h.setAccount("00000000-0000-4000-8000-000000000002");
+        return { items: [{ title: "A result from the former owner context", url: "https://example.org/source" }] };
+      },
+    },
+    synthesize: async () => {
+      synthesisCalls += 1;
+      return {
+        summary: "Must not publish after account switching.",
+        result: { findings: ["Blocked."] },
+        memoryEntries: [],
+        workspaceEntries: [],
+      };
+    },
+  });
+  const { bound, step } = await bindDefault(h);
+
+  await assert.rejects(
+    bound.executor({ task: TASK, step }),
+    /Owner account changed while a specialist tool was executing/,
+  );
+
+  assert.equal(h.records.toolCalls.length, 1, "The account switch must occur while the permitted tool is in flight.");
+  assert.equal(h.records.reservations.length, 1, "The durable invocation budget must be reserved before tool execution.");
+  assert.equal(h.records.invocations.length, 0, "A result from the prior owner context must not receive an attachable success receipt.");
+  assert.equal(synthesisCalls, 0, "Commander-facing specialist synthesis must not receive cross-account results.");
+  assert.equal(h.records.reviews.length, 0, "Risk review must not run after the owner context changes.");
+  assert.equal(h.records.memoryWrites.length, 0, "No specialist memory may be written after the account switch.");
+  assert.equal(h.records.workspaceWrites.length, 0, "No specialist workspace may be written after the account switch.");
+});
+
 test("wall-time and expiry budgets stop work before a result can be reviewed or published", async () => {
   const h = makeHarness();
   const { specialist, bound, step } = await bindDefault(h);
