@@ -1,3 +1,39 @@
+# DarkFinMo continuation checkpoint — verified mainline checkpoint — 16 December 2026
+
+**Document:** `docs/CONTINUATION_CHECKPOINT.md`  
+**Repository:** `mixmasti12-create/darkfinmo`  
+**Verified GitHub main at this checkpoint:** `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b`  
+**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint supersedes the older mainline and open-PR status claims below; earlier dated sections are retained as history.
+
+## Merged implementation since the 15 December checkpoint
+
+- **PR #697 — task-scoped specialist persistence:** merged as `33c961b03d11075076934ce850f99f5c0561a31a`. Adds the bounded owner-bound specialist registry, task/trace/run lineage, durable invocation reservations and tool receipts, and task-ephemeral private memory/workspace with retirement and purge. Its exact-head CI, browser, owner-review, real-source/Evolution and CircleCI checks passed before merge.
+- **PR #700 — Universal Agent owner identity:** merged as `e596042a6a5f2c4560102df1553bee382f9af3fe`. Propagates the authenticated canonical owner account into root and child Universal Agent task envelopes. Its exact-head checks, including the rerun owner-review browser acceptance, passed before merge.
+- **PR #701 — specialist host-adapter exposure:** merged as `ee1c8f7d2d29a18153abea90e03ea963d38a8d55`. Exposes the existing owner-bound specialist persistence adapter from the Universal Agent capability dispatcher; it does not register or execute dynamic specialists in live chat. Exact-head repository CI, browser smoke and CircleCI passed before merge.
+- **PR #702 — durable specialist Risk review receipts:** merged as `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b`. Adds a bounded task/binding-scoped ledger for pass/fail Risk review receipts, exact deliverable and review digests, and references to successful tool receipts. The specialist bridge now rejects an unpersisted, mismatched, or failed Risk result before publication. Exact-head DarkFinMo CI (including the isolated Agent OS Function package), browser/workspace/account suite and CircleCI passed before merge.
+
+## Current verification state
+
+For main `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b`, the post-merge GitHub push workflows were still running when this checkpoint was written: DarkFinMo CI (run `49721935041`) and Data Studio / ML Workbench / Scientist Lab / Forecast Intelligence browser smoke (run `49721935002`). The GitLab backup mirror (run `49721935053`) and CircleCI `ci/circleci: verify` had passed. Do not mark the post-merge mainline acceptance complete until the remaining exact-SHA checks finish successfully.
+
+## Production deployment evidence
+
+The production service is still configured as the existing Free Singapore Render web service, one instance, `main` branch, `autoDeploy=yes`, and `autoDeployTrigger=checksPass`. The last deployment with an explicit `live` status and `deploy_ended: succeeded` evidence is commit `aa2f67242c46c0789e69a654a3d3e0f90d81c774` (deployment `dep-dcfom9qfngtc73fn2ns0`, 14 December 2026).
+
+Render created deployment `dep-dch1fa5bedkc73c846v0` for #701's commit `ee1c8f7d2d29a18153abea90e03ea963d38a8d55`. Its build succeeded, its release manifest recorded that exact commit, the built-server smoke passed, and the new application process started listening on port 10000 on 16 December. However, the Render deploy API still reported `update_in_progress` and no successful `deploy_ended` event was available at this checkpoint. The later current main commit `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b` had no verified production deployment record yet. **Do not claim current main is live** until Render confirms a successful deployment for the exact main SHA.
+
+## Acceptance state and next implementation
+
+P0 answer-first chat presentation and bounded free/public search response handling are already implemented in the earlier merged work (PRs #691 and #692). This does not establish that every search provider is always available or that source retrieval/hash integrity proves factual truth.
+
+The four specialist PRs above establish persistence, owner identity, adapter reachability and durable Risk-receipt structure. **They do not yet connect the specialist factory/runtime bridge to live Entity Core chat/Commander dispatch.** There is no accepted proof yet that a normal owner chat request dynamically creates, assigns, executes, independently reviews and retires a temporary specialist end-to-end. P3 remains incomplete.
+
+Next: add a separately reviewed, website-native Commander integration through the existing Universal Agent Runtime. Instantiate only reviewed templates when a typed plan proves a capability gap; bind only currently registered tools within the template permission ceiling; keep per-invocation owner authorization, task/run lineage, quotas, deadline/cancellation and Risk veto; create bounded child-task records; and retire/purge on every terminal path. Reuse the existing public-research/Data Scout and Risk verification contracts—do not build a duplicate search or reviewer subsystem. Do not label metadata or digest checks as proof that source claims are true. Add browser acceptance for one bounded non-finance specialist mission, negative paths, cancellation, expiry, account switch, reload/recovery, Risk veto and idempotent retirement.
+
+The six permanent employees remain unchanged. Evolution remains owner-triggered and advisory. The signed-in owner production session remains the final acceptance phase. L3/L4 autonomy, hosted workers and recurring schedules remain uncommissioned. No paid fallback, real-money trading or paper-trading workflow is introduced.
+
+---
+
 ## Verified production release and Entity Core chat-result update — 14 December 2026
 
 **Verified application-source release:** `2abad9b6c4c9abc0077e350c2e6d1626329a64cf` (PR #691).
