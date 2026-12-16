@@ -1582,17 +1582,26 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
     specialists: runtimeState.specialists,
     memory: runtimeState.memory,
     workspaces: runtimeState.workspaces,
-    riskReview: async (input) => ({
-      reviewerAgentId: "risk-auditor",
-      passed: true,
-      accountId: input.accountId,
-      taskId: input.task.taskId,
-      traceId: input.task.traceId,
-      executionRunId: input.task.executionRunId,
-      specialistId: input.specialistId,
-      bindingId: input.bindingId,
-      receiptId: "risk-review-specialist-1",
-    }),
+    riskReview: async (input) => {
+      const reviewInput = {
+        accountId: input.accountId,
+        specialistId: input.specialistId,
+        bindingId: input.bindingId,
+        taskBinding: input.taskBinding,
+        reviewerAgentId: input.reviewerAgentId,
+        status: "passed",
+        deliverableHash: input.deliverableHash,
+        toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+        summary: "Risk Auditor checked the exact deliverable, allowed source scope, and successful tool-receipt lineage.",
+        reviewChecks: [
+          { checkId: "deliverable_digest_bound", status: "passed" },
+          { checkId: "tool_receipt_lineage_valid", status: "passed" },
+          { checkId: "scope_and_limitations_preserved", status: "passed" },
+        ],
+      };
+      const receipt = await runtimeState.specialists.recordRiskReview(reviewInput);
+      return { ...receipt, passed: receipt.status === "passed" };
+    },
     now: () => new Date("2026-12-15T00:01:00.000Z"),
   });
 
@@ -1641,7 +1650,8 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
     },
   });
   assert.equal(output.specialistId, specialist.specialistId);
-  assert.equal(output.riskReviewReceiptId, "risk-review-specialist-1");
+  assert.equal(typeof output.riskReviewReceiptId, "string");
+  assert.match(output.riskReviewOutputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(output.toolInvocationReceiptIds.length, 1);
 
   const stored = h.getState();
@@ -1653,8 +1663,19 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
   assert.equal(stored.taskScopedSpecialists[0].invocationCount, 1);
   assert.equal(stored.taskScopedSpecialists[0].toolReceipts.length, 1);
   assert.match(stored.taskScopedSpecialists[0].toolReceipts[0].outputHash, /^sha256:/);
+  assert.equal(stored.taskScopedSpecialists[0].riskReviews.length, 1);
+  const persistedRiskReview = stored.taskScopedSpecialists[0].riskReviews[0];
+  assert.equal(persistedRiskReview.receiptId, output.riskReviewReceiptId);
+  assert.equal(persistedRiskReview.status, "passed");
+  assert.equal(persistedRiskReview.reviewerAgentId, "risk-auditor");
+  assert.match(persistedRiskReview.deliverableHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(persistedRiskReview.reviewOutputHash, output.riskReviewOutputHash);
+  assert.deepEqual(persistedRiskReview.toolInvocationReceiptIds, output.toolInvocationReceiptIds);
+  assert.match(persistedRiskReview.toolInvocationReceiptRefs[0].outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(stored).includes("Tool result must be hashed"), false,
     "raw tool output is not retained in the specialist registry");
+  assert.equal(JSON.stringify(stored).includes("A source-backed temporary specialist deliverable."), false,
+    "the raw specialist deliverable is represented by a digest, not copied into the Risk review ledger");
 
   const memories = await runtimeState.memory.read({
     accountId: SPECIALIST_ACCOUNT,
@@ -1685,11 +1706,76 @@ test("task-scoped specialist factory and runtime bridge persist owner-bound iden
   assert.equal(exhausted.accepted, false, "the persisted invocation budget cannot be reset by re-entering the adapter");
   assert.equal(h.getState().taskScopedSpecialists[0].invocationCount, 1);
 
+  const reviewReplay = await runtimeState.specialists.recordRiskReview({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: registration.bindingId,
+    taskBinding: specialist.taskBinding,
+    reviewerAgentId: "risk-auditor",
+    status: "passed",
+    deliverableHash: persistedRiskReview.deliverableHash,
+    toolInvocationReceiptIds: output.toolInvocationReceiptIds,
+    summary: persistedRiskReview.summary,
+    reviewChecks: persistedRiskReview.reviewChecks,
+  });
+  assert.equal(reviewReplay.replayed, true, "identical Risk review retries reuse the exact persisted receipt");
+  assert.equal(reviewReplay.receiptId, output.riskReviewReceiptId);
+  await assert.rejects(
+    () => runtimeState.specialists.recordRiskReview({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      bindingId: registration.bindingId,
+      taskBinding: specialist.taskBinding,
+      reviewerAgentId: "risk-auditor",
+      status: "passed",
+      deliverableHash: persistedRiskReview.deliverableHash,
+      toolInvocationReceiptIds: output.toolInvocationReceiptIds,
+      summary: "A conflicting review summary for the same deliverable.",
+      reviewChecks: persistedRiskReview.reviewChecks,
+    }),
+    /conflicting specialist Risk review retry/,
+  );
+  const failedReview = await runtimeState.specialists.recordRiskReview({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: registration.bindingId,
+    taskBinding: specialist.taskBinding,
+    reviewerAgentId: "risk-auditor",
+    status: "failed",
+    deliverableHash: "sha256:" + "f".repeat(64),
+    toolInvocationReceiptIds: output.toolInvocationReceiptIds,
+    summary: "Risk Auditor rejected an alternate specialist deliverable with an unsupported finding.",
+    reviewChecks: [{ checkId: "finding_supported_by_receipt", status: "failed" }],
+  });
+  assert.equal(failedReview.passed, false);
+  assert.equal(failedReview.status, "failed",
+    "a veto must be persisted as a first-class negative Risk review receipt");
+
+  h.setAccount("88888888-8888-4888-8888-888888888888");
+  await assert.rejects(
+    () => runtimeState.specialists.recordRiskReview({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      bindingId: registration.bindingId,
+      taskBinding: specialist.taskBinding,
+      reviewerAgentId: "risk-auditor",
+      status: "passed",
+      deliverableHash: persistedRiskReview.deliverableHash,
+      toolInvocationReceiptIds: output.toolInvocationReceiptIds,
+      summary: persistedRiskReview.summary,
+      reviewChecks: persistedRiskReview.reviewChecks,
+    }),
+    /currently signed-in account/,
+  );
+  h.setAccount(SPECIALIST_ACCOUNT);
+
   const retired = await bridge.retireForTask(SPECIALIST_TASK.taskId, "completed");
   assert.equal(retired.length, 1);
   assert.equal(retired[0].retired, true);
   assert.equal(h.getState().taskScopedSpecialists[0].retired, true);
   assert.equal(h.getState().taskScopedSpecialists[0].binding.status, "disabled");
+  assert.equal(h.getState().taskScopedSpecialists[0].riskReviews.length, 2,
+    "passing and failed Risk audit receipts are retained after ephemeral data purge");
   assert.equal(h.getState().taskScopedSpecialistMemory.length, 0);
   assert.equal(h.getState().taskScopedSpecialistWorkspaces.length, 0);
   assert.deepEqual(bridge.getExecutorIds(), []);

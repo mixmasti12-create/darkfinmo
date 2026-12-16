@@ -23,6 +23,7 @@ export function createEntityCoreAgentStateAdapters(options: {
       persistBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
       reserveToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
       recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      recordRiskReview(input: Record<string, unknown>): Promise<Record<string, unknown>>;
       disableBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
       retire(input: Record<string, unknown>): Promise<Record<string, unknown>>;
       retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;

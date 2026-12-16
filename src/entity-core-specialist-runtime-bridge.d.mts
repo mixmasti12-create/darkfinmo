@@ -198,15 +198,34 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
     append(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivateStoreReceipt>;
     purge(input: Record<string, unknown>): Promise<EntityCoreSpecialistPrivatePurgeReceipt>;
   };
-  riskReview(input: Record<string, unknown>): Promise<{
-    reviewerAgentId: "risk-auditor" | string;
+  riskReview(input: {
+    accountId: string;
+    reviewerAgentId: "risk-auditor";
+    specialistId: string;
+    bindingId: string;
+    taskBinding: EntityCoreTaskScopedSpecialist["taskBinding"];
+    task: UniversalEntityTask;
+    step: UniversalEntityExecutionStep;
+    specialist: EntityCoreTaskScopedSpecialist;
+    plan: { summary: string; toolCalls: Array<{ toolContractId: string; input: Record<string, unknown> }> };
+    toolResults: Array<{ toolContractId: string; invocationReceiptId: string; output: Record<string, unknown> }>;
+    toolInvocationReceiptIds: string[];
+    deliverable: { summary: string; result: Record<string, unknown> };
+    deliverableHash: string;
+  }): Promise<{
+    persisted: true;
+    reviewerAgentId: "risk-auditor";
     passed: boolean;
+    status: "passed" | "failed";
     accountId: string;
     taskId: string;
     traceId: string;
     executionRunId: string;
     specialistId: string;
     bindingId: string;
+    deliverableHash: string;
+    reviewOutputHash: string;
+    toolInvocationReceiptIds: string[];
     receiptId: string;
   }>;
   now?: () => Date;

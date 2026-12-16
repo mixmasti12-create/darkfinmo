@@ -5,7 +5,9 @@ const MAX_SPECIALISTS = 500;
 const MAX_ACTIVE_PER_TASK = 3;
 const MAX_PRIVATE_ENTRIES = 6;
 const MAX_TOOL_RECEIPTS = 6;
+const MAX_RISK_REVIEWS = 6;
 const MAX_TOOL_CONTRACTS = 12;
+const SHA256_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const MAX_RECORD_BYTES = 24_000;
 const SENSITIVE_VALUE = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
 
@@ -97,7 +99,10 @@ function findSpecialistRecord(state, accountId, specialistId) {
     || !Number.isSafeInteger(record.invocationCount)
     || record.invocationCount < 0
     || !Array.isArray(record.reservations)
-    || !Array.isArray(record.toolReceipts)) {
+    || !Array.isArray(record.toolReceipts)
+    || (record.riskReviews !== undefined
+      && (!Array.isArray(record.riskReviews) || record.riskReviews.length > MAX_RISK_REVIEWS
+        || record.riskReviews.some((item) => !validateRiskReviewShape(item))))) {
     throw new Error("The persisted specialist registry record failed validation.");
   }
   return record;
@@ -128,6 +133,48 @@ function validateReservationShape(item) {
     && ["reserved", "succeeded", "failed", "interrupted"].includes(item.status)
     && typeof item.expiresAt === "string"
     && Number.isFinite(Date.parse(item.expiresAt));
+}
+
+function validateRiskReviewShape(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)
+    || typeof item.receiptId !== "string" || !item.receiptId.trim()
+    || typeof item.accountId !== "string" || !ACCOUNT_UUID.test(item.accountId)
+    || typeof item.specialistId !== "string" || !item.specialistId.trim()
+    || typeof item.bindingId !== "string" || !item.bindingId.trim()
+    || typeof item.taskId !== "string" || !item.taskId.trim()
+    || typeof item.traceId !== "string" || !item.traceId.trim()
+    || typeof item.executionRunId !== "string" || !item.executionRunId.trim()
+    || item.reviewerAgentId !== "risk-auditor"
+    || item.reviewType !== "specialist-deliverable-integrity"
+    || !["passed", "failed"].includes(item.status)
+    || !SHA256_DIGEST.test(item.deliverableHash ?? "")
+    || !SHA256_DIGEST.test(item.reviewOutputHash ?? "")
+    || typeof item.summary !== "string" || !item.summary.trim() || item.summary.length > 800
+    || typeof item.recordedAt !== "string" || !Number.isFinite(Date.parse(item.recordedAt))
+    || !Array.isArray(item.toolInvocationReceiptIds)
+    || item.toolInvocationReceiptIds.length < 1
+    || item.toolInvocationReceiptIds.length > MAX_TOOL_RECEIPTS
+    || new Set(item.toolInvocationReceiptIds).size !== item.toolInvocationReceiptIds.length
+    || !Array.isArray(item.toolInvocationReceiptRefs)
+    || item.toolInvocationReceiptRefs.length !== item.toolInvocationReceiptIds.length
+    || !Array.isArray(item.reviewChecks)
+    || item.reviewChecks.length < 1
+    || item.reviewChecks.length > 16) return false;
+  if (item.toolInvocationReceiptIds.some((id) => typeof id !== "string" || !id.trim())
+    || item.toolInvocationReceiptRefs.some((receipt, index) =>
+      !receipt || typeof receipt !== "object" || Array.isArray(receipt)
+      || receipt.receiptId !== item.toolInvocationReceiptIds[index]
+      || !SHA256_DIGEST.test(receipt.outputHash ?? "")
+      || typeof receipt.toolContractId !== "string" || !receipt.toolContractId.trim()
+      || !Number.isSafeInteger(receipt.invocationCount) || receipt.invocationCount < 1)) return false;
+  if (item.reviewChecks.some((check) =>
+    !check || typeof check !== "object" || Array.isArray(check)
+    || typeof check.checkId !== "string" || !/^[a-z][a-z0-9_]{0,79}$/.test(check.checkId)
+    || !["passed", "failed", "not_applicable"].includes(check.status))) return false;
+  if (new Set(item.reviewChecks.map((check) => check.checkId)).size !== item.reviewChecks.length) return false;
+  if (item.status === "passed" && item.reviewChecks.some((check) => check.status !== "passed")) return false;
+  if (item.status === "failed" && !item.reviewChecks.some((check) => check.status === "failed")) return false;
+  return true;
 }
 
 function receiptId(makeId) {
@@ -243,6 +290,7 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
         invocationCount: 0,
         reservations: [],
         toolReceipts: [],
+        riskReviews: [],
         retired: false,
         createdAt,
         updatedAt: createdAt,
@@ -456,6 +504,201 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
     });
     if (!acknowledgement) throw new Error("Specialist tool receipt was not durably acknowledged.");
     if (await currentAccount() !== accountId) throw new Error("Owner account changed while recording a specialist tool receipt.");
+    return acknowledgement;
+  }
+
+  /**
+   * Persist a task-scoped Risk Auditor verdict for one exact specialist
+   * deliverable. Raw deliverables and tool output are never copied here:
+   * only the deliverable digest, the review digest, bounded checks and links
+   * to already-persisted successful tool receipts are retained.
+   */
+  async function recordRiskReview(input = {}) {
+    const accountId = await ownerFor(input.accountId);
+    const specialistId = requiredText(input.specialistId, "Specialist ID", 150);
+    const binding = normalizeTaskBinding(input.taskBinding);
+    const bindingId = requiredText(input.bindingId, "Binding ID", 180);
+    if (input.reviewerAgentId !== "risk-auditor") {
+      throw new Error("Task-scoped specialist publication requires the canonical Risk Auditor reviewer.");
+    }
+    const status = input.status;
+    if (!["passed", "failed"].includes(status)) {
+      throw new Error("Specialist Risk review status must be passed or failed.");
+    }
+    const deliverableHash = requiredText(input.deliverableHash, "Specialist deliverable hash", 80);
+    if (!SHA256_DIGEST.test(deliverableHash)) {
+      throw new Error("Specialist Risk review requires the SHA-256 digest of the exact deliverable.");
+    }
+    const toolInvocationReceiptIds = input.toolInvocationReceiptIds;
+    if (!Array.isArray(toolInvocationReceiptIds)
+      || toolInvocationReceiptIds.length < 1
+      || toolInvocationReceiptIds.length > MAX_TOOL_RECEIPTS) {
+      throw new Error("Specialist Risk review requires one to six exact tool receipt references.");
+    }
+    const receiptIds = toolInvocationReceiptIds.map((id) =>
+      requiredText(id, "Specialist tool receipt reference", 180));
+    if (new Set(receiptIds).size !== receiptIds.length) {
+      throw new Error("Specialist Risk review cannot contain duplicate tool receipt references.");
+    }
+    const summary = assertPrivateText(input.summary, "Risk review summary", 800);
+    if (!Array.isArray(input.reviewChecks) || input.reviewChecks.length < 1 || input.reviewChecks.length > 16) {
+      throw new Error("Specialist Risk review requires one to sixteen bounded deterministic review checks.");
+    }
+    const reviewChecks = input.reviewChecks.map((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)
+        || typeof item.checkId !== "string"
+        || !/^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+        || !["passed", "failed", "not_applicable"].includes(item.status)) {
+        throw new Error("Specialist Risk review check " + (index + 1) + " is malformed.");
+      }
+      return { checkId: item.checkId, status: item.status };
+    });
+    if (new Set(reviewChecks.map((item) => item.checkId)).size !== reviewChecks.length) {
+      throw new Error("Specialist Risk review check IDs must be unique.");
+    }
+    if (status === "passed" && reviewChecks.some((item) => item.status !== "passed")) {
+      throw new Error("A passing specialist Risk review requires every deterministic check to pass.");
+    }
+    if (status === "failed" && !reviewChecks.some((item) => item.status === "failed")) {
+      throw new Error("A failed specialist Risk review requires at least one failed deterministic check.");
+    }
+
+    const createdReceiptId = requiredText(options.makeId("specialist-risk-review"), "Risk review receipt ID", 180);
+    let acknowledgement = null;
+    let reviewOutputHash = null;
+
+    await options.updateState(async (state) => {
+      assertTask(state, accountId, binding, true);
+      const record = findSpecialistRecord(state, accountId, specialistId);
+      if (record.retired || !record.binding || record.binding.status !== "enabled"
+        || record.binding.bindingId !== bindingId
+        || !sameBinding(record.specialist.taskBinding, binding)
+        || Date.parse(record.binding.validUntil) <= options.now().getTime()) {
+        throw new Error("Specialist Risk review does not match a live owner/task-bound runtime binding.");
+      }
+      const storedReceipts = Array.isArray(record.toolReceipts) ? record.toolReceipts : [];
+      const bindingReceipts = storedReceipts.filter((item) =>
+        item.bindingId === bindingId
+        && item.accountId === accountId
+        && item.specialistId === specialistId
+        && item.taskId === binding.taskId
+        && item.traceId === binding.traceId
+        && item.executionRunId === binding.executionRunId);
+      const matchedReceipts = bindingReceipts.filter((item) => receiptIds.includes(item.receiptId));
+      if (matchedReceipts.length !== receiptIds.length
+        || bindingReceipts.length !== receiptIds.length
+        || matchedReceipts.some((item) => item.status !== "succeeded"
+          || !SHA256_DIGEST.test(item.outputHash ?? ""))) {
+        throw new Error("Specialist Risk review must reference every exact successful tool receipt for its binding and no others.");
+      }
+      const toolInvocationReceiptRefs = receiptIds.map((receiptId) => {
+        const receipt = matchedReceipts.find((item) => item.receiptId === receiptId);
+        return {
+          receiptId,
+          outputHash: receipt.outputHash,
+          toolContractId: receipt.toolContractId,
+          invocationCount: receipt.invocationCount,
+        };
+      });
+      const reviewMaterial = {
+        accountId,
+        specialistId,
+        bindingId,
+        taskBinding: binding,
+        reviewerAgentId: "risk-auditor",
+        reviewType: "specialist-deliverable-integrity",
+        status,
+        deliverableHash,
+        toolInvocationReceiptRefs,
+        summary,
+        reviewChecks,
+      };
+      reviewOutputHash = await sha256(stableJson(reviewMaterial), "Risk review output");
+      const existingReviews = record.riskReviews ?? [];
+      if (existingReviews.some((item) => item.receiptId === createdReceiptId)) {
+        throw new Error("Specialist Risk review receipt ID collided with an existing durable review receipt.");
+      }
+      const duplicate = existingReviews.find((item) =>
+        item.bindingId === bindingId
+        && item.deliverableHash === deliverableHash
+        && item.reviewerAgentId === "risk-auditor");
+      if (duplicate) {
+        if (duplicate.reviewOutputHash !== reviewOutputHash
+          || duplicate.status !== status
+          || duplicate.toolInvocationReceiptIds.length !== receiptIds.length
+          || duplicate.toolInvocationReceiptIds.some((id, index) => id !== receiptIds[index])) {
+          throw new Error("Entity Core refuses a conflicting specialist Risk review retry for the same deliverable.");
+        }
+        acknowledgement = {
+          persisted: true,
+          replayed: true,
+          accountId,
+          specialistId,
+          bindingId,
+          taskId: binding.taskId,
+          traceId: binding.traceId,
+          executionRunId: binding.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          passed: duplicate.status === "passed",
+          status: duplicate.status,
+          deliverableHash: duplicate.deliverableHash,
+          reviewOutputHash: duplicate.reviewOutputHash,
+          toolInvocationReceiptIds: [...duplicate.toolInvocationReceiptIds],
+          receiptId: duplicate.receiptId,
+        };
+        return state;
+      }
+      if (existingReviews.length >= MAX_RISK_REVIEWS) {
+        throw new Error("The bounded specialist Risk review ledger is full; no prior audit receipt was deleted.");
+      }
+      const recordedAt = nowIso();
+      const reviewReceipt = {
+        receiptId: createdReceiptId,
+        accountId,
+        specialistId,
+        bindingId,
+        taskId: binding.taskId,
+        traceId: binding.traceId,
+        executionRunId: binding.executionRunId,
+        reviewerAgentId: "risk-auditor",
+        reviewType: "specialist-deliverable-integrity",
+        status,
+        deliverableHash,
+        reviewOutputHash,
+        toolInvocationReceiptIds: receiptIds,
+        toolInvocationReceiptRefs,
+        summary,
+        reviewChecks,
+        recordedAt,
+      };
+      const nextRecord = {
+        ...record,
+        riskReviews: [...existingReviews, reviewReceipt],
+        updatedAt: recordedAt,
+      };
+      const records = taskScopedRecords(state).map((item) => item === record ? nextRecord : item);
+      acknowledgement = {
+        persisted: true,
+        replayed: false,
+        accountId,
+        specialistId,
+        bindingId,
+        taskId: binding.taskId,
+        traceId: binding.traceId,
+        executionRunId: binding.executionRunId,
+        reviewerAgentId: "risk-auditor",
+        passed: status === "passed",
+        status,
+        deliverableHash,
+        reviewOutputHash,
+        toolInvocationReceiptIds: receiptIds,
+        receiptId: createdReceiptId,
+      };
+      return { ...state, taskScopedSpecialists: records };
+    });
+
+    if (!acknowledgement) throw new Error("Specialist Risk review was not durably acknowledged.");
+    if (await currentAccount() !== accountId) throw new Error("Owner account changed while persisting the specialist Risk review.");
     return acknowledgement;
   }
 
@@ -726,6 +969,7 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       persistBinding,
       reserveToolInvocation,
       recordToolInvocation,
+      recordRiskReview,
       disableBinding,
       retire: (input) => retireSpecialistRecord(input, true),
       retireSpecialist: async (input) => retireSpecialistRecord({
