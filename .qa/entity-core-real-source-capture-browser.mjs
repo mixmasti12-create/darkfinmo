@@ -63,6 +63,7 @@ await page.addInitScript(() => {
     constructor() {
       super();
       this.closed = false;
+      this.streams = new Map();
     }
 
     postMessage(message) {
@@ -75,6 +76,53 @@ await page.addInitScript(() => {
 
       window.setTimeout(() => {
         if (message?.type === "darkfinmo-browser-model-load") {
+          respond(null);
+          return;
+        }
+        if (message?.kind === "chatCompletionStreamInit") {
+          const streamId = message.content?.streamId;
+          const messages = message.content?.request?.messages ?? [];
+          const system = messages.find((item) => item.role === "system")?.content ?? "";
+          if (typeof streamId !== "string"
+            || !system.includes("You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.")) {
+            respond("Unexpected streaming model request in the synthetic browser fixture.");
+            return;
+          }
+          this.streams.set(streamId, {
+            chunk: {
+              choices: [{
+                delta: {
+                  content: JSON.stringify({
+                    answer: "Synthetic browser acceptance only: the two retrieved test records describe separate hypothetical public-policy leads. Their contents and publisher identities remain unverified. This fixture cannot establish tax eligibility, effective dates, legal interpretation or any real-world policy conclusion.",
+                    needs: [],
+                    followUpQuestion: "",
+                  }),
+                },
+              }],
+              usage: { prompt_tokens: 24, completion_tokens: 48 },
+            },
+          });
+          window.__darkfinmoSpecialistMockCalls.push("public-research-synthesis");
+          respond(null);
+          return;
+        }
+        if (message?.kind === "completionStreamNextChunk") {
+          const streamId = message.content?.streamId;
+          const stream = typeof streamId === "string" ? this.streams.get(streamId) : null;
+          if (stream?.chunk) {
+            const chunk = stream.chunk;
+            stream.chunk = null;
+            respond(chunk);
+          } else {
+            if (typeof streamId === "string") this.streams.delete(streamId);
+            // The pinned worker client treats a non-object response as EOF.
+            respond(undefined);
+          }
+          return;
+        }
+        if (message?.kind === "completionStreamReturn") {
+          const streamId = message.content?.streamId;
+          if (typeof streamId === "string") this.streams.delete(streamId);
           respond(null);
           return;
         }
@@ -136,7 +184,10 @@ await page.addInitScript(() => {
           });
           return;
         }
-        if (message?.kind === "unload") respond(null);
+        if (message?.kind === "unload") {
+          this.streams.clear();
+          respond(null);
+        }
       }, 0);
     }
 
