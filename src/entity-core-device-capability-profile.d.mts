@@ -38,7 +38,6 @@ export type EntityCoreDeviceCapabilityProfile = Readonly<{
 }>;
 export function readBrowserDeviceCapabilitySnapshot(options?: {
   navigatorObject?: Navigator | Record<string, unknown>;
-  performanceObject?: Performance | Record<string, unknown>;
   applicationVersion?: string | null;
 }): Promise<Record<string, unknown>>;
 export function createEntityCoreDeviceCapabilityProfiler(options: {

@@ -37,7 +37,8 @@ function booleanValue(value) {
 
 function readObservation(value, { source, measuredAt, validate, confidence = "observed" }) {
   const normalized = validate(value);
-  return normalized === null ? unknown(source, measuredAt) : observation(normalized, source, measuredAt, confidence);
+  if (normalized === null) return unknown(source, measuredAt);
+  return observation(normalized, source, measuredAt, normalized === "unknown" ? "unknown" : confidence);
 }
 
 function normalizeMap(input, allowedKeys, allowedValues, source, measuredAt) {
@@ -103,15 +104,20 @@ function normalizeSnapshot(snapshot, capturedAt) {
  */
 export async function readBrowserDeviceCapabilitySnapshot({
   navigatorObject = globalThis.navigator,
-  performanceObject = globalThis.performance,
   applicationVersion = null,
 } = {}) {
   const nav = navigatorObject && typeof navigatorObject === "object" ? navigatorObject : {};
-  const storage = nav.storage && typeof nav.storage.estimate === "function"
-    ? await nav.storage.estimate().catch(() => null)
-    : null;
+  let storage = null;
+  if (nav.storage && typeof nav.storage.estimate === "function") {
+    try {
+      const estimate = await nav.storage.estimate();
+      storage = estimate && typeof estimate === "object" ? estimate : null;
+    } catch {
+      // A storage API failure must not erase unrelated capability observations.
+    }
+  }
   const connection = nav.connection && typeof nav.connection === "object" ? nav.connection : null;
-  const gpu = nav.gpu && typeof nav.gpu.requestAdapter === "function" ? "available" : (nav.gpu === undefined ? null : "unavailable");
+  const webgpuApiAvailable = Boolean(nav.gpu && typeof nav.gpu.requestAdapter === "function");
 
   return {
     source: "browser-feature-detection",
@@ -122,7 +128,7 @@ export async function readBrowserDeviceCapabilitySnapshot({
     },
     registeredCapabilities: [],
     browserFeatures: {
-      webgpu: gpu === null ? undefined : gpu === "available",
+      webgpu: webgpuApiAvailable,
       webworkers: typeof globalThis.Worker === "function",
       indexeddb: Boolean(nav.indexedDB ?? globalThis.indexedDB),
       webcrypto: Boolean(globalThis.crypto?.subtle),
@@ -135,7 +141,7 @@ export async function readBrowserDeviceCapabilitySnapshot({
       approximateDeviceMemoryGiB: nav.deviceMemory,
       storageQuotaBytes: storage?.quota,
       storageUsageBytes: storage?.usage,
-      gpu,
+      gpu: undefined,
     },
     network: {
       online: typeof nav.onLine === "boolean" ? nav.onLine : undefined,
@@ -143,7 +149,7 @@ export async function readBrowserDeviceCapabilitySnapshot({
       saveData: connection?.saveData,
     },
     runtimeHealth: {
-      status: performanceObject && typeof performanceObject.now === "function" ? "healthy" : undefined,
+      // Capability API presence is not a runtime-health measurement.
     },
   };
 }

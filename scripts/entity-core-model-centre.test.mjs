@@ -1061,7 +1061,6 @@ test("browser capability adapter uses feature detection only and leaves unsuppor
       gpu: undefined,
       indexedDB: {},
     },
-    performanceObject: { now: () => 1 },
     applicationVersion: "1.0.0",
   });
   const profiler = createEntityCoreDeviceCapabilityProfiler({
@@ -1073,7 +1072,29 @@ test("browser capability adapter uses feature detection only and leaves unsuppor
   assert.equal(profile.resources.hardwareConcurrency.value, 2);
   assert.equal(profile.resources.approximateDeviceMemoryGiB.value, 1);
   assert.equal(profile.resources.gpu.value, null);
-  assert.equal(profile.capabilities.browserFeatures.webgpu.value, null);
+  assert.equal(profile.capabilities.browserFeatures.webgpu.value, false);
+  assert.equal(profile.runtimeHealth.status.value, null);
+  assert.equal(profile.runtimeHealth.status.confidence, "unknown");
   assert.equal(profile.network.effectiveType.value, "3g");
   assert.equal(profile.network.saveData.value, true);
+});
+
+test("browser storage probe failure preserves independent capability observations", async () => {
+  const snapshot = await readBrowserDeviceCapabilitySnapshot({
+    navigatorObject: {
+      hardwareConcurrency: 4,
+      onLine: true,
+      storage: { estimate: async () => { throw new Error("storage estimate unavailable"); } },
+    },
+  });
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => snapshot,
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, 4);
+  assert.equal(profile.resources.storageQuotaBytes.value, null);
+  assert.equal(profile.resources.storageQuotaBytes.confidence, "unknown");
+  assert.equal(profile.network.online.value, true);
+  assert.equal(profile.runtimeHealth.status.value, null);
 });
