@@ -15,6 +15,29 @@ export function createEntityCoreAgentStateAdapters(options: {
   makeId?: (prefix: string) => string;
   getCurrentAccountId?: () => string | null | PromiseLike<string | null>;
 }): {
+  specialistRuntime: {
+    specialists: {
+      load(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      listActive(input: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+      reserveSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      persistBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      reserveToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      disableBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      retire(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+    memory: {
+      read(input: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+      append(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      purge(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+    workspaces: {
+      load(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      append(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      purge(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+  };
   memory: {
     read(input: {
       agentId: EntityCoreAgentId;

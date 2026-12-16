@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentStateAdapters } from "../src/entity-core-agent-state-adapters.mjs";
+import { createEntityCoreSpecialistFactory } from "../src/entity-core-specialist-factory.mjs";
+import { createEntityCoreSpecialistRuntimeBridge } from "../src/entity-core-specialist-runtime-bridge.mjs";
 
 test("state adapters persist per-agent memory and checkpoint data through injected Entity Core storage", async () => {
   let state = createInitialEntityState();
@@ -1445,4 +1447,431 @@ test("cross-task source Risk verification binds exact sibling Data Scout and Ris
   assert.equal(state.executionVerifications.length, 1, "identical cross-task verification retries are idempotent");
   await assert.rejects(() => adapters.verifications.record({ ...input, reviewedTaskId: "unrelated-task" }),
     /Cross-task Risk verification requires two completed-scope sibling children/);
+});
+
+
+const SPECIALIST_ACCOUNT = "77777777-7777-4777-8777-777777777777";
+const SPECIALIST_TASK = Object.freeze({
+  taskId: "entity-specialist-parent-1",
+  traceId: "entity-specialist-trace-1",
+  executionRunId: "entity-specialist-run-1",
+  ownerId: SPECIALIST_ACCOUNT,
+  objective: "Research one bounded public-source question.",
+  capabilityId: "general.public-web-research",
+});
+
+function makeSpecialistStateHarness() {
+  let state = {
+    ...createInitialEntityState(),
+    tasks: [{
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      parentTaskId: null,
+      childTaskIds: [],
+      query: SPECIALIST_TASK.objective,
+      domain: "general",
+      capabilityId: SPECIALIST_TASK.capabilityId,
+      complexity: "standard",
+      status: "running",
+      summary: null,
+      evidenceMemoryIds: [],
+      executionRunId: SPECIALIST_TASK.executionRunId,
+      canonicalTaskId: "canonical-specialist-task-1",
+      canonicalAccountId: SPECIALIST_ACCOUNT,
+      createdAt: "2026-12-15T00:00:00.000Z",
+      updatedAt: "2026-12-15T00:00:00.000Z",
+      completedAt: null,
+    }],
+  };
+  let activeAccountId = SPECIALIST_ACCOUNT;
+  let currentTime = new Date("2026-12-15T00:01:00.000Z");
+  let idSequence = 0;
+  const makeId = (prefix) => prefix + "_" + (++idSequence);
+  const stateAdapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb", message: "persisted in the Entity Core browser store" };
+    },
+    getCurrentAccountId: async () => activeAccountId,
+    now: () => currentTime,
+    makeId,
+  });
+  return {
+    stateAdapters,
+    getState: () => state,
+    setAccount: (value) => { activeAccountId = value; },
+    setNow: (value) => { currentTime = value; },
+    makeId,
+  };
+}
+
+test("task-scoped specialist factory and runtime bridge persist owner-bound identities, receipts and ephemeral private stores", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  const factory = createEntityCoreSpecialistFactory({
+    listRegisteredSkillIds: async () => ["general.public-web-research"],
+    listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+    reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+    retireSpecialist: runtimeState.specialists.retireSpecialist,
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+    makeId: h.makeId,
+  });
+  const specialist = await factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Find official public sources for one defined question.",
+    scope: "Anonymous public sources only. Preserve retrieval timestamps and uncertainty.",
+    limits: { maxToolInvocations: 1 },
+  });
+
+  const contract = {
+    runtime: "entity-core",
+    contractId: "entity-core:public-search",
+    toolId: "public-search",
+    capabilityId: "general.public-web-research",
+    permissionKeys: ["entity.research.read", "entity.evidence.record"],
+    registrationStatus: "enabled",
+    executable: true,
+    inputContractId: "entity-core.specialist-public-search.input.v1",
+    outputContractId: "entity-core.specialist-public-search.output.v1",
+    executorId: "entity-core-public-search",
+    dataBoundary: "Anonymous public HTTP sources only.",
+  };
+  const bridge = createEntityCoreSpecialistRuntimeBridge({
+    getAuthenticatedAccountId: async () => SPECIALIST_ACCOUNT,
+    tools: {
+      listContracts: async ({ accountId }) => {
+        assert.equal(accountId, SPECIALIST_ACCOUNT);
+        return [contract];
+      },
+      invoke: async () => ({
+        items: [{ title: "Tool result must be hashed, not persisted verbatim", url: "https://example.org/public-source" }],
+      }),
+    },
+    authorizeToolInvocation: async (input) => {
+      assert.equal(input.accountId, SPECIALIST_ACCOUNT);
+      assert.deepEqual(input.permissionKeys, contract.permissionKeys);
+      return true;
+    },
+    plan: async () => ({
+      summary: "Use the registered public source capability.",
+      toolCalls: [{ toolContractId: contract.contractId, input: { query: "official public source" } }],
+    }),
+    synthesize: async (input) => {
+      const receiptId = input.toolResults[0].invocationReceiptId;
+      return {
+        summary: "A source-backed temporary specialist deliverable.",
+        result: { finding: "A public page was retrieved.", limitation: "Claim truth was not independently established." },
+        memoryEntries: [{
+          title: "Public-source finding",
+          content: "A bounded finding retained for this parent task only.",
+          evidenceRefs: [receiptId],
+        }],
+        workspaceEntries: [{
+          title: "Research notes",
+          content: "The page was retrieved from an anonymous public URL.",
+          evidenceRefs: [receiptId],
+        }],
+      };
+    },
+    specialists: runtimeState.specialists,
+    memory: runtimeState.memory,
+    workspaces: runtimeState.workspaces,
+    riskReview: async (input) => ({
+      reviewerAgentId: "risk-auditor",
+      passed: true,
+      accountId: input.accountId,
+      taskId: input.task.taskId,
+      traceId: input.task.traceId,
+      executionRunId: input.task.executionRunId,
+      specialistId: input.specialistId,
+      bindingId: input.bindingId,
+      receiptId: "risk-review-specialist-1",
+    }),
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+  });
+
+  const attachedExecutors = new Map();
+  const orchestrator = {
+    registerExecutor(id, executor) { attachedExecutors.set(id, executor); return id; },
+    unregisterExecutor(id) { attachedExecutors.delete(id); },
+    getExecutorIds() { return [...attachedExecutors.keys()]; },
+  };
+  const registration = await bridge.registerWithOrchestrator(orchestrator, specialist);
+  assert.equal(registration.registeredWithOrchestrator, true);
+  assert.deepEqual(orchestrator.getExecutorIds(), [registration.executorId]);
+
+  await assert.rejects(
+    () => runtimeState.memory.append({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      taskBinding: specialist.taskBinding,
+      namespace: specialist.memoryPolicy.namespace,
+      entries: [{ title: "Forged evidence", content: "This evidence reference does not exist.", evidenceRefs: ["fabricated-receipt"] }],
+    }),
+    /only its own successful durable tool receipts/,
+  );
+  await assert.rejects(
+    () => runtimeState.specialists.load({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+    }).then((loaded) => {
+      assert.equal(loaded.specialistId, specialist.specialistId);
+    }).then(() => {
+      h.setAccount("88888888-8888-4888-8888-888888888888");
+      return runtimeState.specialists.load({ accountId: SPECIALIST_ACCOUNT, specialistId: specialist.specialistId });
+    }),
+    /currently signed-in account/,
+  );
+  h.setAccount(SPECIALIST_ACCOUNT);
+
+  const output = await registration.executor({
+    task: SPECIALIST_TASK,
+    step: {
+      stepId: "specialist-research",
+      agentId: "commander",
+      executorId: registration.executorId,
+      instruction: "Research the exact bounded objective.",
+      expectedOutcome: "A source-backed and Risk-reviewed result.",
+    },
+  });
+  assert.equal(output.specialistId, specialist.specialistId);
+  assert.equal(output.riskReviewReceiptId, "risk-review-specialist-1");
+  assert.equal(output.toolInvocationReceiptIds.length, 1);
+
+  const stored = h.getState();
+  assert.equal(stored.taskScopedSpecialists.length, 1);
+  assert.equal(stored.taskScopedSpecialists[0].accountId, SPECIALIST_ACCOUNT);
+  assert.equal(stored.taskScopedSpecialists[0].specialist.executionBinding.enabled, false,
+    "the reviewed immutable identity is not rewritten when a separate runtime binding is persisted");
+  assert.equal(stored.taskScopedSpecialists[0].binding.status, "enabled");
+  assert.equal(stored.taskScopedSpecialists[0].invocationCount, 1);
+  assert.equal(stored.taskScopedSpecialists[0].toolReceipts.length, 1);
+  assert.match(stored.taskScopedSpecialists[0].toolReceipts[0].outputHash, /^sha256:/);
+  assert.equal(JSON.stringify(stored).includes("Tool result must be hashed"), false,
+    "raw tool output is not retained in the specialist registry");
+
+  const memories = await runtimeState.memory.read({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    namespace: specialist.memoryPolicy.namespace,
+    limit: 6,
+  });
+  const workspace = await runtimeState.workspaces.load({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    namespace: specialist.workspacePolicy.namespace,
+  });
+  assert.equal(memories.length, 1);
+  assert.deepEqual(memories[0].evidenceRefs, output.toolInvocationReceiptIds);
+  assert.equal(workspace.artifacts.length, 1);
+  assert.deepEqual(workspace.artifacts[0].evidenceRefs, output.toolInvocationReceiptIds);
+
+  const exhausted = await runtimeState.specialists.reserveToolInvocation({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: registration.bindingId,
+    taskBinding: specialist.taskBinding,
+    toolContractId: contract.contractId,
+    maxToolInvocations: 1,
+  });
+  assert.equal(exhausted.accepted, false, "the persisted invocation budget cannot be reset by re-entering the adapter");
+  assert.equal(h.getState().taskScopedSpecialists[0].invocationCount, 1);
+
+  const retired = await bridge.retireForTask(SPECIALIST_TASK.taskId, "completed");
+  assert.equal(retired.length, 1);
+  assert.equal(retired[0].retired, true);
+  assert.equal(h.getState().taskScopedSpecialists[0].retired, true);
+  assert.equal(h.getState().taskScopedSpecialists[0].binding.status, "disabled");
+  assert.equal(h.getState().taskScopedSpecialistMemory.length, 0);
+  assert.equal(h.getState().taskScopedSpecialistWorkspaces.length, 0);
+  assert.deepEqual(bridge.getExecutorIds(), []);
+  assert.deepEqual(orchestrator.getExecutorIds(), [],
+    "retirement detaches the temporary executor after revoking its durable binding");
+  await factory.retire({ specialistId: specialist.specialistId, reason: "completed" });
+  assert.equal(h.getState().taskScopedSpecialists[0].retired, true,
+    "factory and runtime retirement remain idempotent over the same persisted identity");
+});
+
+test("task-scoped specialist quotas remain atomic across independent factory instances and fail closed on mismatched task lineage", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  function makeFactory() {
+    return createEntityCoreSpecialistFactory({
+      listRegisteredSkillIds: async () => ["general.public-web-research"],
+      listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+      reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+      retireSpecialist: runtimeState.specialists.retireSpecialist,
+      now: () => new Date("2026-12-15T00:01:00.000Z"),
+      makeId: h.makeId,
+    });
+  }
+  async function create(factory) {
+    return factory.create({
+      templateId: "public-source-domain-researcher.v1",
+      taskBinding: {
+        taskId: SPECIALIST_TASK.taskId,
+        traceId: SPECIALIST_TASK.traceId,
+        executionRunId: SPECIALIST_TASK.executionRunId,
+      },
+      objective: "Research one bounded public-source subquestion.",
+      scope: "Anonymous public sources only.",
+    });
+  }
+  await Promise.all([create(makeFactory()), create(makeFactory()), create(makeFactory())]);
+  assert.equal(h.getState().taskScopedSpecialists.length, 3);
+  await assert.rejects(create(makeFactory()), /not durably reserved under the per-task limit/);
+  assert.equal(h.getState().taskScopedSpecialists.length, 3,
+    "independent factory instances cannot exceed the persisted three-specialist task cap");
+
+  const invalidFactory = makeFactory();
+  await assert.rejects(() => invalidFactory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: "wrong-trace",
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Attempt to bind work to a different trace.",
+    scope: "This request must be rejected before persistence.",
+  }), /root task, trace and execution run/);
+  assert.equal(h.getState().taskScopedSpecialists.length, 3);
+});
+
+test("specialist binding retirement is fenced while a durable tool reservation is still live", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  const factory = createEntityCoreSpecialistFactory({
+    listRegisteredSkillIds: async () => ["general.public-web-research"],
+    listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+    reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+    retireSpecialist: runtimeState.specialists.retireSpecialist,
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+    makeId: h.makeId,
+  });
+  const specialist = await factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Create a temporary specialist to validate retirement fencing.",
+    scope: "One task only; no external side effects.",
+  });
+  const contractId = "entity-core:public-search";
+  const bridge = createEntityCoreSpecialistRuntimeBridge({
+    getAuthenticatedAccountId: async () => SPECIALIST_ACCOUNT,
+    tools: {
+      listContracts: async () => [{
+        runtime: "entity-core", contractId, toolId: "public-search",
+        capabilityId: "general.public-web-research",
+        permissionKeys: ["entity.research.read"],
+        registrationStatus: "enabled", executable: true,
+        inputContractId: "entity-core.search.input.v1",
+        outputContractId: "entity-core.search.output.v1",
+        executorId: "entity-core-public-search",
+        dataBoundary: "Public anonymous HTTP sources only.",
+      }],
+      invoke: async () => ({ ok: true }),
+    },
+    authorizeToolInvocation: async () => true,
+    plan: async () => ({ summary: "Use public search.", toolCalls: [{ toolContractId: contractId, input: { query: "test" } }] }),
+    synthesize: async () => ({ summary: "Result.", result: { ok: true } }),
+    specialists: runtimeState.specialists,
+    memory: runtimeState.memory,
+    workspaces: runtimeState.workspaces,
+    riskReview: async (input) => ({
+      reviewerAgentId: "risk-auditor", passed: true, accountId: input.accountId,
+      taskId: input.task.taskId, traceId: input.task.traceId,
+      executionRunId: input.task.executionRunId, specialistId: input.specialistId,
+      bindingId: input.bindingId, receiptId: "risk-fence-receipt",
+    }),
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+  });
+  const bound = await bridge.register(specialist);
+  const reservation = await runtimeState.specialists.reserveToolInvocation({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: bound.bindingId,
+    taskBinding: specialist.taskBinding,
+    toolContractId: contractId,
+    maxToolInvocations: specialist.resourceLimits.maxToolInvocations,
+  });
+  assert.equal(reservation.accepted, true);
+  await assert.rejects(
+    () => bridge.retire(specialist.specialistId, "cancelled"),
+    /binding is revoked and in-flight work is fenced/,
+  );
+  assert.equal(h.getState().taskScopedSpecialists[0].binding.status, "enabled");
+  assert.equal(h.getState().taskScopedSpecialistMemory, undefined);
+  assert.equal(h.getState().taskScopedSpecialistWorkspaces, undefined);
+});
+
+
+test("specialist tool receipts reject results arriving after the durable invocation reservation expires", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  const factory = createEntityCoreSpecialistFactory({
+    listRegisteredSkillIds: async () => ["general.public-web-research"],
+    listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+    reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+    retireSpecialist: runtimeState.specialists.retireSpecialist,
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+    makeId: h.makeId,
+  });
+  const specialist = await factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Reject a tool result that arrives after its durable reservation deadline.",
+    scope: "The late result must not become accepted task evidence.",
+    limits: { maxToolInvocations: 1 },
+  });
+  const binding = await runtimeState.specialists.persistBinding({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    toolContractIds: ["entity-core:public-search"],
+    validUntil: "2026-12-15T00:05:00.000Z",
+  });
+  const reservation = await runtimeState.specialists.reserveToolInvocation({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: binding.bindingId,
+    taskBinding: specialist.taskBinding,
+    toolContractId: "entity-core:public-search",
+    maxToolInvocations: 1,
+  });
+  assert.equal(reservation.accepted, true);
+  const persistedReservation = h.getState().taskScopedSpecialists[0].reservations[0];
+  h.setNow(new Date(Date.parse(persistedReservation.expiresAt) + 1));
+
+  await assert.rejects(
+    () => runtimeState.specialists.recordToolInvocation({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      bindingId: binding.bindingId,
+      taskBinding: specialist.taskBinding,
+      toolContractId: "entity-core:public-search",
+      invocationCount: reservation.invocationCount,
+      status: "succeeded",
+      output: { finding: "This response arrived after the durable execution deadline." },
+    }),
+    /unexpired durable invocation reservation/,
+  );
+  assert.equal(h.getState().taskScopedSpecialists[0].toolReceipts.length, 0,
+    "late tool output must never be promoted to a durable evidence receipt");
+  assert.equal(h.getState().taskScopedSpecialists[0].reservations[0].status, "reserved",
+    "the stale reservation remains visible for bounded interruption/retirement handling");
 });

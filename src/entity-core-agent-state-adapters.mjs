@@ -1,3 +1,4 @@
+import { createEntityCoreSpecialistStateAdapters } from "./entity-core-specialist-state-adapters.mjs";
 import {
   appendEntityAgentMemories,
   createInitialEntityState,
@@ -361,7 +362,17 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     return operation;
   }
 
+  const specialistRuntime = createEntityCoreSpecialistStateAdapters({
+    readState: readConsistentState,
+    updateState,
+    requireSignedInAccount,
+    getCurrentAccountId: async () => getCurrentAccountId ? getCurrentAccountId() : null,
+    now,
+    makeId,
+  });
+
   return Object.freeze({
+    specialistRuntime,
     memory: Object.freeze({
       async read({ agentId, taskId, objective, limit = 6, accountId }) {
         const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
