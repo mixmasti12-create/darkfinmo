@@ -84,6 +84,8 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
   const normalized = normalizeEntityCoreSpecialistResearchSources(sources);
   const resultReceiptIds = Array.isArray(toolResults)
     ? toolResults.map((item) => item?.invocationReceiptId) : [];
+  const toolOutputSources = Array.isArray(toolResults)
+    ? toolResults.flatMap((item) => Array.isArray(item?.output?.sources) ? item.output.sources : []) : [];
   const receiptsValid = Array.isArray(receiptIds)
     && receiptIds.length >= 1
     && receiptIds.length <= MAX_SPECIALIST_RESEARCH_TOOL_RECEIPTS
@@ -91,6 +93,10 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
     && new Set(receiptIds).size === receiptIds.length
     && resultReceiptIds.length === receiptIds.length
     && resultReceiptIds.every((id, index) => id === receiptIds[index]);
+  const toolOutputMatchesDeliverable = toolOutputSources.length === normalized.sources.length
+    && toolOutputSources.every((item, index) =>
+      safeHttpsUrl(item?.url) === normalized.sources[index]?.url
+      && item?.title === normalized.sources[index]?.title);
   const sourceCountValid = normalized.sources.length >= 1
     && normalized.sources.length <= MAX_SPECIALIST_RESEARCH_SOURCES
     && normalized.invalidCount === 0;
@@ -106,6 +112,7 @@ export function reviewEntityCoreSpecialistResearchMetadata(input = {}) {
     { checkId: "retrieval_timestamps_valid", status: timestampsValid ? "passed" : "failed" },
     { checkId: "source_urls_unique", status: uniqueUrls ? "passed" : "failed" },
     { checkId: "tool_receipt_lineage_complete", status: receiptsValid ? "passed" : "failed" },
+    { checkId: "tool_output_matches_deliverable", status: toolOutputMatchesDeliverable ? "passed" : "failed" },
   ];
   const passed = checks.every((item) => item.status === "passed");
   return {
