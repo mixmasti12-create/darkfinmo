@@ -549,3 +549,16 @@ After an interruption, verify rather than assume this checkpoint is newer than G
 4. Reconcile drift, refresh this checkpoint after the next durable work unit, and resume from the first incomplete item above.
 
 Older `UNIVERSAL_ENTITY_CORE_BUILD_CHECKPOINT.md` and `RECOVERY.md` remain historical build/archive guidance and do not override current GitHub mainline state or this checkpoint.
+
+
+## Current verified continuation update — 16 December 2026
+
+- **GitHub main:** `88d2d1d0727a2af7ba72a593477cf69073ee41f3` (PR #706). Post-merge DarkFinMo CI [49872185937](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49872185937), browser smoke [49872186068](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49872186068), GitLab mirror [49872186006](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49872186006), and CircleCI passed on this exact commit.
+- **ECAI-1 implementation:** PR [#706](https://github.com/mixmasti12-create/darkfinmo/pull/706) adds the privacy-minimal typed device capability profile and regression tests. The exact PR head passed its CI/browser/CircleCI checks and was merged as `88d2d1d…`. Status is implemented and automated-tested; no real-device or owner verification is claimed.
+- **Production:** Render deployment [`dep-dchdi9utlv9c739s60q0`](https://dashboard.render.com) was automatically created for exact commit `88d2d1d…` and was `build_in_progress` at the last check. Previous live production still served `616e837…`; do not claim the new commit is live until a fresh Render deployment query confirms exact SHA and `live` status.
+- **ECAI-0 follow-up:** PR [#707](https://github.com/mixmasti12-create/darkfinmo/pull/707), exact head `1d1247edcc56b9fc50f1f44b8f679a3c1a0f6012`, adds synthetic runtime-bridge tests for account switching during an active tool call and wall-time expiry during an active tool call. CircleCI passed; GitHub Actions were running at last observation. It is not merged or accepted yet.
+- **Lifecycle acceptance remaining:** browser-level account-switch, expiry, Risk-veto and interruption/recovery cases; broader idempotent retirement/purge evidence. Existing cancellation browser acceptance remains a bounded success, not full ECAI-0 acceptance. Synthetic fixtures do not establish real owner acceptance.
+- **Next dependency-ready Model Centre work:** ECAI-2 must extend the existing `Entity Core Model Centre`, `browser-local-runtime`, pinned model manifest and capability profile. Implement conservative resource preflight (exact weights/download bytes, KV-cache estimate, runtime overhead and headroom), keep unknown hardware/config values unknown, require owner consent before large model downloads, and preserve advisory-only selection/no paid fallback. Do not add a parallel scheduler or claim a real device is qualified.
+- **Owner gate:** P9 remains last. No production sign-in or owner-operated acceptance has been performed as part of this checkpoint.
+
+This update records verified engineering state at the stated observation time. Re-query GitHub and Render before the next merge or any deployment claim.
