@@ -1814,3 +1814,64 @@ test("specialist binding retirement is fenced while a durable tool reservation i
   assert.equal(h.getState().taskScopedSpecialistMemory, undefined);
   assert.equal(h.getState().taskScopedSpecialistWorkspaces, undefined);
 });
+
+
+test("specialist tool receipts reject results arriving after the durable invocation reservation expires", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  const factory = createEntityCoreSpecialistFactory({
+    listRegisteredSkillIds: async () => ["general.public-web-research"],
+    listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+    reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+    retireSpecialist: runtimeState.specialists.retireSpecialist,
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+    makeId: h.makeId,
+  });
+  const specialist = await factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Reject a tool result that arrives after its durable reservation deadline.",
+    scope: "The late result must not become accepted task evidence.",
+    limits: { maxToolInvocations: 1 },
+  });
+  const binding = await runtimeState.specialists.persistBinding({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    toolContractIds: ["entity-core:public-search"],
+    validUntil: "2026-12-15T00:03:00.000Z",
+  });
+  const reservation = await runtimeState.specialists.reserveToolInvocation({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: binding.bindingId,
+    taskBinding: specialist.taskBinding,
+    toolContractId: "entity-core:public-search",
+    maxToolInvocations: 1,
+  });
+  assert.equal(reservation.accepted, true);
+  const persistedReservation = h.getState().taskScopedSpecialists[0].reservations[0];
+  h.setNow(new Date(Date.parse(persistedReservation.expiresAt) + 1));
+
+  await assert.rejects(
+    () => runtimeState.specialists.recordToolInvocation({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      bindingId: binding.bindingId,
+      taskBinding: specialist.taskBinding,
+      toolContractId: "entity-core:public-search",
+      invocationCount: reservation.invocationCount,
+      status: "succeeded",
+      output: { finding: "This response arrived after the durable execution deadline." },
+    }),
+    /unexpired durable invocation reservation/,
+  );
+  assert.equal(h.getState().taskScopedSpecialists[0].toolReceipts.length, 0,
+    "late tool output must never be promoted to a durable evidence receipt");
+  assert.equal(h.getState().taskScopedSpecialists[0].reservations[0].status, "reserved",
+    "the stale reservation remains visible for bounded interruption/retirement handling");
+});
