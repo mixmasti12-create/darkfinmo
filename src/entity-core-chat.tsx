@@ -109,7 +109,6 @@ import type {
   EntityCoreQuantSourceSensitivity,
 } from "./entity-core-quant-source-candidates.mjs";
 import type { EntityCoreSourceDiversity } from "./entity-core-source-diversity.mjs";
-import { formatEntityCoreSourceDiversitySummary } from "./entity-core-source-diversity.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -828,11 +827,11 @@ function requestsCommanderHandoff(query: string): boolean {
     || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
     || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
 }
-function buildFinanceResearchAnswer(
+async function buildFinanceResearchAnswer(
   query: string,
   research: ResearchResponse,
   quantitativeReviewSummary?: string | null,
-): string {
+): Promise<string> {
   const sections = [
     "Finance & News research report",
     "",
@@ -857,6 +856,7 @@ function buildFinanceResearchAnswer(
       ? "Instrument and quantitative status\n" + research.analysis
       : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
   ];
+  const { formatEntityCoreSourceDiversitySummary } = await import("./entity-core-source-diversity.mjs");
   const sourceIdentitySummary = formatEntityCoreSourceDiversitySummary(research.sourceDiversity);
   if (sourceIdentitySummary) sections.push("", sourceIdentitySummary);
 
@@ -5257,7 +5257,7 @@ export function EntityCoreChat() {
           const quantitativeReviewSummary = riskOutput?.output?.quantitativeReviewStatus === "passed"
             && typeof riskOutput.output.summary === "string"
             ? riskOutput.output.summary : null;
-          const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
+          const answer = await buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
           financeSynthesisResult = {
             answer,
             evidenceMemoryIds: [...researchEvidence.memoryIds],
@@ -5361,7 +5361,7 @@ export function EntityCoreChat() {
           const quantitativeReviewSummary = quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
             && typeof quantRiskOutput.output.summary === "string"
             ? quantRiskOutput.output.summary : null;
-          const expectedReportText = buildFinanceResearchAnswer(
+          const expectedReportText = await buildFinanceResearchAnswer(
             userText,
             financeResearchResult,
             quantitativeReviewSummary,
