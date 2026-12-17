@@ -7651,6 +7651,9 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: "Data Scout collected " + publicResearchResult.sources.length
                       + " public source lead(s)" + (publicResearchResult.warning ? " with a provider warning." : "."),
+                    sourceDisposition: publicResearchResult.sources.length === 0 ? "no_sources" : "sources_found",
+                    sourceCount: publicResearchResult.sources.length,
+                    sources: [...publicResearchResult.sources],
                     ...(publicResearchResult.dataScoutSynthesis
                       ? {
                           dataScoutSynthesis: publicResearchResult.dataScoutSynthesis,
@@ -7666,8 +7669,17 @@ export function EntityCoreChat() {
               return researchAuditResult
                 ? {
                     status: "completed",
+                    taskDisposition: "completed",
                     summary: researchAuditResult.summary,
+                    sourceDisposition: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? "no_sources" : "sources_reviewed",
+                    reviewedSourceCount: researchAuditResult.reviewedSourceCount,
+                    acceptedSourceCount: researchAuditResult.acceptedSourceCount,
+                    rejectedSourceCount: researchAuditResult.rejectedSourceCount,
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                    evidenceRefs: [...researchAuditResult.evidenceMemoryIds],
                   }
                 : currentTask;
             }
