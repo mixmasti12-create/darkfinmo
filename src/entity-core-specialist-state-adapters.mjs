@@ -983,13 +983,11 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
     let activeAccountId = null;
     try { activeAccountId = await options.getCurrentAccountId(); }
     catch { throw new Error("The current session could not be checked before former-owner cleanup."); }
-    if (activeAccountId !== null && activeAccountId !== undefined) {
-      if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)) {
-        throw new Error("The current session account is invalid; former-owner cleanup was not attempted.");
-      }
-      if (activeAccountId.toLowerCase() === accountId) {
-        throw new Error("The original owner is still signed in; use the normal owner-authorized specialist closeout.");
-      }
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)) {
+      throw new Error("A different, verified signed-in account is required for former-owner cleanup.");
+    }
+    if (activeAccountId.toLowerCase() === accountId) {
+      throw new Error("The original owner is still signed in; use the normal owner-authorized specialist closeout.");
     }
 
     let acknowledgement = null;
@@ -1018,8 +1016,8 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
       const matching = records.filter((record) =>
         record && record.accountId === accountId
         && record.specialist?.taskBinding?.taskId === binding.taskId);
-      if (matching.length > MAX_ACTIVE_PER_TASK) {
-        throw new Error("Former-owner cleanup found more task-scoped specialists than the reviewed per-task limit.");
+      if (matching.length > MAX_SPECIALISTS) {
+        throw new Error("Former-owner cleanup found more task-scoped specialists than the durable registry limit.");
       }
       for (const record of matching) {
         if (!validateEntityCoreTaskScopedSpecialist(record.specialist)
