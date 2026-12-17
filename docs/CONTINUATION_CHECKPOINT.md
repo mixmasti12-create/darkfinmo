@@ -1,9 +1,39 @@
-# DarkFinMo continuation checkpoint — verified mainline checkpoint — 16 December 2026
+# DarkFinMo continuation checkpoint — verified mainline checkpoint — 17 December 2026
 
 **Document:** `docs/CONTINUATION_CHECKPOINT.md`
 **Repository:** `mixmasti12-create/darkfinmo`
-**Verified GitHub main at this checkpoint:** `2610b0f97b13ba8fefa96247b95876be3a7b008e`
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint updates the 16 December status; earlier dated sections below are retained as history.
+**Verified GitHub main:** `521c7055da23252910ec33ff4244b5651c0c5d2d`
+**Product:** Entity Core inside the existing DarkFinMo website. Older dated entries below are retained as historical checkpoints.
+
+## Verified continuation update — 17 December 2026
+
+**Live main baseline:** `521c7055da23252910ec33ff4244b5651c0c5d2d` (the #708 documentation reconciliation commit). This section supersedes only the stale 16 December baseline above; the earlier history below is retained.
+
+**Production evidence:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) reports deployment `dep-dchdnorl550s73eeltjg` as `live` on the exact main SHA above. The service remains on the existing free Singapore plan, one instance, tracking `main`, with automatic deployment configured for passing checks. No deployment was initiated in this run.
+
+**Mainline verification:** GitHub Actions on the exact main SHA report DarkFinMo CI and GitLab backup mirror successful. Main branch metadata reports `protected: false`; the repository rulesets endpoint returns an empty list. No PR is merge-authorized while required branch protection, review and rollback/canary gates are absent.
+
+**Current active pull requests and evidence:**
+- #709 adds a same-origin chat transcript assertion for a public-research deliverable. Its exact-head DarkFinMo CI, synthetic real-source mission workflow and browser smoke checks passed. Its fixtures do not prove source-claim truth.
+- #710 carries the autonomous open-source operating model and ECAI plan extension. Its previously checked exact head `ab9518ac9bd999bc5966ec552920e0c4e0653d24` passed DarkFinMo CI; this documentation branch is being extended to reconcile this checkpoint and the status register.
+- #711 acronym-intent routing: exact-head DarkFinMo CI and browser smoke passed.
+- #712 browser-local model loading progress: selected exact-head CI, browser, synthetic qualification and mocked owner-review workflows passed.
+- #713 public search relevance ranking: exact-head DarkFinMo CI passed.
+- #714 no-usable-source abstention: exact-head DarkFinMo CI, browser, synthetic qualification and mocked owner-review workflows passed. This is not on main yet.
+- #715 targeted browser research deadlines/cancellation: exact-head DarkFinMo CI and browser smoke passed.
+- #716 Finance & News source-identity coverage: exact-head DarkFinMo CI and browser smoke were still running at the latest inspection; other selected qualification workflows passed.
+- #717 publication/retrieval provenance validation: latest head `3ce13e7cf3ad58cd5fec4796d397c74443fcc159`, three changed files, eight commits ahead and zero behind main. DarkFinMo CI run [49962654561](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49962654561) and browser smoke run [49962657029](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49962657029) were in progress; CircleCI was pending. No local test result is claimed.
+- #664 remains stale and not ready: its exact-head DarkFinMo CI passed, but its browser smoke failed and its base is behind current main.
+
+**P0/P1 interpretation:** P0 answer-first transcript presentation is already merged/live, but this does not mean every public research request is accepted. The current no-source abstention, relevance ranking, browser timeout and transcript acceptance improvements remain open PR work until merged under the release gates. #717 specifically closes a report-formatting provenance gap: distinct search-provider and publisher-page publication metadata must not be conflated, malformed dates must not be echoed as facts, and retrieval times must carry an explicit timezone.
+
+**ECAI and autonomous-operation acceptance:** The PR #710 plan extension records ECAI-0 through ECAI-7 as staged work, not completed capabilities. The current device profiler has typed observations and unknown values with synthetic unit coverage; real-device qualification and adaptive model preflight remain outstanding. The Codex-like Engineering Agent, product-native durable scheduler, and continuous 24/7 execution are not commissioned. The daily ChatGPT schedule remains the only active development cadence.
+
+**Next priority:** complete P0/P1 exact-head acceptance for research answer usefulness, empty-source abstention and provenance; then proceed with the earliest dependency-ready ECAI-0 lifecycle acceptance. P9 real owner-session acceptance remains final.
+
+No PR was merged, no production settings or data were changed, no hosted worker/schedule was enabled, no paid provider was added, and no trading or external-write capability was introduced.
+
+---
 
 ## Merged implementation since the 15 December checkpoint
 
