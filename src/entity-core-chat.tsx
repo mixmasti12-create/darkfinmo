@@ -7675,6 +7675,10 @@ export function EntityCoreChat() {
                       && researchAuditResult.acceptedSourceCount === 0
                       && researchAuditResult.rejectedSourceCount === 0
                       ? "no_sources" : "sources_reviewed",
+                    sources: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? [] : [...(publicResearchResult?.sources ?? [])],
                     reviewedSourceCount: researchAuditResult.reviewedSourceCount,
                     acceptedSourceCount: researchAuditResult.acceptedSourceCount,
                     rejectedSourceCount: researchAuditResult.rejectedSourceCount,
