@@ -316,7 +316,7 @@ Every implementation work unit must have:
 This plan supersedes older product-direction statements where they conflict with the requirements above, while preserving architecture and safety boundaries that remain compatible. It must be read at every continuation and updated through a reviewed PR when durable scope or acceptance evidence changes.
 
 
-## 8. Autonomous open-source operating model — adopted direction 17 December 2026
+## 10. Autonomous open-source operating model — adopted direction 17 December 2026
 
 The [Autonomous Open-Source Operating Model](ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md) is an authoritative amendment. It supersedes conflicting references in this plan that make founder presence or founder-only approval a prerequisite for routine operations. It does not relax the prohibition on autonomous trading, secret access, permission self-escalation or unverified production changes.
 
