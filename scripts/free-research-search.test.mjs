@@ -32,12 +32,12 @@ test("targeted Data Scout search uses only the same-origin no-key research route
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /^\/api\/v1\/research\/search\?q=/);
   assert.equal(new URL(calls[0].url, "https://darkfinmo.example").searchParams.get("q"), "RBI policy circular source update");
-  assert.deepEqual(calls[0].options, {
-    method: "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { accept: "application/json" },
-  });
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.credentials, "same-origin");
+  assert.equal(calls[0].options.cache, "no-store");
+  assert.deepEqual(calls[0].options.headers, { accept: "application/json" });
+  assert.ok(calls[0].options.signal instanceof AbortSignal);
+  assert.equal(calls[0].options.signal.aborted, false);
   assert.equal(result.provider, "Free public HTML search");
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].url, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
@@ -97,6 +97,32 @@ test("search rejects invalid queries before making a request", async () => {
   await assert.rejects(searchFreeResearch(" ", fetchImpl), /2 to 220 characters/);
   await assert.rejects(searchFreeResearch("x".repeat(221), fetchImpl), /2 to 220 characters/);
   await assert.rejects(searchFreeResearch(null, fetchImpl), /must be text/);
+  assert.equal(calls, 0);
+});
+
+test("targeted Data Scout search aborts a stalled same-origin request at its deadline", async () => {
+  let observedSignal;
+  await assert.rejects(searchFreeResearch(
+    "issuer filing stalled request",
+    async (_url, options) => {
+      observedSignal = options.signal;
+      return new Promise((_resolve, reject) => {
+        const abort = () => reject(new Error("Fetch aborted by its request signal."));
+        options.signal.addEventListener("abort", abort, { once: true });
+        if (options.signal.aborted) abort();
+      });
+    },
+    { timeoutMs: 10 },
+  ), /exceeded its 10 ms deadline/);
+  assert.ok(observedSignal instanceof AbortSignal);
+  assert.equal(observedSignal.aborted, true);
+});
+
+test("targeted Data Scout search rejects invalid timeout budgets before making a request", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return response({}); };
+  await assert.rejects(searchFreeResearch("issuer update", fetchImpl, { timeoutMs: 0 }), /timeout must be an integer/);
+  await assert.rejects(searchFreeResearch("issuer update", fetchImpl, { timeoutMs: 60_001 }), /timeout must be an integer/);
   assert.equal(calls, 0);
 });
 
