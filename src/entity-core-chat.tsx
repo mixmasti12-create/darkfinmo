@@ -10339,6 +10339,30 @@ export function EntityCoreChat() {
           </div>
         </header>
 
+        {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.loading ? (
+          <section className="entity-chat-model-loading" role="status" aria-label="Browser model loading status">
+            <div className="entity-chat-model-loading-head">
+              <strong>{getBrowserModelCatalogEntry(modelStatus.modelId ?? "")?.label ?? "Browser-local model"}</strong>
+              <span>{typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.round(Math.max(0, Math.min(1, modelStatus.progress)) * 100) + "%"
+                : "Preparing"}</span>
+            </div>
+            <progress
+              aria-label="Browser model loading progress"
+              max={1}
+              value={typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.max(0, Math.min(1, modelStatus.progress))
+                : undefined}
+            />
+            <small>{modelStatus.message || "Preparing the browser-local model…"}</small>
+          </section>
+        ) : activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.lastError ? (
+          <section className="entity-chat-model-loading is-error" role="status" aria-label="Browser model loading error">
+            <strong>Browser model unavailable</strong>
+            <small>{modelStatus.lastError}</small>
+          </section>
+        ) : null}
+
         {(activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID || activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID) && (
           <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">
             <div className="entity-model-recommendation-head">
