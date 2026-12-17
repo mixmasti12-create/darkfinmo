@@ -1689,6 +1689,8 @@ try {
   );
   assert.ok(authRequests.some((item) => item.url.endsWith("/sign-out")));
   assert.ok(authRequests.some((item) => item.url.endsWith("/sign-in/email")));
+  assert.equal(activeAuthAccountId, switchedAccountId,
+    "The browser auth fixture must remain on the newly signed-in account after the former owner's late result is discarded.");
 
   accountSwitchSearchReleaseResolve();
   const accountSwitchCloseoutDeadline = Date.now() + 60_000;
