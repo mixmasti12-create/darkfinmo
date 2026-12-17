@@ -1730,7 +1730,7 @@ try {
     "No former-owner result may be written to the temporary private workspace after the account switch.");
   assert.deepEqual(pageErrors, [],
     "An in-flight account switch must fail closed without uncaught application errors.");
-  console.log("PASS: The owner switched accounts during an in-flight temporary specialist search; the late result was not recorded as successful evidence, Risk-reviewed or written to specialist private stores (synthetic public-search and auth fixtures only).");
+  console.log("PASS: Owner switched accounts during a running temporary specialist; the former-owner local binding was revoked, its private stores purged, its unresolved reservation interrupted, and the late result produced no tool receipt or Risk-reviewed output (synthetic public-search and auth fixtures only).");
 
   console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
