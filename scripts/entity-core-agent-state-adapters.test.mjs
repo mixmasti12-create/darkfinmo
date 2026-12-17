@@ -2160,6 +2160,7 @@ test("former-owner cleanup retires only the exact terminal task's temporary spec
 test("former-owner cleanup refuses same-owner, non-terminal, wrong-session and wrong-task attempts without mutation", async (t) => {
   const cases = [
     ["same owner", async (h, specialist) => h.setAccount(SPECIALIST_ACCOUNT), {}],
+    ["no verified new owner", async (h, specialist) => h.setAccount(null), {}],
     ["wrong execution session", async (h, specialist) => h.setAccount("88888888-8888-4888-8888-888888888888"), { executionSessionId: "different-session" }],
     ["wrong trace", async (h, specialist) => h.setAccount("88888888-8888-4888-8888-888888888888"), {
       taskBinding: { ...SPECIALIST_TASK, traceId: "different-trace" },
