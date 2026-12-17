@@ -45,6 +45,7 @@ try {
       toolCalls: [],
     };
     let specialist;
+    let synthesisCalls = 0;
     let releaseTool;
     let markToolStarted;
     let markToolAborted;
@@ -97,6 +98,7 @@ try {
         toolCalls: [{ toolContractId: contract.contractId, input: { query: "bounded public research" } }],
       }),
       synthesize: async () => {
+        synthesisCalls += 1;
         return {
           summary: "This must not be reached after expiry.",
           result: { findings: ["Must not be published."] },
@@ -270,7 +272,7 @@ try {
         hasOutput: Object.hasOwn(item, "output"),
         error: item.error ?? null,
       })),
-      synthesisCalls: 0,
+      synthesisCalls,
       riskReviewCalls: records.riskReviews.length,
       memoryWrites: records.memoryWrites.length,
       workspaceWrites: records.workspaceWrites.length,
