@@ -12,6 +12,7 @@ import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissio
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
+import { createBrowserModelPreflight } from "./browser-model-preflight.mjs";
 import { inspectBrowserRuntime, isBrowserModelWithinDeviceRecommendation, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
@@ -555,6 +556,8 @@ export function MissionControl() {
   const [selectedBrowserModelId, setSelectedBrowserModelId] = useState("");
   const [browserShaderF16Available, setBrowserShaderF16Available] = useState(false);
   const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
+  const [browserModelPreflight, setBrowserModelPreflight] = useState<ReturnType<typeof createBrowserModelPreflight> | null>(null);
+  const [browserModelOwnerConsent, setBrowserModelOwnerConsent] = useState(false);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [modelTestBusy, setModelTestBusy] = useState(false);
   const [modelTestResult, setModelTestResult] = useState("");
@@ -941,9 +944,7 @@ export function MissionControl() {
       setBrowserShaderF16Available(capability.shaderF16Available);
       setBrowserCompatibilityNote(capability.compatibilityNote);
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
-      await requestBrowserStoragePersistence();
-      setBrowserShaderF16Available(capability.shaderF16Available);
-      const modelKernel = await loadBrowserModelKernel();
+
       const modelId = selectedBrowserModelId || capability.recommendedModelId;
       const selectedModel = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
       if (!selectedModel) throw new Error("Choose a model from the approved local catalogue.");
@@ -952,13 +953,46 @@ export function MissionControl() {
       }
       const missingFeatures = selectedModel.requiredFeatures.filter((feature) => feature === "shader-f16" && !capability.shaderF16Available);
       if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
+
+      const preflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: capability.quotaBytes,
+        storageUsageBytes: capability.usageBytes,
+        ownerConsent: browserModelOwnerConsent,
+      });
+      setBrowserModelPreflight(preflight);
+      if (preflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        if (preflight.download.prerequisite === "owner_consent_required") {
+          setNotice("The selected model requires explicit owner consent before its pinned model artifacts are downloaded.");
+          return;
+        }
+        throw new Error("Model download preflight blocked loading: " + preflight.download.prerequisite.replaceAll("_", " ")
+          + ". Check the browser's available site storage and retry. GPU memory headroom remains unknown.");
+      }
+
+      // A prior estimate may have changed while the owner was reviewing consent.
+      // Re-read it immediately before the download path and require the same gate.
+      await requestBrowserStoragePersistence();
+      const latestCapability = await inspectBrowserRuntime();
+      const latestPreflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: latestCapability.quotaBytes,
+        storageUsageBytes: latestCapability.usageBytes,
+        ownerConsent: browserModelOwnerConsent,
+      });
+      setBrowserModelPreflight(latestPreflight);
+      if (latestPreflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        throw new Error("The latest browser storage estimate no longer satisfies the model download preflight. No model was loaded.");
+      }
+
+      const modelKernel = await loadBrowserModelKernel();
       await modelKernel.load(selectedModel.modelId);
       await refresh();
-      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
+      setNotice("The shared " + selectedModel.label + " model is loaded locally. The storage preflight is not a GPU-memory guarantee; device load qualification remains separate. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
-  }, [loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
+  }, [browserModelOwnerConsent, loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
   const testSharedBrowserModel = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelTestBusy) return;
