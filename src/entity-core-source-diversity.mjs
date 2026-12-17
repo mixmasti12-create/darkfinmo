@@ -117,7 +117,7 @@ export function formatEntityCoreSourceDiversitySummary(value) {
       if (!item || typeof item !== "object" || Array.isArray(item)
         || !["publisher", "official"].includes(item.category)
         || typeof item.canonicalName !== "string") return [];
-      const canonicalName = item.canonicalName.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 120);
+      const canonicalName = item.canonicalName.trim().slice(0, 120);
       return canonicalName ? [{ canonicalName, category: item.category }] : [];
     })
     : [];
