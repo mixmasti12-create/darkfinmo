@@ -30,7 +30,7 @@ function normalizeIsoDateTime(candidate) {
   const match = typeof candidate === "string"
     ? candidate.match(/^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(Z|([+-])(\\d{2}):(\\d{2}))$/i)
     : null;
-  if (!match || !validIsoCalendarDate(match[1])) return null;
+  if (!match || match[5] === "-00:00" || !validIsoCalendarDate(match[1])) return null;
   const hour = Number(match[2]);
   const minute = Number(match[3]);
   const second = Number(match[4]);
