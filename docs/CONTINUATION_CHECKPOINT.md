@@ -1,5 +1,20 @@
 # DarkFinMo continuation checkpoint — verified mainline checkpoint — 17 December 2026
 
+## Verified continuation update — 17 December 2026 (ECAI-2 model preflight)
+
+[PR #726](https://github.com/mixmasti12-create/darkfinmo/pull/726), exact head `7d57a60738449639529bd5a2c02bdd0cf204ba96`, adds the first conservative ECAI-2 preflight slice inside the existing browser Model Centre. Exact-head push CI [49983780567](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983780567), PR CI [49983839825](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983839825), full browser/workspace smoke [49983839872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983839872), isolated Agent OS Function bundle and CircleCI passed. The PR remains open and unmerged.
+
+**Preflight implementation:** the existing pinned manifest now carries exact WASM byte sizes for all four currently approved model variants. The four values are Llama q4f16 6,295,402 bytes; Llama q4f32 6,181,403 bytes; Smol q4f16 6,612,452 bytes; and Smol q4f32 6,581,364 bytes, sourced at the manifest's exact `binary-mlc-llm-libs` revision and `web-llm-models/v0_2_87/base` path. The integrity worker now enforces these lengths as well as the existing SHA-256 identity. The pure helper sums all pinned configs, tokenizer files, tensor shards and the WASM library as a full fresh-download upper bound; it does not credit unverified cache reuse.
+
+The model resource profiles match the locked WebLLM `0.2.89` `prebuiltAppConfig`: each selected model is runtime-overridden to a 4,096-token context, regardless of the larger base-model metadata. The helper reports FP16-equivalent and FP32-equivalent KV-cache scenarios using the pinned layer/KV-head/head-dimension values and batch-size-one assumption. These are arithmetic scenarios, not actual runtime cache measurements; allocator padding, fragmentation, scratch buffers and concurrent loads are excluded. WebLLM's `vram_required_MB` value is surfaced only as an estimate. Available GPU memory, GPU headroom and runtime overhead remain explicitly unknown; neither WebGPU API presence nor `navigator.deviceMemory` is treated as free GPU VRAM.
+
+Storage preflight uses origin quota/usage observations from `navigator.storage.estimate()`, with a reserve equal to the greater of 512 MiB or 20% of quota. Fresh downloads above 100 MiB are marked as requiring explicit owner consent. The helper is pure and advisory: it does not read browser storage/cache, request permission, download, assign, launch a worker, persist consent, or grant execution authority. Even with sufficient storage and a consent flag, model-load qualification remains false pending a separate device/runtime check.
+
+**Next ECAI-2 work:** connect the preflight output to the existing Model Centre owner-facing load flow, with an explicit confirmation action for large downloads and no automatic fallback/assignment. Then qualify actual load/allocator behavior on the owner's Android, low-end mobile and PC profiles with distinct CI-browser and physical-device evidence. No model weights were downloaded by this PR; no real device is qualified by these tests.
+
+The GitHub main SHA remains `521c7055da23252910ec33ff4244b5651c0c5d2d`; production deployment `dep-dchdnorl550s73eeltjg` remains live on that exact SHA. Main remains unprotected with no rulesets. No merge, deployment, worker or schedule was initiated.
+
+
 ## Verified continuation update — 17 December 2026 (ECAI-0 account-switch closeout)
 
 This section supersedes the earlier ECAI-0 lifecycle status below. GitHub `main` remains `521c7055da23252910ec33ff4244b5651c0c5d2d`; exact-main DarkFinMo CI [49874584789](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49874584789), GitLab backup mirror [49874584648](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49874584648) and CircleCI passed. Render production remains live on that exact main SHA via deployment `dep-dchdnorl550s73eeltjg`. Main branch protection remains disabled and the repository rulesets list remains empty. No main write, merge or deployment was made.
