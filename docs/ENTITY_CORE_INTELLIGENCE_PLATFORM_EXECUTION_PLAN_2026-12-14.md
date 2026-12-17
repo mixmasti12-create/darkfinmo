@@ -329,3 +329,46 @@ Adopt risk tiers: T0 observation/testing; T1 reversible feature-branch work and 
 Kindness, equal dignity, non-discrimination, truthfulness, privacy and human well-being are foundational system principles. They must be evaluated and audited, not left as tone instructions. Prefer open-source, self-hostable and free-first components, with no mandatory paid provider or hidden spend. The repository currently has no inspected root licence file; open-source release requires an explicit compatible licence, contribution guidance and dependency/licence review before calling the project formally open source.
 
 One verified increment per scheduled run is acceptable. Do not optimize for PR count. The daily ChatGPT development automation may continue safe work without founder presence, but it is not a continuously running product worker. Entity Core's own durable scheduler, queue, recovery, stop/pause controls, budgets and monitoring remain a separate product implementation and acceptance target.
+
+## 13. Entity Core Adaptive Intelligence (ECAI) extension — adopted 17 December 2026
+
+ECAI extends this plan; it is not a second runtime, app, repository or orchestration framework. It preserves the one DarkFinMo website, Entity Core command surface, six permanent employees, Universal Agent Runtime, Business Capability Layer, Model Centre, Dynamic Specialist Factory and separate Node Agent OS / Browser Agent OS / Entity Core stores and evidence boundaries.
+
+### North star
+
+Entity Core owns its persistent identity, objectives, authorized memory, task/control state, capability awareness, employee coordination and governed Evolution process. Foundation models are replaceable inference engines, not the identity or source of continuity. The same task/evidence contract must survive model switching, unload/reload, browser reload and interrupted execution.
+
+### Subsystems and contracts
+
+1. **Cognitive Kernel:** model-independent identity, objective and task controller. Persist identity and operational state outside provider prompts/conversation history. Keep memory authorization and runtime boundaries explicit.
+2. **Self-Model / Device Capability Profiler:** expose a typed profile of supported runtime, registered capabilities, model availability, granted permissions, browser/OS features and approximate resource/network observations. Every value carries source, confidence and measurement time; unsupported or unavailable measurements remain explicitly unknown. No invasive fingerprinting.
+3. **Adaptive Model Centre:** perform resource preflight before model download/load. Account for exact artifact/download size, weights, context/KV-cache estimate, runtime overhead, concurrent work and safety headroom. Check integrity and compatibility; require user consent for large downloads. Prefer deterministic computation for arithmetic and validation. On insufficient capacity, reduce context/concurrency or return a safe partial result; never invoke a paid fallback or silently download a model.
+4. **Autonomous Coordination Protocol:** stable typed contracts for canonical identity, objective, model profile, registered skills/tools, private-memory boundary, permission ceiling, budget, deadline, supervisor, evidence requirements, independent reviewer and expiry. Commander remains accountable; Risk Auditor retains independent veto.
+5. **Adaptive Memory:** separate working, episodic, semantic and operational records. Retrieve only authorized task-relevant data; retain provenance, confidence, timestamps and retention/deletion rules. Never merge the three runtime stores or treat generated model text as verified knowledge.
+6. **Expressive Communication:** report actual progress, confidence, uncertainty, resource constraints, failures and recovery naturally. Empathetic language is a communication convention; do not assert subjective feelings, sentience or consciousness as fact.
+7. **Governed Evolution:** analyze verified outcomes and approved benchmarks; propose evidence-linked changes with expected impact, risks, cost, test plan and rollback. Experiments run in isolation and compare against baselines. Evolution cannot approve itself, grant permissions, alter policy, modify production or change model weights.
+
+### Device adaptation and graceful degradation
+
+Qualify supported environments by measured capabilities rather than marketing names. Test very-low-end, low-end mobile, mid-range mobile/laptop, high-end PC and dedicated-host profiles using actual supported observations. Unknown measurements remain unknown. Monitor resource pressure during execution; reduce concurrency/context, checkpoint, switch only to an already approved compatible profile, or stop with an honest limitation. Do not claim universal compatibility with arbitrary devices.
+
+### ECAI implementation sequence and evidence
+
+| Work unit | Dependency / implementation | Minimum acceptance evidence |
+|---|---|---|
+| ECAI-0 — specialist lifecycle | Existing Dynamic Specialist Factory and runtime bridge | Browser-level cancellation, expiry, account-switch fencing, Risk veto, interruption/recovery, idempotent retirement and purge. Unit fixtures alone do not close this gate. |
+| ECAI-1 — device profiler | Existing typed device capability profile | Unknown/inaccurate API, unavailable GPU, low memory/storage, browser restrictions and resource-exhaustion tests; synthetic evidence separated from real-device evidence. |
+| ECAI-2 — adaptive model preflight | Existing Model Centre plus ECAI-1 profile | Exact artifact identity/size, memory and KV-cache estimates, headroom, consent for large downloads, compatibility, load/unload failure, network loss, quota boundary and no-paid-fallback tests. |
+| ECAI-3 — Cognitive Kernel | Existing Entity Core task and persistence contracts | Identity/task/memory continuity across model switch, unload/reload, browser reload and interruption without merging runtime stores. |
+| ECAI-4 — coordination protocol | Existing Universal Agent Runtime identity/permission/evidence contracts | Six canonical employees and reviewed temporary specialists have distinct model profiles, permissions, budgets, deadlines, supervisors and reviewers. |
+| ECAI-5 — expressive communication | Existing chat result contract | Tests for uncertainty, failure, resource degradation and recovery; no unsupported emotional/consciousness claims. |
+| ECAI-6 — memory and Evolution | Provenance and evidence contracts | Retention/provenance tests, isolated experiments, independent review and measurable before/after outcomes. |
+| ECAI-7 — environment qualification | ECAI-1 through ECAI-6 | Reproducible supported low-end/mobile/PC runtime evidence and graceful degradation; unsupported adapters remain unqualified. |
+
+### Evidence classification
+
+Every ECAI claim must be labelled separately as planned, implemented, unit-tested, synthetic-accepted, public-source-tested, real-device-tested, owner-verified or deployed. A mocked device is not a real device; a passing browser test is not proof of the owner's hardware; deployed code is not proof that a model has loaded locally. Record exact model/artifact identity and attestation evidence where applicable.
+
+### Cross-cutting priority and governance
+
+ECAI work must not displace an unfinished P0 chat-result defect, an active non-duplicative PR addressing that defect, or the earliest dependency-ready work unit. Parallel streams are allowed only with agreed contracts and isolated file ownership. T0/T1 work proceeds under the autonomous operating model; T2 changes require independent review and the designated maintainer/steward approval path. Product-native workers remain disabled until identity, least privilege, authentication, budgets, stop/kill, monitoring, recovery and free-tier acceptance are independently verified and commissioning is approved. P9 owner-session acceptance remains the final product acceptance gate, not a prerequisite for routine T0/T1 engineering.
