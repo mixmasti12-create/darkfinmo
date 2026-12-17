@@ -3406,6 +3406,7 @@ export function EntityCoreChat() {
       executionSessionId: string;
       reason: "completed" | "failed" | "cancelled";
     }) => Promise<unknown>) | null = null;
+    let readSpecialistCloseoutOwnerId: (() => Promise<string | null>) | null = null;
     let heartbeatTimer: number | null = null;
     let canonicalLeaseTimer: number | null = null;
     let canonicalExecutionClaim: { taskId: string; claimantId: string; generation: number; accountId: string } | null = null;
@@ -8168,6 +8169,7 @@ export function EntityCoreChat() {
               return null;
             }
           };
+          readSpecialistCloseoutOwnerId = readAuthenticatedOwnerId;
           const authenticatedOwnerId = await readAuthenticatedOwnerId();
           const taskOwnerId = typeof trackedTask.canonicalAccountId === "string"
             ? trackedTask.canonicalAccountId.toLowerCase() : null;
@@ -9581,21 +9583,26 @@ export function EntityCoreChat() {
           if (finalTask && ["completed", "failed", "interrupted", "cancelled"].includes(finalTask.status)) {
             const reason = finalTask.status === "completed" ? "completed"
               : finalTask.status === "failed" ? "failed" : "cancelled";
-            try {
-              await retireTaskScopedSpecialists(trackedTask.taskId, reason);
-            } catch (ownerCloseoutError) {
+            const originalOwnerId = typeof finalTask.canonicalAccountId === "string"
+              ? finalTask.canonicalAccountId.toLowerCase() : null;
+            const activeOwnerId = readSpecialistCloseoutOwnerId
+              ? await readSpecialistCloseoutOwnerId().catch(() => null)
+              : null;
+            if (originalOwnerId && activeOwnerId
+              && originalOwnerId !== activeOwnerId.toLowerCase()) {
               if (!retireTaskScopedSpecialistsAfterOwnerSwitch
-                || typeof finalTask.canonicalAccountId !== "string"
                 || typeof finalTask.executionSessionId !== "string"
-                || !finalTask.executionSessionId.trim()) {
-                throw ownerCloseoutError;
+                || !finalTask.executionSessionId.trim()
+                || typeof finalTask.executionRunId !== "string"
+                || !finalTask.executionRunId.trim()) {
+                throw new Error("The owner changed, but the exact former-owner task session was unavailable for safe local cleanup.");
               }
               await retireTaskScopedSpecialistsAfterOwnerSwitch({
-                accountId: finalTask.canonicalAccountId,
+                accountId: originalOwnerId,
                 taskBinding: {
                   taskId: finalTask.taskId,
                   traceId: finalTask.traceId,
-                  executionRunId: String(finalTask.executionRunId ?? ""),
+                  executionRunId: finalTask.executionRunId,
                 },
                 executionSessionId: finalTask.executionSessionId,
                 reason,
@@ -9603,6 +9610,8 @@ export function EntityCoreChat() {
               setTaskStorageNotice(
                 "The original owner session changed. Entity Core discarded any unfinished specialist invocation and purged that task's temporary local specialist data; no result was transferred to the new account.",
               );
+            } else {
+              await retireTaskScopedSpecialists(trackedTask.taskId, reason);
             }
           }
         } catch (caught) {
