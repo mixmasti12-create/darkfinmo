@@ -22,7 +22,7 @@ function normalizedHttpsUrl(value) {
   catch { return null; }
 }
 function validIsoCalendarDate(value) {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
@@ -32,7 +32,7 @@ function normalizePublicationDate(value) {
   const candidate = value.trim();
   if (!candidate) return { value: null, status: "not_provided" };
   if (validIsoCalendarDate(candidate)) return { value: candidate, status: "available" };
-  const pattern = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i;
+  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i;
   if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) {
     return { value: null, status: "invalid_or_unsupported" };
   }
@@ -44,7 +44,7 @@ function normalizePublicationDate(value) {
 function normalizeRetrievalTimestamp(value) {
   if (typeof value !== "string" || value.length > 80) return null;
   const candidate = value.trim();
-  const pattern = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i;
+  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i;
   if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) return null;
   const milliseconds = Date.parse(candidate);
   return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
