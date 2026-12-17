@@ -2313,7 +2313,11 @@ export function MissionControl() {
                   <select
                     value={sharedModelStatus.loaded ? sharedModelStatus.modelId ?? recommendedBrowserModelId : selectedBrowserModelId || recommendedBrowserModelId}
                     disabled={sharedModelStatus.loaded || modelLoadBusy}
-                    onChange={(event) => setSelectedBrowserModelId(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedBrowserModelId(event.target.value);
+                      setBrowserModelPreflight(null);
+                      setBrowserModelOwnerConsent(false);
+                    }}
                   >
                     {BROWSER_MODEL_CATALOG.map((item) => (
                       <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available) || !isBrowserModelWithinDeviceRecommendation(item.modelId, recommendedBrowserModelId)}>
@@ -2322,8 +2326,29 @@ export function MissionControl() {
                     ))}
                   </select>
                 </label>
+                {browserModelPreflight && (
+                  <section className="mc-model-test-result" aria-label="Browser model resource preflight" aria-live="polite">
+                    <p><strong>Pre-download resource preflight · {browserModelPreflight.modelId}</strong></p>
+                    <p>Complete pinned artifacts: {browserModelPreflight.artifacts.exactByteCount === null ? "Exact size unavailable" : formatBytes(browserModelPreflight.artifacts.exactByteCount)} across {browserModelPreflight.artifacts.fileCount} files · fresh-download estimate (no cache reuse credited).</p>
+                    <p>Site storage: {browserModelPreflight.storage.status.replaceAll("_", " ")} · available {browserModelPreflight.storage.availableBytes === null ? "unknown" : formatBytes(browserModelPreflight.storage.availableBytes)} · required including reserve {browserModelPreflight.storage.requiredBytes === null ? "unknown" : formatBytes(browserModelPreflight.storage.requiredBytes)}.</p>
+                    <p>Runtime context: {browserModelPreflight.kvCache.runtimeContextWindowTokens.toLocaleString()} tokens (pinned WebLLM {browserModelPreflight.webLlmPackageVersion}). KV-cache scenarios at batch size one: FP16-equivalent {formatBytes(browserModelPreflight.kvCache.scenarios[0].estimatedBytes)}; FP32-equivalent {formatBytes(browserModelPreflight.kvCache.scenarios[1].estimatedBytes)}. These are estimates, not runtime measurements.</p>
+                    <p>WebLLM VRAM estimate: ~{browserModelPreflight.runtimeMemory.estimatedModelVramRequiredMb} MB. Available GPU memory, GPU headroom and runtime overhead: unknown. Passing storage preflight does not establish that this device can load the model.</p>
+                    {browserModelPreflight.download.requiresOwnerConsent && (
+                      <label className="mc-field">
+                        <input
+                          type="checkbox"
+                          checked={browserModelOwnerConsent}
+                          onChange={(event) => setBrowserModelOwnerConsent(event.target.checked)}
+                          disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded}
+                        />
+                        I authorize downloading the complete pinned artifact set ({formatBytes(browserModelPreflight.artifacts.exactByteCount)}) to this browser's site storage, subject to the latest storage recheck.
+                      </label>
+                    )}
+                    <p className="tiny muted">Download authorization is not granted until the next explicit click and successful storage recheck. No automatic model assignment or paid fallback is performed.</p>
+                  </section>
+                )}
                 <div className="mc-actions">
-                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Download and load selected model"}</button>
+                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : browserModelPreflight?.download.requiresOwnerConsent && !browserModelOwnerConsent ? "Recheck preflight" : "Download and load selected model"}</button>
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
                   <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
                 </div>
