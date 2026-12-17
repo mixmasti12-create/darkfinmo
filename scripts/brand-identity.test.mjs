@@ -21,10 +21,12 @@ const [
 test("web navigation and browser tab use the shared master artwork and wordmark", () => {
   assert.match(navigation, /darkfinmo-brand-icon\.webp/);
   assert.match(navigation, /className="brandmark-image"/);
+  assert.match(navigation, /borderRadius: "8px"/);
   assert.match(navigation, /className="brandname-accent">Mo/);
   assert.match(navigation, /Intelligent Finance OS/);
   assert.match(html, /rel="icon" type="image\/webp" href="\.\/src\/darkfinmo-brand-icon\.webp"/);
   assert.match(html, /DarkFinMo — Intelligent Finance OS/);
+  assert.match(html, /\.brandmark-image\{[^}]*border-radius:8px;filter:none\}/);
 });
 
 test("Android launcher and web app ship byte-identical master icon artwork", () => {
