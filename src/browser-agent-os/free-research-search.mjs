@@ -53,7 +53,9 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch,
   if (query.length < 2 || query.length > MAX_QUERY_LENGTH) {
     throw new Error("Targeted public research query must contain 2 to 220 characters.");
   }
-  if (typeof fetchImpl !== "functi  const timeoutMs = requestOptions?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  if (typeof fetchImpl !== "function") throw new Error("The same-origin free public research service is unavailable in this runtime.");
+
+  const timeoutMs = requestOptions?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_REQUEST_TIMEOUT_MS) {
     throw new Error("Public research request timeout must be an integer from 1 to " + MAX_REQUEST_TIMEOUT_MS + " milliseconds.");
   }
@@ -81,8 +83,8 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch,
     if (!response || response.ok !== true) {
       let message = "";
       try {
-        const payload = await response.json();
-        message = cleanText(payload?.message, 220);
+        const errorPayload = await response.json();
+        message = cleanText(errorPayload?.message, 220);
       } catch { /* A non-JSON error is reported as a generic unavailable response. */ }
       throw new Error(message || "DarkFinMo's free public search service returned an unavailable response.");
     }
@@ -112,9 +114,7 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch,
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
-(); } catch {
-    throw new Error("DarkFinMo's free public search service returned invalid JSON.");
-  }
+
   if (!payload || typeof payload !== "object" || payload.status !== "ok"
     || typeof payload.query !== "string" || payload.query.trim() !== query
     || !Array.isArray(payload.results)) {
