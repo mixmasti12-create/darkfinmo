@@ -21,6 +21,42 @@ function normalizedHttpsUrl(value) {
   try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; }
   catch { return null; }
 }
+function validIsoCalendarDate(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+function normalizePublicationDate(value) {
+  if (value === null || value === undefined || value === "") return { value: null, status: "not_provided" };
+  if (typeof value !== "string" || value.length > 80) return { value: null, status: "invalid_or_unsupported" };
+  const candidate = value.trim();
+  if (!candidate) return { value: null, status: "not_provided" };
+  if (validIsoCalendarDate(candidate)) return { value: candidate, status: "available" };
+  const pattern = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i;
+  if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) {
+    return { value: null, status: "invalid_or_unsupported" };
+  }
+  const milliseconds = Date.parse(candidate);
+  return Number.isFinite(milliseconds)
+    ? { value: new Date(milliseconds).toISOString(), status: "available" }
+    : { value: null, status: "invalid_or_unsupported" };
+}
+function normalizeRetrievalTimestamp(value) {
+  if (typeof value !== "string" || value.length > 80) return null;
+  const candidate = value.trim();
+  const pattern = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i;
+  if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) return null;
+  const milliseconds = Date.parse(candidate);
+  return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
+}
+function publicationLine(label, value) {
+  const normalized = normalizePublicationDate(value);
+  if (normalized.status === "available") return label + " (unverified): " + normalized.value;
+  if (normalized.status === "invalid_or_unsupported") {
+    return label + ": not reported (invalid or unsupported value omitted)";
+  }
+  return label + ": not reported";
+}
 /** Build a deterministic retrieval digest when public retrieval succeeds but no local model is loaded. */
 export function buildEntityCorePublicResearchRetrievalSummary(input = {}) {
   const query = typeof input.query === "string"
@@ -74,21 +110,28 @@ export function buildEntityCorePublicResearchReportText(answer, sources = []) {
     const url = normalizedHttpsUrl(source.url);
     if (!url) throw new TypeError("Accepted public research source must use HTTPS.");
     const title = cleanText(source.title, "Source title", 220);
-    const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
-      ? source.publishedAt.trim().slice(0, 80) : "not reported";
-    const retrievedAt = cleanText(source.retrievedAt, "Search-result retrieval timestamp", 80);
-    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Search-result retrieval timestamp must be a valid date.");
-    const pageRetrievedAt = typeof source.pageRetrievedAt === "string"
-      && Number.isFinite(Date.parse(source.pageRetrievedAt))
-      ? new Date(source.pageRetrievedAt).toISOString()
-      : null;
+    const retrievedAt = normalizeRetrievalTimestamp(source.retrievedAt);
+    if (!retrievedAt) {
+      throw new TypeError("Search-result retrieval timestamp must be an ISO timestamp with an explicit timezone.");
+    }
+    const pageRetrievedAt = source.pageRetrievedAt === null || source.pageRetrievedAt === undefined
+      || source.pageRetrievedAt === ""
+      ? null
+      : normalizeRetrievalTimestamp(source.pageRetrievedAt);
+    const pageRetrievedAtInvalid = source.pageRetrievedAt !== null
+      && source.pageRetrievedAt !== undefined && source.pageRetrievedAt !== "" && !pageRetrievedAt;
     return [
       "[" + (index + 1) + "] " + title,
       "URL: " + url,
-      "Published: " + publishedAt,
+      publicationLine("Search-provider publication date", source.publishedAt),
+      publicationLine("Publisher-page publication metadata", source.pagePublishedAt),
       "Search results retrieved: " + retrievedAt,
-      ...(pageRetrievedAt ? ["Original page retrieved: " + pageRetrievedAt] : []),
-    ].join("\n");
+      ...(pageRetrievedAt
+        ? ["Original page retrieved: " + pageRetrievedAt]
+        : pageRetrievedAtInvalid
+          ? ["Original page retrieved: not reported (invalid or unsupported timestamp omitted)"]
+          : []),
+    ].join("\\n");
   });
   const sourceSection = sourceLines.length
     ? "Accepted source links (metadata reviewed; claims unverified):\n" + sourceLines.join("\n\n")
