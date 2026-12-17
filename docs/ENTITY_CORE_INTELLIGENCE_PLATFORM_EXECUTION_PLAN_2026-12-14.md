@@ -230,7 +230,7 @@ At the end, request one owner-operated session in the production website:
 
 ## 5. Parallel workstreams and dependency management
 
-After the chat-result contract and task/evidence interfaces are reviewed, independent workstreams should proceed in parallel through isolated feature branches:
+After the chat-result contract and task/evidence interfaces are reviewed, independent workstreams should proceed in parallel through isolated feature branches. Each merge remains subject to the release gates in section 8 and the autonomous risk tiers in section 10; do not write directly to main or bypass branch protection.
 
 | Stream | Scope | Primary dependency | Expected output |
 |---|---|---|---|
@@ -244,7 +244,7 @@ After the chat-result contract and task/evidence interfaces are reviewed, indepe
 | H — Quality/security | Cross-stream integration, negative-path, recovery and regression gates | Shared contracts and completed slices | Verified release candidate |
 | I — Practitioner research | Official documentation, public developer experiences, licence/terms review and controlled benchmark design | P1/P5 requirements and existing architecture contracts | Evidence-linked candidate experiments; no direct code copying or unauthorised access |
 
-Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed owner. Integrate small changes through review, exact-head checks and regression testing. Do not merge or deploy as part of this plan.
+Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed steward. Integrate small changes through review, exact-head checks and regression testing. Default-branch integration is permitted only under the standing merge/release gates; manual production deployment is not authorized.
 
 ## 6. Execution cadence
 
@@ -259,7 +259,7 @@ The existing daily DarkFinMo continuation automation is the current development 
 7. Apply the standing merge rule above only when every applicable gate is green and the exact PR head/base remain unchanged; otherwise leave the PR open. After a merge, verify post-merge checks and Render's automatic deployment separately.
 8. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
 9. Proceed without founder presence for policy-authorized T0/T1 work. Route T2/T3 work to independent maintainer/steward governance; continue unrelated safe work while they wait.
-10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
+10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, any maintainer/steward decision required, and the next work unit.
 
 The ChatGPT automation is a daily development cadence, not continuous execution between runs and not a replacement for Entity Core's future durable scheduler/worker. The product-native scheduler remains a staged implementation target and must pass queue, recovery, stop/pause, quota, monitoring and free-tier budget acceptance.
 
@@ -309,7 +309,7 @@ Every implementation work unit must have:
 
 ## 9. Current baseline and first executable task
 
-**Verified baseline — 16 December 2026:** GitHub `main` is `16177fa2183d598c812237afcf70e68b9e6f8349`, created by squash-merging PR [#707](https://github.com/mixmasti12-create/darkfinmo/pull/707). PR #706's Device Capability Profile is part of its parent mainline `88d2d1d0727a2af7ba72a593477cf69073ee41f3`; its post-merge CI, browser smoke, GitLab mirror and CircleCI passed, and Render deployment `dep-dchdi9utlv9c739s60q0` is live on exact `88d2d1d…`. PR #707 exact head `1d1247edcc56b9fc50f1f44b8f679a3c1a0f6012` passed PR/push DarkFinMo CI and CircleCI before merge. It adds synthetic runtime-bridge tests for owner account switching and in-flight wall-time expiry. Post-merge DarkFinMo CI and GitLab mirror for `16177fa…` were queued at the last verification; Render still served `88d2d1d…` and had not yet produced a deployment for `16177fa…`. Do not claim post-merge validation or production deployment on `16177fa…` until exact evidence confirms both. Recheck all source evidence at the beginning of each continuation; this paragraph is a timestamped checkpoint, not a substitute for live verification.
+**Verified baseline — 17 December 2026:** GitHub `main` is `521c7055da23252910ec33ff4244b5651c0c5d2d`. Its DarkFinMo CI, GitLab backup-mirror workflow and CircleCI status are successful. Production Render deployment `dep-dchdnorl550s73eeltjg` is live on the exact same commit. Nine PRs were open at this mainline baseline before the autonomous operating-model PR was opened. GitHub main branch protection is disabled. PR #710 is a documentation/governance proposal on branch `docs/autonomous-open-source-operating-model-20261217`; its latest exact-head DarkFinMo CI was queued and CircleCI was pending at the last check, so it is not yet accepted or merged. Re-query GitHub and Render at the beginning of every continuation; this paragraph is a timestamped checkpoint, not a substitute for live verification.
 
 **First implementation task after this plan is recorded:** trace a plain Entity Core chat search request end-to-end, identify why its researched result is not rendered as the answer in the chat screen, then implement and test the smallest correct fix. Do not begin by adding more dashboard widgets or generic status panels. Continue with free-source reliability in the next dependency-ready workstream.
 
