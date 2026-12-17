@@ -116,13 +116,13 @@ test("owner-facing source identity coverage names directory labels without imply
   ]);
   const summary = formatEntityCoreSourceDiversitySummary(diversity);
 
-  assert.match(summary, /Source identity coverage \\(hostname registry labels only\\)/);
-  assert.match(summary, /4 unique HTTPS source URL\\(s\\) across 4 hostname\\(s\\)/);
-  assert.match(summary, /Associated Press \\(publisher\\), Reuters \\(publisher\\)/);
-  assert.match(summary, /1 unregistered hostname\\(s\\)/);
-  assert.match(summary, /metadata-only directory labels/);
-  assert.match(summary, /do not authenticate a publisher or document/);
-  assert.match(summary, /do not .*editorial independence.*verify claim truth.*assess reuse rights/);
+  assert.ok(summary.includes("Source identity coverage (hostname registry labels only)"));
+  assert.ok(summary.includes("Observed 4 unique HTTPS source URL(s) across 4 hostname(s)."));
+  assert.ok(summary.includes("Associated Press (publisher), Reuters (publisher)"));
+  assert.ok(summary.includes("1 unregistered hostname(s)."));
+  assert.ok(summary.includes("metadata-only directory labels"));
+  assert.ok(summary.includes("do not authenticate a publisher or document"));
+  assert.ok(summary.includes("editorial independence, verify claim truth, or assess reuse rights."));
   assert.doesNotMatch(summary, /independently corroborated|independent sources/);
 });
 
