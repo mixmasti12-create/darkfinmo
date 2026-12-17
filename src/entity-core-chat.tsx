@@ -109,6 +109,7 @@ import type {
   EntityCoreQuantSourceSensitivity,
 } from "./entity-core-quant-source-candidates.mjs";
 import type { EntityCoreSourceDiversity } from "./entity-core-source-diversity.mjs";
+import { formatEntityCoreSourceDiversitySummary } from "./entity-core-source-diversity.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -856,6 +857,9 @@ function buildFinanceResearchAnswer(
       ? "Instrument and quantitative status\n" + research.analysis
       : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
   ];
+  const sourceIdentitySummary = formatEntityCoreSourceDiversitySummary(research.sourceDiversity);
+  if (sourceIdentitySummary) sections.push("", sourceIdentitySummary);
+
   if (research.dataScoutSynthesis?.status === "completed" && research.dataScoutSynthesis.reportText) {
     sections.push("", "Data Scout local-model synthesis", research.dataScoutSynthesis.reportText);
   } else if (research.dataScoutSynthesis?.status === "not_available") {
