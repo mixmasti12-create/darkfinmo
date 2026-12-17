@@ -1,9 +1,26 @@
-# Digital Workforce acceptance matrix — verified mainline checkpoint — 16 December 2026
+# Digital Workforce acceptance matrix — verified mainline checkpoint — 17 December 2026
 
 **Document:** `docs/DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md`
 **Repository:** `mixmasti12-create/darkfinmo`
-**Verified GitHub main at this checkpoint:** `2610b0f97b13ba8fefa96247b95876be3a7b008e`
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint updates the 16 December status; earlier dated sections below are retained as history.
+**Verified GitHub main at this checkpoint:** `521c7055da23252910ec33ff4244b5651c0c5d2d`
+**Product:** Entity Core inside the existing DarkFinMo website. This amendment adds autonomous open-source and owner-independent acceptance gates; earlier dated sections remain historical.
+
+## New acceptance track — autonomous open-source operation (planned, not accepted)
+
+The authoritative criteria are in [the Autonomous Open-Source Operating Model](ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md). The following capabilities are not yet accepted merely because this plan exists:
+
+| Acceptance item | Required evidence | Current status at 17 December 2026 |
+|---|---|---|
+| Founder-independent routine execution | Scheduled work proceeds under versioned policy without a founder session; task receipts and stop controls persist. | Existing daily ChatGPT development automation exists; product-native scheduler is not commissioned. |
+| Codex-like Engineering Agent | Selected-repository inspection, bounded plan, isolated file edits, regression tests, exact tool receipts and draft PR creation. | GitHub product adapter is read-only; no in-product code-write/test/PR runner is commissioned. |
+| Safe autonomous integration | Branch protection, required exact-head CI, independent review, artifact provenance, canary/rollback and T1-only auto-merge. | Main branch protection disabled; no automatic merge acceptance. |
+| Persistent operation | Durable queue, lease fencing, checkpoints, restart recovery, quotas, kill switch and measured cost/availability. | Existing primitives/tests provide foundations; always-on worker and recurring product schedule are not commissioned. |
+| Open-source release | Compatible recognized licence, dependency licence review, contribution/security documentation and reproducible self-hosting path. | No root LICENSE/LICENCE/COPYING or inspected CONTRIBUTING/SECURITY guide found. |
+| Kindness and non-discrimination | Versioned policy, evaluation set, independent review and incident/correction process. | Adopted as design requirement; measurable system acceptance remains open. |
+| Continuity beyond founder | Backup/restore, domain/repository/hosting custody, successor/steward process and key recovery. | Design requirement; end-to-end successor restoration not accepted. |
+
+These are planned gates, not claims of implementation. T0/T1 work should not wait for founder presence. T2 work requires independent maintainer/steward approval. T3 financial execution remains disabled or prohibited by the project charter.
+
 
 ## Merged implementation since the 15 December checkpoint
 
