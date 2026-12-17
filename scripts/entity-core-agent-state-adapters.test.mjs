@@ -2094,6 +2094,7 @@ test("former-owner cleanup retires only the exact terminal task's temporary spec
   // The ordinary owner-authorized API remains unavailable to account B.
   await assert.rejects(
     () => runtimeState.specialists.retireSpecialist({
+      accountId: SPECIALIST_ACCOUNT,
       specialistId: specialist.specialistId,
       taskBinding: specialist.taskBinding,
       reason: "failed",
