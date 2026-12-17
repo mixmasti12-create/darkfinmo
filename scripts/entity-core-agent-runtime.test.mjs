@@ -1305,6 +1305,124 @@ test("Risk Auditor stores a separate source-provenance verification against a di
   assert.equal(JSON.stringify(state.executionVerifications).includes("collected timestamped"), false);
 });
 
+test("Risk Auditor records a completed no-source public-research disposition without fabricating a provenance pass", async () => {
+  let state = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: "public-web-research",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [
+      {
+        stepId: "collect-public-evidence",
+        instruction: "Collect timestamped public evidence.",
+        expectedOutcome: "A bounded evidence set or an explicit no-source disposition.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        dependsOn: [],
+      },
+      {
+        stepId: "audit-public-evidence",
+        instruction: "Review Data Scout's source-collection disposition.",
+        expectedOutcome: "An independently recorded source review or a completed no-source abstention.",
+        agentId: "risk-auditor",
+        executorId: "entity-core-public-research-risk-audit",
+        dependsOn: ["collect-public-evidence"],
+      },
+    ],
+  };
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: plan,
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        sourceCount: 0,
+        sources: [],
+        summary: "Data Scout's public search returned no eligible source leads.",
+        evidenceRefs: [],
+      }),
+      "entity-core-public-research-risk-audit": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        reviewedSourceCount: 0,
+        acceptedSourceCount: 0,
+        rejectedSourceCount: 0,
+        summary: "Risk Auditor confirmed zero source leads. No publisher claims were verified.",
+        evidenceRefs: [],
+      }),
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    authorize: async () => true,
+    loadSkills: async ({ agentId, capabilityId }) => [{
+      agentId,
+      capabilityId,
+      skillId: capabilityId,
+      requiredToolContracts: [{
+        executorId: agentId === "data-scout"
+          ? "entity-core-public-research" : "entity-core-public-research-risk-audit",
+        contractId: "entity-core:" + agentId,
+        permissionKeys: agentId === "data-scout"
+          ? ["entity.research.read"] : ["entity.evidence.review"],
+      }],
+    }],
+  });
+  const task = {
+    taskId: "task-empty-public-research",
+    traceId: "trace-empty-public-research",
+    executionRunId: "run-empty-public-research",
+    conversationId: "conversation-empty-public-research",
+    objective: "Research a topic and disclose when no sources are available.",
+    capabilityId: "general.public-web-research",
+    status: "running",
+  };
+  const scout = await bridge.executors["entity-core-public-research"]({
+    task,
+    step: {
+      stepId: "collect-public-evidence",
+      instruction: "Collect evidence.",
+      expectedOutcome: "Evidence or explicit no-source disposition.",
+      agentId: "data-scout",
+      executorId: "entity-core-public-research",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [],
+  });
+  const risk = await bridge.executors["entity-core-public-research-risk-audit"]({
+    task,
+    step: {
+      stepId: "audit-public-evidence",
+      instruction: "Review source collection.",
+      expectedOutcome: "Independent review or abstention disposition.",
+      agentId: "risk-auditor",
+      executorId: "entity-core-public-research-risk-audit",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [{
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      output: scout,
+    }],
+  });
+
+  assert.equal(risk.agentId, "risk-auditor");
+  assert.equal(risk.taskDisposition, "completed");
+  assert.equal(risk.sourceProvenanceStatus, "no_sources");
+  assert.match(risk.summary, /zero usable public source leads/i);
+  assert.equal(state.executionToolInvocations.length, 2,
+    "Both Data Scout collection and Risk Auditor's explicit empty-result review must retain tool receipts.");
+  assert.equal(state.executionVerifications.length, 0,
+    "An empty source set must not create a false passed source-provenance verification.");
+});
+
 test("chat agent bridge blocks capability execution when the Core agent permission check is denied", async () => {
   let state = createInitialEntityState();
   let capabilityCalls = 0;

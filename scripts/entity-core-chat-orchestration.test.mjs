@@ -102,12 +102,14 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
   assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
   const sharedPipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
-  const modelUnavailableGate = chat.indexOf("if (!isEntityCoreModelStatusReady(modelStatus))", sharedPipelineStart);
-  const retrievalOnlyFallback = chat.indexOf("buildEntityCorePublicResearchRetrievalSummary", sharedPipelineStart);
-  assert.ok(retrievalOnlyFallback > modelUnavailableGate,
-    "the retrieval-only summary must be inside the shared pipeline's model-unavailable branch");
+  const retrievalOnlyGate = chat.indexOf("const shouldUseRetrievalOnlyPublicReport", sharedPipelineStart);
+  const retrievalOnlyFallback = chat.indexOf("buildEntityCorePublicResearchRetrievalSummary", retrievalOnlyGate);
+  assert.ok(retrievalOnlyGate > sharedPipelineStart && retrievalOnlyFallback > retrievalOnlyGate,
+    "the deterministic retrieval-only summary must be inside the shared public-research pipeline");
+  assert.match(chat, /!modelIsReady \|\| publicResearchResult!\.sources\.length === 0/,
+    "public research without accepted evidence must bypass generative synthesis even when a model is loaded");
   assert.match(chat, /synthesisMode: "retrieval-only"/);
-  assert.match(chat, /retrieval-only summary because no local generative model is loaded/);
+  assert.match(chat, /const retrievalOnlyReason = acceptedSources\.length === 0/);
   assert.match(chat, /synthesisMode: publicResearchCommanderDraft\.synthesisMode/);
   assert.match(chat, /const executePublicResearchCommanderRiskAuditCapability = async/);
   assert.ok(chat.includes("const restorePublicResearchExecutionState = ("));

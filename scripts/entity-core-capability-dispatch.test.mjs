@@ -770,6 +770,58 @@ test("Finance Quant capability output carries a bounded exact commentary record 
   assert.deepEqual(result.quantitativeSynthesis, synthesis);
 });
 
+test("public-research no-source disposition survives the capability output normalization boundary", async () => {
+  const dataScout = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-public-research",
+    capabilityId: "general.public-web-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout searched public sources but returned no usable leads.",
+      sourceDisposition: "no_sources",
+      sourceCount: 0,
+      sources: [],
+      evidenceMemoryIds: [],
+    }),
+  });
+  const scoutOutput = await dataScout(invocation(
+    "general.public-web-research",
+    "entity-core-public-research",
+  ));
+  assert.equal(scoutOutput.taskDisposition, "completed");
+  assert.equal(scoutOutput.sourceDisposition, "no_sources");
+  assert.equal(scoutOutput.sourceCount, 0);
+  assert.deepEqual(scoutOutput.sources, []);
+
+  const risk = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-public-research-risk-audit",
+    capabilityId: "general.public-web-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Risk Auditor confirmed the search contained zero source leads.",
+      sourceDisposition: "no_sources",
+      sources: [],
+      reviewedSourceCount: 0,
+      acceptedSourceCount: 0,
+      rejectedSourceCount: 0,
+      evidenceMemoryIds: [],
+      evidenceRefs: [],
+    }),
+  });
+  const riskOutput = await risk(invocation(
+    "general.public-web-research",
+    "entity-core-public-research-risk-audit",
+  ));
+  assert.equal(riskOutput.taskDisposition, "completed");
+  assert.equal(riskOutput.sourceDisposition, "no_sources");
+  assert.equal(riskOutput.sourceCount, 0);
+  assert.equal(riskOutput.reviewedSourceCount, 0);
+  assert.equal(riskOutput.acceptedSourceCount, 0);
+  assert.equal(riskOutput.rejectedSourceCount, 0);
+  assert.deepEqual(riskOutput.evidenceRefs, []);
+});
+
 test("source-provenance Risk pass marker survives capability output normalization", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news-risk-audit",

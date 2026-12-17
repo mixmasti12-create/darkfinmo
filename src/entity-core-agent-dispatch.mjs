@@ -221,32 +221,54 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        const sourceVerified = output?.taskDisposition === "completed"
-          && Boolean(reviewedOutput)
-          && evidenceRefs.length > 0;
-        await queueVerification({
-          taskId: input.task.taskId,
-          traceId: input.task.traceId,
-          executionRunId: input.task.executionRunId,
-          reviewerAgentId: "risk-auditor",
-          reviewedAgentId: "data-scout",
-          reviewedStepId,
-          ...(crossTaskIdentity ?? {}),
-          reviewScope: "source-provenance",
-          reviewedOutput,
-          reviewSummary: output.summary,
-          evidenceRefs,
-          verificationStatus: sourceVerified ? "passed" : "failed",
-        });
-        finalOutput = sourceVerified
-          ? { ...output, sourceProvenanceStatus: "passed" }
-          : {
-              ...output,
-              taskDisposition: "blocked",
-              summary: "Risk Auditor blocked Quant because the Data Scout source-provenance review did not pass.",
-              error: "Source provenance evidence was missing or the Risk review did not complete.",
-              sourceProvenanceStatus: "failed",
-            };
+        const emptyPublicResearchDisposition = capabilityId === "general.public-web-research"
+          && output?.taskDisposition === "completed"
+          && output?.sourceDisposition === "no_sources"
+          && output?.reviewedSourceCount === 0
+          && output?.acceptedSourceCount === 0
+          && output?.rejectedSourceCount === 0
+          && evidenceRefs.length === 0
+          && reviewedOutput?.sourceDisposition === "no_sources"
+          && reviewedOutput?.sourceCount === 0
+          && Array.isArray(reviewedOutput?.sources)
+          && reviewedOutput.sources.length === 0;
+        if (emptyPublicResearchDisposition) {
+          // A completed, independently reviewed empty search is an abstention,
+          // not a failed provenance check and never evidence that a claim is true.
+          // Do not create a "passed source provenance" receipt with no sources.
+          finalOutput = {
+            ...output,
+            sourceProvenanceStatus: "no_sources",
+            summary: "Risk Auditor confirmed that Data Scout returned zero usable public source leads. No publisher claim was verified; Commander must publish an explicit retrieval-only limitation report.",
+          };
+        } else {
+          const sourceVerified = output?.taskDisposition === "completed"
+            && Boolean(reviewedOutput)
+            && evidenceRefs.length > 0;
+          await queueVerification({
+            taskId: input.task.taskId,
+            traceId: input.task.traceId,
+            executionRunId: input.task.executionRunId,
+            reviewerAgentId: "risk-auditor",
+            reviewedAgentId: "data-scout",
+            reviewedStepId,
+            ...(crossTaskIdentity ?? {}),
+            reviewScope: "source-provenance",
+            reviewedOutput,
+            reviewSummary: output.summary,
+            evidenceRefs,
+            verificationStatus: sourceVerified ? "passed" : "failed",
+          });
+          finalOutput = sourceVerified
+            ? { ...output, sourceProvenanceStatus: "passed" }
+            : {
+                ...output,
+                taskDisposition: "blocked",
+                summary: "Risk Auditor blocked Quant because the Data Scout source-provenance review did not pass.",
+                error: "Source provenance evidence was missing or the Risk review did not complete.",
+                sourceProvenanceStatus: "failed",
+              };
+        }
       }
 
       const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
