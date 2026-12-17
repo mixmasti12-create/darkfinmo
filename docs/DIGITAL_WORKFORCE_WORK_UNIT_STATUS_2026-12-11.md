@@ -1,5 +1,14 @@
 # Digital Workforce work-unit status — verified mainline checkpoint — 17 December 2026
 
+## Verified continuation update — 17 December 2026 (ECAI-2)
+
+[PR #726](https://github.com/mixmasti12-create/darkfinmo/pull/726), exact head `7d57a60738449639529bd5a2c02bdd0cf204ba96`, implements the pure first-stage browser Model Centre preflight. Push CI [49983780567](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983780567), PR CI [49983839825](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983839825), browser/workspace suite [49983839872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49983839872), Agent OS Function bundle and CircleCI passed. The PR remains open/unmerged.
+
+The helper totals exact pinned config/tokenizer/tensor/WASM bytes, applies a conservative origin-storage reserve (max 512 MiB or 20% of quota), and requires an owner-consent flag for fresh downloads above 100 MiB. The pinned WebLLM 0.2.89 runtime overrides all four models to 4,096 context tokens; KV cache is shown only as labelled FP16/FP32 scenarios. GPU available memory, headroom and runtime overhead remain unknown. It performs no storage reads, download, worker start, model assignment, persistence or paid fallback. It does not establish physical-device load readiness.
+
+Next: integrate the preflight into the existing Model Centre load flow and qualify actual load behavior separately on physical devices. Main remains `521c7055...`, Render remains live on that same commit, and no merge/deployment or model download was made.
+
+
 ## Verified continuation update — 17 December 2026 (ECAI-0 lifecycle)
 
 Verified main remains `521c7055da23252910ec33ff4244b5651c0c5d2d`; exact-main CI, GitLab mirror and CircleCI pass. Render deployment `dep-dchdnorl550s73eeltjg` is live on that same SHA. Main is unprotected and has no repository rulesets; no merges or deployments are authorized by this checkpoint.
