@@ -3321,7 +3321,7 @@ export function EntityCoreChat() {
           + ". Check the browser's available site storage and retry. GPU headroom remains unknown.");
       }
       const kernel = await loadEntityBrowserModelKernel();
-      await kernel.load(modelId);
+      await kernel.load(runtime.recommendedModelId);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The local model could not be loaded.");
     } finally { setLoadingModel(false); }
