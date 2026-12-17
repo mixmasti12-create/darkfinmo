@@ -1,9 +1,19 @@
-# DarkFinMo roadmap — verified mainline checkpoint — 16 December 2026
+# DarkFinMo roadmap — verified mainline checkpoint — 17 December 2026
 
 **Document:** `DARKFINMO_ROADMAP.md`
 **Repository:** `mixmasti12-create/darkfinmo`
-**Verified GitHub main at this checkpoint:** `2610b0f97b13ba8fefa96247b95876be3a7b008e`
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint updates the 16 December status; earlier dated sections below are retained as history.
+**Verified GitHub main at this checkpoint:** `521c7055da23252910ec33ff4244b5651c0c5d2d`
+**Production deployment:** `dep-dchdnorl550s73eeltjg` is live on the exact same main SHA.
+**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint adds the autonomous open-source operating direction; older dated sections below remain historical.
+
+## Strategic direction amendment — autonomous open-source Entity Core
+
+The authoritative plan now includes the [Autonomous Open-Source Operating Model](docs/ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md). The founder is not to be a single-person runtime dependency. Entity Core should make routine, pre-authorized progress through its own governed engineering agent, durable task execution and staged scheduling. The initial engineering agent must inspect the existing repository, work in isolated branches, run tests, produce evidence-backed PRs and recover interrupted tasks; it must not be granted unrestricted shell, secret, merge or deployment authority.
+
+The operating model adopts kindness, equal dignity and non-discrimination as foundational principles; prefers self-hostable open-source components and no mandatory paid provider; and uses risk tiers so low-risk work does not wait for founder approval while sensitive work receives independent maintainer/steward review. One small verified improvement per schedule run is acceptable; PR volume is not a success metric.
+
+**Verified baseline:** main `521c7055` has passing DarkFinMo CI, GitLab backup-mirror workflow and CircleCI status. Production Render reports `live` on that same SHA. Nine PRs are open. Main branch protection is currently disabled. The current free Render service is one instance and does not prove 24/7 uptime. No root LICENSE/LICENCE/COPYING file or CONTRIBUTING/SECURITY guide was found in the inspected paths, so formal open-source release readiness is not yet established. The autonomous coding agent, writable GitHub App path and product-native always-on scheduler are proposals/implementation targets, not commissioned capabilities.
+
 
 ## Merged implementation since the 15 December checkpoint
 
@@ -76,7 +86,7 @@ The remaining major owner-acceptance gates are unchanged: one signed-in human Fi
 
 ## Authoritative Entity Core intelligence-platform plan — 14 December 2026
 
-The current product objective, chat-first result requirements, free-first execution strategy, six permanent employees plus governed on-demand specialists, Evolution process, phased acceptance gates and daily execution cadence are defined in [the Entity Core Intelligence Platform Execution Plan](docs/ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md). This plan supersedes older product-direction statements where they conflict, while retaining compatible architecture and safety constraints. Read it at the start of every continuation. Public practitioner benchmarking and provider/rights checks follow [the supporting research protocol](docs/ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md). Its final phase is the signed-in owner verification; do not request owner sign-in before source-side work and automated validation are complete.
+The current product objective, chat-first result requirements, free/open-source and autonomous operating direction, six permanent employees plus governed on-demand specialists, Evolution process, risk-tiered acceptance gates and scheduled engineering cadence are defined in [the Entity Core Intelligence Platform Execution Plan](docs/ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md) and [Autonomous Open-Source Operating Model](docs/ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md). This plan supersedes older product-direction statements where they conflict, while retaining compatible architecture and safety constraints. Read it at the start of every continuation. Public practitioner benchmarking and provider/rights checks follow [the supporting research protocol](docs/ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md). Its final phase is the signed-in owner verification; do not request owner sign-in before source-side work and automated validation are complete.
 
 ## Verified mainline and Digital Workforce update — 13 December 2026
 
