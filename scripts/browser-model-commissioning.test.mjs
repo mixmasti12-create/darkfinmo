@@ -466,5 +466,5 @@ test("ECAI-2 rejects unknown models, invalid context limits and malformed storag
     modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
     storageQuotaBytes: 100,
     storageUsageBytes: 200,
-  }), /Storage usage must be a non-negative safe integer/);
+  }), /Storage usage cannot exceed the reported storage quota/);
 });
