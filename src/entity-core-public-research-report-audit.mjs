@@ -26,28 +26,36 @@ function validIsoCalendarDate(value) {
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
+function normalizeIsoDateTime(candidate) {
+  const match = typeof candidate === "string"
+    ? candidate.match(/^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(Z|([+-])(\\d{2}):(\\d{2}))$/i)
+    : null;
+  if (!match || !validIsoCalendarDate(match[1])) return null;
+  const hour = Number(match[2]);
+  const minute = Number(match[3]);
+  const second = Number(match[4]);
+  const offsetHour = match[7] === undefined ? 0 : Number(match[7]);
+  const offsetMinute = match[8] === undefined ? 0 : Number(match[8]);
+  if (hour > 23 || minute > 59 || second > 59
+    || offsetHour > 14 || offsetMinute > 59
+    || (offsetHour === 14 && offsetMinute !== 0)) return null;
+  const milliseconds = Date.parse(candidate);
+  return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
+}
 function normalizePublicationDate(value) {
   if (value === null || value === undefined || value === "") return { value: null, status: "not_provided" };
   if (typeof value !== "string" || value.length > 80) return { value: null, status: "invalid_or_unsupported" };
   const candidate = value.trim();
   if (!candidate) return { value: null, status: "not_provided" };
   if (validIsoCalendarDate(candidate)) return { value: candidate, status: "available" };
-  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i;
-  if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) {
-    return { value: null, status: "invalid_or_unsupported" };
-  }
-  const milliseconds = Date.parse(candidate);
-  return Number.isFinite(milliseconds)
-    ? { value: new Date(milliseconds).toISOString(), status: "available" }
+  const normalized = normalizeIsoDateTime(candidate);
+  return normalized
+    ? { value: normalized, status: "available" }
     : { value: null, status: "invalid_or_unsupported" };
 }
 function normalizeRetrievalTimestamp(value) {
   if (typeof value !== "string" || value.length > 80) return null;
-  const candidate = value.trim();
-  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i;
-  if (!pattern.test(candidate) || !validIsoCalendarDate(candidate.slice(0, 10))) return null;
-  const milliseconds = Date.parse(candidate);
-  return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
+  return normalizeIsoDateTime(value.trim());
 }
 function publicationLine(label, value) {
   const normalized = normalizePublicationDate(value);
