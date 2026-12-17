@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 import { BrowserModelWorkerClient } from "../src/browser-model-worker-client.ts";
+import { createBrowserModelPreflight } from "../src/browser-model-preflight.mjs";
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
   const [runtime, kernel, worker, core, mission, catalogue] = await Promise.all([
@@ -345,4 +346,125 @@ test("the shared model kernel clears loaded state when the inference worker cras
   assert.match(kernel, /new BrowserModelWorkerClient\([\s\S]*?\(error\) => \{/);
   assert.match(kernel, /if \(this\.worker !== worker\) return/);
   assert.match(kernel, /this\.engine = null;[\s\S]*?this\.worker = null;[\s\S]*?loaded: false,[\s\S]*?modelId: null/);
+});
+
+
+const preflightModelIds = [
+  "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+  "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+  "SmolLM2-360M-Instruct-q4f16_1-MLC",
+  "SmolLM2-360M-Instruct-q4f32_1-MLC",
+];
+
+test("ECAI-2 preflight sums exact pinned bytes for every approved browser model artifact", () => {
+  for (const modelId of preflightModelIds) {
+    const result = createBrowserModelPreflight({
+      modelId,
+      storageQuotaBytes: 8 * 1024 ** 3,
+      storageUsageBytes: 0,
+      ownerConsent: true,
+    });
+    assert.equal(result.webLlmPackageVersion, "0.2.89");
+    assert.equal(result.artifacts.byteCountStatus, "exact_from_pinned_manifest");
+    assert.ok(Number.isSafeInteger(result.artifacts.exactByteCount));
+    assert.ok(result.artifacts.exactByteCount > 100 * 1024 * 1024);
+    assert.equal(result.artifacts.unknownSizePaths.length, 0);
+    assert.equal(result.artifacts.files.every((file) =>
+      Number.isSafeInteger(file.sizeBytes) && file.sizeBytes >= 0), true);
+    assert.equal(result.artifacts.cacheReuseCredited, false);
+    const wasm = result.artifacts.files.find((file) => file.cacheName === "webllm/wasm");
+    assert.ok(wasm && wasm.sizeBytes > 5_000_000,
+      "The exact pinned WASM library length must be included in download-byte accounting.");
+  }
+});
+
+test("ECAI-2 uses the WebLLM runtime context override and labels KV-cache scenarios instead of asserting a measured size", () => {
+  const llama = createBrowserModelPreflight({
+    modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    requestedContextTokens: 4096,
+    storageQuotaBytes: 8 * 1024 ** 3,
+    storageUsageBytes: 0,
+    ownerConsent: true,
+  });
+  assert.equal(llama.kvCache.runtimeContextWindowTokens, 4096);
+  assert.equal(llama.kvCache.scenarios[0].scenario, "fp16_equivalent");
+  assert.equal(llama.kvCache.scenarios[0].estimatedBytes, 134217728);
+  assert.equal(llama.kvCache.scenarios[1].scenario, "fp32_equivalent");
+  assert.equal(llama.kvCache.scenarios[1].estimatedBytes, 268435456);
+  assert.equal(llama.kvCache.status, "scenario_estimate_not_runtime_measurement");
+  assert.equal(llama.runtimeMemory.availableGpuMemoryBytes, null);
+  assert.equal(llama.runtimeMemory.gpuHeadroomBytes, null);
+  assert.equal(llama.runtimeMemory.runtimeOverheadBytes, null);
+  assert.equal(llama.runtimeMemory.status, "unknown_not_exposed_by_supported_browser_api");
+
+  const smol = createBrowserModelPreflight({
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    storageQuotaBytes: 8 * 1024 ** 3,
+    storageUsageBytes: 0,
+    ownerConsent: true,
+  });
+  assert.equal(smol.kvCache.scenarios[0].estimatedBytes, 167772160);
+  assert.equal(smol.kvCache.scenarios[1].estimatedBytes, 335544320);
+});
+
+test("ECAI-2 requires explicit owner consent before a large fresh model download", () => {
+  const input = {
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    storageQuotaBytes: 8 * 1024 ** 3,
+    storageUsageBytes: 0,
+  };
+  const beforeConsent = createBrowserModelPreflight(input);
+  assert.equal(beforeConsent.download.requiresOwnerConsent, true);
+  assert.equal(beforeConsent.download.ownerConsentReceived, false);
+  assert.equal(beforeConsent.download.prerequisite, "owner_consent_required");
+  assert.equal(beforeConsent.download.authorizationGranted, false);
+  assert.equal(beforeConsent.download.downloadStarted, false);
+  assert.equal(beforeConsent.readiness.status, "awaiting_owner_consent");
+
+  const afterConsent = createBrowserModelPreflight({ ...input, ownerConsent: true });
+  assert.equal(afterConsent.download.prerequisite, "storage_and_consent_satisfied");
+  assert.equal(afterConsent.download.authorizationGranted, false,
+    "The calculator must never turn a consent flag into download execution authority.");
+  assert.equal(afterConsent.download.downloadStarted, false);
+  assert.equal(afterConsent.readiness.status, "manual_device_validation_required");
+  assert.equal(afterConsent.readiness.modelLoadQualified, false);
+});
+
+test("ECAI-2 blocks unknown or insufficient storage rather than estimating it from system memory", () => {
+  const unknown = createBrowserModelPreflight({
+    modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    ownerConsent: true,
+  });
+  assert.equal(unknown.storage.status, "unknown");
+  assert.equal(unknown.download.prerequisite, "storage_unknown");
+  assert.equal(unknown.download.authorizationGranted, false);
+
+  const insufficient = createBrowserModelPreflight({
+    modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    storageQuotaBytes: 1024 * 1024 * 1024,
+    storageUsageBytes: 900 * 1024 * 1024,
+    ownerConsent: true,
+  });
+  assert.equal(insufficient.storage.status, "insufficient");
+  assert.equal(insufficient.download.prerequisite, "insufficient_storage");
+  assert.equal(insufficient.readiness.status, "blocked_insufficient_storage");
+  assert.equal(insufficient.download.downloadStarted, false);
+});
+
+test("ECAI-2 rejects unknown models, invalid context limits and malformed storage observations", () => {
+  assert.throws(() => createBrowserModelPreflight({ modelId: "unreviewed-model" }), /No reviewed ECAI-2 resource profile/);
+  assert.throws(() => createBrowserModelPreflight({
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    requestedContextTokens: 4097,
+  }), /Requested context must be a whole number/);
+  assert.throws(() => createBrowserModelPreflight({
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    storageQuotaBytes: -1,
+    storageUsageBytes: 0,
+  }), /Storage quota must be a non-negative safe integer/);
+  assert.throws(() => createBrowserModelPreflight({
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    storageQuotaBytes: 100,
+    storageUsageBytes: 200,
+  }), /Storage usage must be a non-negative safe integer/);
 });
