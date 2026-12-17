@@ -46,6 +46,7 @@ try {
     };
     let specialist;
     let synthesisCalls = 0;
+    let riskReviewReceipt = null;
 
     const factory = createEntityCoreSpecialistFactory({
       listRegisteredSkillIds: async () => [
@@ -192,7 +193,7 @@ try {
       },
       riskReview: async (input) => {
         records.riskReviews.push(input);
-        return {
+        riskReviewReceipt = {
           persisted: true,
           reviewerAgentId: "risk-auditor",
           passed: false,
@@ -209,6 +210,7 @@ try {
           toolInvocationReceiptIds: [...input.toolInvocationReceiptIds],
           receiptId: "chromium-risk-veto-review-receipt",
         };
+        return riskReviewReceipt;
       },
       now: () => new Date(),
     });
@@ -249,14 +251,15 @@ try {
       reservations: records.reservations.length,
       invocations: records.invocations.map((item) => ({ status: item.status, receiptId: "chromium-risk-veto-tool-receipt" })),
       synthesisCalls,
-      riskReviews: records.riskReviews.map((review) => ({
-        reviewerAgentId: review.reviewerAgentId,
-        passed: review.passed,
-        status: review.status,
-        receiptId: review.receiptId,
-        deliverableHash: review.deliverableHash,
-        toolInvocationReceiptIds: review.toolInvocationReceiptIds,
-      })),
+      riskReviewRequestCount: records.riskReviews.length,
+      riskReviewReceipt: riskReviewReceipt && {
+        reviewerAgentId: riskReviewReceipt.reviewerAgentId,
+        passed: riskReviewReceipt.passed,
+        status: riskReviewReceipt.status,
+        receiptId: riskReviewReceipt.receiptId,
+        deliverableHash: riskReviewReceipt.deliverableHash,
+        toolInvocationReceiptIds: riskReviewReceipt.toolInvocationReceiptIds,
+      },
       memoryWrites: records.memoryWrites.length,
       workspaceWrites: records.workspaceWrites.length,
     };
@@ -269,12 +272,13 @@ try {
   assert.equal(result.invocations.length, 1);
   assert.equal(result.invocations[0].status, "succeeded", "The source retrieval receipt remains distinct from the failed deliverable review.");
   assert.equal(result.synthesisCalls, 1, "The candidate is synthesized before the independent Risk gate.");
-  assert.equal(result.riskReviews.length, 1);
-  assert.equal(result.riskReviews[0].reviewerAgentId, "risk-auditor");
-  assert.equal(result.riskReviews[0].passed, false);
-  assert.equal(result.riskReviews[0].status, "failed");
-  assert.match(result.riskReviews[0].deliverableHash, /^sha256:[a-f0-9]{64}$/);
-  assert.deepEqual(result.riskReviews[0].toolInvocationReceiptIds, ["chromium-risk-veto-tool-receipt"]);
+  assert.equal(result.riskReviewRequestCount, 1);
+  assert.equal(result.riskReviewReceipt.reviewerAgentId, "risk-auditor");
+  assert.equal(result.riskReviewReceipt.passed, false);
+  assert.equal(result.riskReviewReceipt.status, "failed");
+  assert.equal(result.riskReviewReceipt.receiptId, "chromium-risk-veto-review-receipt");
+  assert.match(result.riskReviewReceipt.deliverableHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(result.riskReviewReceipt.toolInvocationReceiptIds, ["chromium-risk-veto-tool-receipt"]);
   assert.equal(result.memoryWrites, 0, "Risk veto must prevent private-memory persistence.");
   assert.equal(result.workspaceWrites, 0, "Risk veto must prevent private-workspace persistence.");
 
