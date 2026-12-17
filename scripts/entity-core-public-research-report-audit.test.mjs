@@ -45,6 +45,7 @@ test("search retrieval timestamps require a valid ISO datetime with an explicit 
     "2026-02-31T10:00:00Z",
     "2026-12-17T24:00:00Z",
     "2026-12-17T10:00:00+14:30",
+    "2026-12-17T10:00:00-00:00",
     "not a timestamp",
   ]) {
     assert.throws(
