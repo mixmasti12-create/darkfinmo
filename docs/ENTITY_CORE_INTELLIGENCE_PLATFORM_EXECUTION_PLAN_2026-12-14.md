@@ -1,7 +1,8 @@
 # Entity Core Intelligence Platform — Execution Plan
 
-**Plan version:** 1.0  
+**Plan version:** 1.1  
 **Created:** 14 December 2026  
+**Direction amendment:** 17 December 2026 — autonomous open-source operating model  
 **Project:** Existing DarkFinMo repository and website only  
 **Status:** Authoritative proposed execution order; implementation status must be re-verified against GitHub main on every run.  
 **Primary product:** Entity Core, the intelligence platform inside the existing DarkFinMo website.
@@ -207,11 +208,11 @@ Finance is the first real operating domain, not a permission to trade.
 
 **Acceptance:** one real, bounded finance research workflow and one real non-finance workflow produce visible chat deliverables, with exact evidence and limitation records.
 
-### P9 — Final human owner sign-in and verification (last phase)
+### P9 — Final human-operated product acceptance (not an autonomy bottleneck)
 
-This is deliberately the last acceptance phase, after the preceding source-side implementation and automated checks are complete.
+This phase verifies the signed-in product experience and records first-hand user feedback after the relevant source-side work and automated checks are ready. It is not a prerequisite for safe scheduled engineering, public-source research, repository maintenance, tests, backups or other independently authorized operations.
 
-Do not repeatedly ask the owner to sign in during the implementation phases. Do not block independent coding, source inspection, public-source qualification, unit tests, mocked-auth browser tests or offline verification on this step.
+Do not repeatedly ask the founder to sign in during implementation. Do not block independent coding, source inspection, public-source qualification, unit tests, mocked-auth browser tests, recovery tests or offline verification on this step.
 
 At the end, request one owner-operated session in the production website:
 
@@ -225,7 +226,7 @@ At the end, request one owner-operated session in the production website:
 8. Run one non-finance task that uses a dynamically created, least-privilege specialist; verify the specialist expires/archives correctly.
 9. Record actual owner feedback and defects. Do not claim owner acceptance until the owner explicitly confirms it.
 
-**Owner gate:** no real external-world side effect, paid spend, production infrastructure change, autonomous recurring department or L3/L4 commissioning is implied by this test. Any such action remains separately approval-gated.
+**Acceptance boundary:** this session proves only the account-specific user journey and feedback recorded in that session. Routine T0/T1 work may proceed under the autonomous operating model without founder presence. Sensitive operations use the designated maintainer/steward approval path; prohibited actions remain disabled.
 
 ## 5. Parallel workstreams and dependency management
 
@@ -247,20 +248,20 @@ Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits
 
 ## 6. Execution cadence
 
-The existing user-requested daily DarkFinMo continuation schedule is the work cadence. Each scheduled run must:
+The existing daily DarkFinMo continuation automation is the current development cadence, approximately 08:00 Asia/Kolkata. Each scheduled run must follow the Autonomous Open-Source Operating Model and:
 
 1. Re-read this plan and inspect the latest GitHub main commit, open PRs, current exact-head workflow results and production deployment evidence.
 2. Reconcile the live roadmap, Digital Workforce Charter, acceptance matrix, work-unit status, Entity Core checkpoint, continuation checkpoint and recovery instructions.
 3. Review the current chat/search implementation and the most recent user-visible acceptance failure.
-4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe. Use the public research protocol only when findings can inform that work unit; do not create a competing product or let research displace P0.
+4. Select the highest-value unfinished work unit that can be advanced safely; prioritize user-visible defects and operational bottlenecks over low-value scaffolding. Make one substantive, measurable increment when safe; a small verified improvement is acceptable. Do not optimize for PR count.
 5. Split independent implementation into separate branches/PRs where useful; do not create no-op PRs.
 6. Run targeted tests and rely on exact-head GitHub Actions for repository-wide verification. Record running, passed, failed and unavailable separately.
 7. Apply the standing merge rule above only when every applicable gate is green and the exact PR head/base remain unchanged; otherwise leave the PR open. After a merge, verify post-merge checks and Render's automatic deployment separately.
 8. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
-9. Leave sign-in/owner-operated acceptance until P9. If blocked there, continue all other safe independent work.
+9. Proceed without founder presence for policy-authorized T0/T1 work. Route T2/T3 work to independent maintainer/steward governance; continue unrelated safe work while they wait.
 10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
 
-The automation cadence is daily and approximate in Asia/Kolkata local time. It is a ChatGPT development task, not a DarkFinMo-hosted worker or recurring app job. It does not promise unattended continuous coding between scheduled runs.
+The ChatGPT automation is a daily development cadence, not continuous execution between runs and not a replacement for Entity Core's future durable scheduler/worker. The product-native scheduler remains a staged implementation target and must pass queue, recovery, stop/pause, quota, monitoring and free-tier budget acceptance.
 
 ### Sprint order
 
@@ -313,3 +314,18 @@ Every implementation work unit must have:
 **First implementation task after this plan is recorded:** trace a plain Entity Core chat search request end-to-end, identify why its researched result is not rendered as the answer in the chat screen, then implement and test the smallest correct fix. Do not begin by adding more dashboard widgets or generic status panels. Continue with free-source reliability in the next dependency-ready workstream.
 
 This plan supersedes older product-direction statements where they conflict with the requirements above, while preserving architecture and safety boundaries that remain compatible. It must be read at every continuation and updated through a reviewed PR when durable scope or acceptance evidence changes.
+
+
+## 8. Autonomous open-source operating model — adopted direction 17 December 2026
+
+The [Autonomous Open-Source Operating Model](ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md) is an authoritative amendment. It supersedes conflicting references in this plan that make founder presence or founder-only approval a prerequisite for routine operations. It does not relax the prohibition on autonomous trading, secret access, permission self-escalation or unverified production changes.
+
+Entity Core is to become a persistent, self-maintaining intelligence organization inside the existing DarkFinMo website. It must select and complete safe work from its roadmap without waiting for the founder to restate the objective or approve every routine action. The founder is the initial steward, not a single-person runtime dependency. Sensitive work is governed by independent reviewers and a designated maintainer/steward succession path.
+
+The priority is a Codex-like Engineering Agent: repository inspection, objective planning, bounded file edits in an isolated workspace, regression tests, exact-head CI monitoring, evidence-backed draft PRs, bounded repair and restart recovery. The current GitHub reader is read-only and main branch protection is disabled, so implementation must proceed in stages; code execution and autonomous merge are not yet available in-product capabilities.
+
+Adopt risk tiers: T0 observation/testing; T1 reversible feature-branch work and draft PRs; T2 security, identity, privacy, licensing, database and infrastructure changes requiring independent maintainer/steward approval; T3 high-impact transactions and destructive actions disabled or separately governed. Low-risk auto-merge is a later stage requiring branch protection, independent review, exact-head CI, rollback and canary evidence.
+
+Kindness, equal dignity, non-discrimination, truthfulness, privacy and human well-being are foundational system principles. They must be evaluated and audited, not left as tone instructions. Prefer open-source, self-hostable and free-first components, with no mandatory paid provider or hidden spend. The repository currently has no inspected root licence file; open-source release requires an explicit compatible licence, contribution guidance and dependency/licence review before calling the project formally open source.
+
+One verified increment per scheduled run is acceptable. Do not optimize for PR count. The daily ChatGPT development automation may continue safe work without founder presence, but it is not a continuously running product worker. Entity Core's own durable scheduler, queue, recovery, stop/pause controls, budgets and monitoring remain a separate product implementation and acceptance target.
