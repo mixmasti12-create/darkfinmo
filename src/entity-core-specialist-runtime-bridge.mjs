@@ -861,6 +861,83 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     return results;
   }
 
+  /**
+   * Revoke and purge temporary specialists after their original task has
+   * settled but the browser session now belongs to a different account.
+   * The host adapter is deletion-only and must prove the original task/run
+   * and execution-session lineage before any local state is changed.
+   */
+  async function retireForTaskAfterOwnerSwitch(input = {}) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new TypeError("Former-owner specialist closeout requires a structured input.");
+    }
+    const ownerAccountId = requiredText(input.accountId, "Former owner account ID", 80).toLowerCase();
+    if (!UUID.test(ownerAccountId)) throw new Error("Former owner account ID must be a canonical UUID.");
+    const taskBinding = input.taskBinding;
+    if (!taskBinding || typeof taskBinding !== "object" || Array.isArray(taskBinding)) {
+      throw new Error("Former-owner closeout requires the exact original task binding.");
+    }
+    const binding = {
+      taskId: requiredText(taskBinding.taskId, "Parent task ID", 120),
+      traceId: requiredText(taskBinding.traceId, "Parent trace ID", 120),
+      executionRunId: requiredText(taskBinding.executionRunId, "Parent execution-run ID", 180),
+    };
+    const executionSessionId = requiredText(input.executionSessionId, "Original execution session ID", 120);
+    const reason = requiredText(input.reason, "Specialist retirement reason", 40);
+    if (!["completed", "failed", "cancelled"].includes(reason)) {
+      throw new Error("Former-owner closeout requires a completed, failed or cancelled task disposition.");
+    }
+    if (typeof options.specialists.retireAfterOwnerSwitch !== "function") {
+      throw new Error("The local specialist store does not support former-owner cleanup; no fallback mutation was attempted.");
+    }
+
+    const receipt = await options.specialists.retireAfterOwnerSwitch({
+      accountId: ownerAccountId,
+      taskBinding: binding,
+      executionSessionId,
+      reason,
+      requireTerminalTask: true,
+      requireDifferentAuthenticatedAccount: true,
+      requireLocalOnlyCleanup: true,
+    });
+    if (!receipt || receipt.retired !== true || receipt.bindingDisabled !== true
+      || receipt.privateMemoryPurged !== true || receipt.privateWorkspacePurged !== true
+      || receipt.accountId !== ownerAccountId
+      || receipt.taskId !== binding.taskId
+      || receipt.traceId !== binding.traceId
+      || receipt.executionRunId !== binding.executionRunId
+      || receipt.executionSessionId !== executionSessionId
+      || !Array.isArray(receipt.specialistIds)
+      || receipt.specialistIds.length > 500
+      || receipt.specialistIds.some((id) => typeof id !== "string" || !id.trim())
+      || new Set(receipt.specialistIds).size !== receipt.specialistIds.length
+      || !Number.isSafeInteger(receipt.interruptedReservationCount)
+      || receipt.interruptedReservationCount < 0) {
+      throw new Error("The local host did not confirm exact former-owner task cleanup, binding revocation and both private-store purges.");
+    }
+    for (const specialistId of receipt.specialistIds) {
+      const activeBinding = bindings.get(specialistId);
+      if (activeBinding && (activeBinding.accountId !== ownerAccountId
+        || !matchesBinding(activeBinding.specialist, binding))) {
+        throw new Error("Former-owner cleanup returned a specialist ID bound to a different owner or task.");
+      }
+    }
+    for (const specialistId of receipt.specialistIds) detachRuntimeRegistration(specialistId);
+    return Object.freeze({
+      retired: true,
+      bindingDisabled: true,
+      privateMemoryPurged: true,
+      privateWorkspacePurged: true,
+      accountId: ownerAccountId,
+      taskId: binding.taskId,
+      traceId: binding.traceId,
+      executionRunId: binding.executionRunId,
+      executionSessionId,
+      specialistIds: [...receipt.specialistIds],
+      interruptedReservationCount: receipt.interruptedReservationCount,
+    });
+  }
+
   async function retireExpired() {
     const ownerAccountId = await accountId();
     const active = await options.specialists.listActive({ accountId: ownerAccountId });
@@ -882,6 +959,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     registerWithOrchestrator,
     retire,
     retireForTask,
+    retireForTaskAfterOwnerSwitch,
     retireExpired,
     getExecutors() {
       return Object.fromEntries([...bindings.entries()].map(([specialistId, binding]) => [
