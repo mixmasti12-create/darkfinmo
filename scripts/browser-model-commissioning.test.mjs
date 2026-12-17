@@ -7,13 +7,14 @@ import { BrowserModelWorkerClient } from "../src/browser-model-worker-client.ts"
 import { createBrowserModelPreflight } from "../src/browser-model-preflight.mjs";
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
-  const [runtime, kernel, worker, core, mission, catalogue] = await Promise.all([
+  const [runtime, kernel, worker, core, mission, catalogue, entityChat] = await Promise.all([
     read("src/browser-agent-os/model-commissioning.ts"),
     read("src/browser-model-kernel.ts"),
     read("src/browser-model-inference.worker.ts"),
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
     read("src/browser-model-kernel-status.ts"),
+    read("src/entity-core-chat.tsx"),
   ]);
   assert.match(runtime, /BROWSER_MODEL_IDS/);
   for (const modelId of ["Llama-3.2-1B-Instruct-q4f16_1-MLC", "Llama-3.2-1B-Instruct-q4f32_1-MLC", "SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]) assert.ok(catalogue.includes(modelId));
@@ -54,6 +55,23 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
   assert.match(mission, /Run browser model commissioning/);
+  assert.match(mission, /createBrowserModelPreflight/);
+  assert.match(mission, /browserModelOwnerConsent/);
+  assert.match(mission, /I authorize downloading the complete pinned artifact set/);
+  assert.match(mission, /Available GPU memory, GPU headroom and runtime overhead: unknown/);
+  assert.match(entityChat, /createBrowserModelPreflight/);
+  assert.match(entityChat, /window\.confirm\(consentMessage\)/);
+  assert.match(entityChat, /No model will be assigned and no paid\/cloud fallback will be used/);
+  const missionLoadStart = mission.indexOf("const loadSharedBrowserModel = useCallback");
+  const missionLoadEnd = mission.indexOf("const testSharedBrowserModel", missionLoadStart);
+  const missionLoadPath = mission.slice(missionLoadStart, missionLoadEnd);
+  assert.ok(missionLoadPath.indexOf("createBrowserModelPreflight") < missionLoadPath.indexOf("modelKernel.load("),
+    "Mission Control must compute and pass preflight before calling the shared model kernel.");
+  const entityLoadStart = entityChat.indexOf("const loadLocalModel = useCallback");
+  const entityLoadEnd = entityChat.indexOf("const addFiles", entityLoadStart);
+  const entityLoadPath = entityChat.slice(entityLoadStart, entityLoadEnd);
+  assert.ok(entityLoadPath.indexOf("createBrowserModelPreflight") < entityLoadPath.indexOf("kernel.load("),
+    "Entity Core chat must compute and pass preflight before calling the shared model kernel.");
 });
 
 test("A benchmark does not claim financial accuracy or profitability", async () => {
