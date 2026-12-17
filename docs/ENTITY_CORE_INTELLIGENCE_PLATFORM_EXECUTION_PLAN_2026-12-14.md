@@ -1,7 +1,8 @@
 # Entity Core Intelligence Platform — Execution Plan
 
-**Plan version:** 1.0  
+**Plan version:** 1.1  
 **Created:** 14 December 2026  
+**Direction amendment:** 17 December 2026 — autonomous open-source operating model  
 **Project:** Existing DarkFinMo repository and website only  
 **Status:** Authoritative proposed execution order; implementation status must be re-verified against GitHub main on every run.  
 **Primary product:** Entity Core, the intelligence platform inside the existing DarkFinMo website.
@@ -207,11 +208,11 @@ Finance is the first real operating domain, not a permission to trade.
 
 **Acceptance:** one real, bounded finance research workflow and one real non-finance workflow produce visible chat deliverables, with exact evidence and limitation records.
 
-### P9 — Final human owner sign-in and verification (last phase)
+### P9 — Final human-operated product acceptance (not an autonomy bottleneck)
 
-This is deliberately the last acceptance phase, after the preceding source-side implementation and automated checks are complete.
+This phase verifies the signed-in product experience and records first-hand user feedback after the relevant source-side work and automated checks are ready. It is not a prerequisite for safe scheduled engineering, public-source research, repository maintenance, tests, backups or other independently authorized operations.
 
-Do not repeatedly ask the owner to sign in during the implementation phases. Do not block independent coding, source inspection, public-source qualification, unit tests, mocked-auth browser tests or offline verification on this step.
+Do not repeatedly ask the founder to sign in during implementation. Do not block independent coding, source inspection, public-source qualification, unit tests, mocked-auth browser tests, recovery tests or offline verification on this step.
 
 At the end, request one owner-operated session in the production website:
 
@@ -225,11 +226,11 @@ At the end, request one owner-operated session in the production website:
 8. Run one non-finance task that uses a dynamically created, least-privilege specialist; verify the specialist expires/archives correctly.
 9. Record actual owner feedback and defects. Do not claim owner acceptance until the owner explicitly confirms it.
 
-**Owner gate:** no real external-world side effect, paid spend, production infrastructure change, autonomous recurring department or L3/L4 commissioning is implied by this test. Any such action remains separately approval-gated.
+**Acceptance boundary:** this session proves only the account-specific user journey and feedback recorded in that session. Routine T0/T1 work may proceed under the autonomous operating model without founder presence. Sensitive operations use the designated maintainer/steward approval path; prohibited actions remain disabled.
 
 ## 5. Parallel workstreams and dependency management
 
-After the chat-result contract and task/evidence interfaces are reviewed, independent workstreams should proceed in parallel through isolated feature branches:
+After the chat-result contract and task/evidence interfaces are reviewed, independent workstreams should proceed in parallel through isolated feature branches. Each merge remains subject to the release gates in section 8 and the autonomous risk tiers in section 10; do not write directly to main or bypass branch protection.
 
 | Stream | Scope | Primary dependency | Expected output |
 |---|---|---|---|
@@ -243,24 +244,24 @@ After the chat-result contract and task/evidence interfaces are reviewed, indepe
 | H — Quality/security | Cross-stream integration, negative-path, recovery and regression gates | Shared contracts and completed slices | Verified release candidate |
 | I — Practitioner research | Official documentation, public developer experiences, licence/terms review and controlled benchmark design | P1/P5 requirements and existing architecture contracts | Evidence-linked candidate experiments; no direct code copying or unauthorised access |
 
-Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed owner. Integrate small changes through review, exact-head checks and regression testing. Do not merge or deploy as part of this plan.
+Parallelism is dependency-aware, not merely multiple PRs. Avoid concurrent edits to the same files or shared contract without an agreed steward. Integrate small changes through review, exact-head checks and regression testing. Default-branch integration is permitted only under the standing merge/release gates; manual production deployment is not authorized.
 
 ## 6. Execution cadence
 
-The existing user-requested daily DarkFinMo continuation schedule is the work cadence. Each scheduled run must:
+The existing daily DarkFinMo continuation automation is the current development cadence, approximately 08:00 Asia/Kolkata. Each scheduled run must follow the Autonomous Open-Source Operating Model and:
 
 1. Re-read this plan and inspect the latest GitHub main commit, open PRs, current exact-head workflow results and production deployment evidence.
 2. Reconcile the live roadmap, Digital Workforce Charter, acceptance matrix, work-unit status, Entity Core checkpoint, continuation checkpoint and recovery instructions.
 3. Review the current chat/search implementation and the most recent user-visible acceptance failure.
-4. Select the earliest unfinished work unit that has no unresolved dependency; advance at least one substantive workstream when safe. Use the public research protocol only when findings can inform that work unit; do not create a competing product or let research displace P0.
+4. Select the highest-value unfinished work unit that can be advanced safely; prioritize user-visible defects and operational bottlenecks over low-value scaffolding. Make one substantive, measurable increment when safe; a small verified improvement is acceptable. Do not optimize for PR count.
 5. Split independent implementation into separate branches/PRs where useful; do not create no-op PRs.
 6. Run targeted tests and rely on exact-head GitHub Actions for repository-wide verification. Record running, passed, failed and unavailable separately.
 7. Apply the standing merge rule above only when every applicable gate is green and the exact PR head/base remain unchanged; otherwise leave the PR open. After a merge, verify post-merge checks and Render's automatic deployment separately.
 8. Update the plan/checkpoint only when the implementation, commit and required verification evidence justify the status change.
-9. Leave sign-in/owner-operated acceptance until P9. If blocked there, continue all other safe independent work.
-10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, owner action deferred to P9, and the next work unit.
+9. Proceed without founder presence for policy-authorized T0/T1 work. Route T2/T3 work to independent maintainer/steward governance; continue unrelated safe work while they wait.
+10. Report exact main SHA, changed branch/PR, checks, production SHA if verified, acceptance changes, any maintainer/steward decision required, and the next work unit.
 
-The automation cadence is daily and approximate in Asia/Kolkata local time. It is a ChatGPT development task, not a DarkFinMo-hosted worker or recurring app job. It does not promise unattended continuous coding between scheduled runs.
+The ChatGPT automation is a daily development cadence, not continuous execution between runs and not a replacement for Entity Core's future durable scheduler/worker. The product-native scheduler remains a staged implementation target and must pass queue, recovery, stop/pause, quota, monitoring and free-tier budget acceptance.
 
 ### Sprint order
 
@@ -308,8 +309,66 @@ Every implementation work unit must have:
 
 ## 9. Current baseline and first executable task
 
-**Verified baseline — 16 December 2026:** GitHub `main` is `16177fa2183d598c812237afcf70e68b9e6f8349`, created by squash-merging PR [#707](https://github.com/mixmasti12-create/darkfinmo/pull/707). PR #706's Device Capability Profile is part of its parent mainline `88d2d1d0727a2af7ba72a593477cf69073ee41f3`; its post-merge CI, browser smoke, GitLab mirror and CircleCI passed, and Render deployment `dep-dchdi9utlv9c739s60q0` is live on exact `88d2d1d…`. PR #707 exact head `1d1247edcc56b9fc50f1f44b8f679a3c1a0f6012` passed PR/push DarkFinMo CI and CircleCI before merge. It adds synthetic runtime-bridge tests for owner account switching and in-flight wall-time expiry. Post-merge DarkFinMo CI and GitLab mirror for `16177fa…` were queued at the last verification; Render still served `88d2d1d…` and had not yet produced a deployment for `16177fa…`. Do not claim post-merge validation or production deployment on `16177fa…` until exact evidence confirms both. Recheck all source evidence at the beginning of each continuation; this paragraph is a timestamped checkpoint, not a substitute for live verification.
+**Verified baseline — 17 December 2026:** GitHub `main` is `521c7055da23252910ec33ff4244b5651c0c5d2d`. Its DarkFinMo CI, GitLab backup-mirror workflow and CircleCI status are successful. Production Render deployment `dep-dchdnorl550s73eeltjg` is live on the exact same commit. Nine PRs were open at this mainline baseline before the autonomous operating-model PR was opened. GitHub main branch protection is disabled. PR #710 is a documentation/governance proposal on branch `docs/autonomous-open-source-operating-model-20261217`; its latest exact-head DarkFinMo CI was queued and CircleCI was pending at the last check, so it is not yet accepted or merged. Re-query GitHub and Render at the beginning of every continuation; this paragraph is a timestamped checkpoint, not a substitute for live verification.
 
 **First implementation task after this plan is recorded:** trace a plain Entity Core chat search request end-to-end, identify why its researched result is not rendered as the answer in the chat screen, then implement and test the smallest correct fix. Do not begin by adding more dashboard widgets or generic status panels. Continue with free-source reliability in the next dependency-ready workstream.
 
 This plan supersedes older product-direction statements where they conflict with the requirements above, while preserving architecture and safety boundaries that remain compatible. It must be read at every continuation and updated through a reviewed PR when durable scope or acceptance evidence changes.
+
+
+## 10. Autonomous open-source operating model — adopted direction 17 December 2026
+
+The [Autonomous Open-Source Operating Model](ENTITY_CORE_AUTONOMOUS_OPEN_SOURCE_OPERATING_MODEL_2026-12-17.md) is an authoritative amendment. It supersedes conflicting references in this plan that make founder presence or founder-only approval a prerequisite for routine operations. It does not relax the prohibition on autonomous trading, secret access, permission self-escalation or unverified production changes.
+
+Entity Core is to become a persistent, self-maintaining intelligence organization inside the existing DarkFinMo website. It must select and complete safe work from its roadmap without waiting for the founder to restate the objective or approve every routine action. The founder is the initial steward, not a single-person runtime dependency. Sensitive work is governed by independent reviewers and a designated maintainer/steward succession path.
+
+The priority is a Codex-like Engineering Agent: repository inspection, objective planning, bounded file edits in an isolated workspace, regression tests, exact-head CI monitoring, evidence-backed draft PRs, bounded repair and restart recovery. The current GitHub reader is read-only and main branch protection is disabled, so implementation must proceed in stages; code execution and autonomous merge are not yet available in-product capabilities.
+
+Adopt risk tiers: T0 observation/testing; T1 reversible feature-branch work and draft PRs; T2 security, identity, privacy, licensing, database and infrastructure changes requiring independent maintainer/steward approval; T3 high-impact transactions and destructive actions disabled or separately governed. Low-risk auto-merge is a later stage requiring branch protection, independent review, exact-head CI, rollback and canary evidence.
+
+Kindness, equal dignity, non-discrimination, truthfulness, privacy and human well-being are foundational system principles. They must be evaluated and audited, not left as tone instructions. Prefer open-source, self-hostable and free-first components, with no mandatory paid provider or hidden spend. The repository currently has no inspected root licence file; open-source release requires an explicit compatible licence, contribution guidance and dependency/licence review before calling the project formally open source.
+
+One verified increment per scheduled run is acceptable. Do not optimize for PR count. The daily ChatGPT development automation may continue safe work without founder presence, but it is not a continuously running product worker. Entity Core's own durable scheduler, queue, recovery, stop/pause controls, budgets and monitoring remain a separate product implementation and acceptance target.
+
+## 13. Entity Core Adaptive Intelligence (ECAI) extension — adopted 17 December 2026
+
+ECAI extends this plan; it is not a second runtime, app, repository or orchestration framework. It preserves the one DarkFinMo website, Entity Core command surface, six permanent employees, Universal Agent Runtime, Business Capability Layer, Model Centre, Dynamic Specialist Factory and separate Node Agent OS / Browser Agent OS / Entity Core stores and evidence boundaries.
+
+### North star
+
+Entity Core owns its persistent identity, objectives, authorized memory, task/control state, capability awareness, employee coordination and governed Evolution process. Foundation models are replaceable inference engines, not the identity or source of continuity. The same task/evidence contract must survive model switching, unload/reload, browser reload and interrupted execution.
+
+### Subsystems and contracts
+
+1. **Cognitive Kernel:** model-independent identity, objective and task controller. Persist identity and operational state outside provider prompts/conversation history. Keep memory authorization and runtime boundaries explicit.
+2. **Self-Model / Device Capability Profiler:** expose a typed profile of supported runtime, registered capabilities, model availability, granted permissions, browser/OS features and approximate resource/network observations. Every value carries source, confidence and measurement time; unsupported or unavailable measurements remain explicitly unknown. No invasive fingerprinting.
+3. **Adaptive Model Centre:** perform resource preflight before model download/load. Account for exact artifact/download size, weights, context/KV-cache estimate, runtime overhead, concurrent work and safety headroom. Check integrity and compatibility; require user consent for large downloads. Prefer deterministic computation for arithmetic and validation. On insufficient capacity, reduce context/concurrency or return a safe partial result; never invoke a paid fallback or silently download a model.
+4. **Autonomous Coordination Protocol:** stable typed contracts for canonical identity, objective, model profile, registered skills/tools, private-memory boundary, permission ceiling, budget, deadline, supervisor, evidence requirements, independent reviewer and expiry. Commander remains accountable; Risk Auditor retains independent veto.
+5. **Adaptive Memory:** separate working, episodic, semantic and operational records. Retrieve only authorized task-relevant data; retain provenance, confidence, timestamps and retention/deletion rules. Never merge the three runtime stores or treat generated model text as verified knowledge.
+6. **Expressive Communication:** report actual progress, confidence, uncertainty, resource constraints, failures and recovery naturally. Empathetic language is a communication convention; do not assert subjective feelings, sentience or consciousness as fact.
+7. **Governed Evolution:** analyze verified outcomes and approved benchmarks; propose evidence-linked changes with expected impact, risks, cost, test plan and rollback. Experiments run in isolation and compare against baselines. Evolution cannot approve itself, grant permissions, alter policy, modify production or change model weights.
+
+### Device adaptation and graceful degradation
+
+Qualify supported environments by measured capabilities rather than marketing names. Test very-low-end, low-end mobile, mid-range mobile/laptop, high-end PC and dedicated-host profiles using actual supported observations. Unknown measurements remain unknown. Monitor resource pressure during execution; reduce concurrency/context, checkpoint, switch only to an already approved compatible profile, or stop with an honest limitation. Do not claim universal compatibility with arbitrary devices.
+
+### ECAI implementation sequence and evidence
+
+| Work unit | Dependency / implementation | Minimum acceptance evidence |
+|---|---|---|
+| ECAI-0 — specialist lifecycle | Existing Dynamic Specialist Factory and runtime bridge | Browser-level cancellation, expiry, account-switch fencing, Risk veto, interruption/recovery, idempotent retirement and purge. Unit fixtures alone do not close this gate. |
+| ECAI-1 — device profiler | Existing typed device capability profile | Unknown/inaccurate API, unavailable GPU, low memory/storage, browser restrictions and resource-exhaustion tests; synthetic evidence separated from real-device evidence. |
+| ECAI-2 — adaptive model preflight | Existing Model Centre plus ECAI-1 profile | Exact artifact identity/size, memory and KV-cache estimates, headroom, consent for large downloads, compatibility, load/unload failure, network loss, quota boundary and no-paid-fallback tests. |
+| ECAI-3 — Cognitive Kernel | Existing Entity Core task and persistence contracts | Identity/task/memory continuity across model switch, unload/reload, browser reload and interruption without merging runtime stores. |
+| ECAI-4 — coordination protocol | Existing Universal Agent Runtime identity/permission/evidence contracts | Six canonical employees and reviewed temporary specialists have distinct model profiles, permissions, budgets, deadlines, supervisors and reviewers. |
+| ECAI-5 — expressive communication | Existing chat result contract | Tests for uncertainty, failure, resource degradation and recovery; no unsupported emotional/consciousness claims. |
+| ECAI-6 — memory and Evolution | Provenance and evidence contracts | Retention/provenance tests, isolated experiments, independent review and measurable before/after outcomes. |
+| ECAI-7 — environment qualification | ECAI-1 through ECAI-6 | Reproducible supported low-end/mobile/PC runtime evidence and graceful degradation; unsupported adapters remain unqualified. |
+
+### Evidence classification
+
+Every ECAI claim must be labelled separately as planned, implemented, unit-tested, synthetic-accepted, public-source-tested, real-device-tested, owner-verified or deployed. A mocked device is not a real device; a passing browser test is not proof of the owner's hardware; deployed code is not proof that a model has loaded locally. Record exact model/artifact identity and attestation evidence where applicable.
+
+### Cross-cutting priority and governance
+
+ECAI work must not displace an unfinished P0 chat-result defect, an active non-duplicative PR addressing that defect, or the earliest dependency-ready work unit. Parallel streams are allowed only with agreed contracts and isolated file ownership. T0/T1 work proceeds under the autonomous operating model; T2 changes require independent review and the designated maintainer/steward approval path. Product-native workers remain disabled until identity, least privilege, authentication, budgets, stop/kill, monitoring, recovery and free-tier acceptance are independently verified and commissioning is approved. P9 owner-session acceptance remains the final product acceptance gate, not a prerequisite for routine T0/T1 engineering.
