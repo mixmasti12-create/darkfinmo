@@ -93,3 +93,51 @@ export function assessEntityCoreSourceDiversity(sources) {
     contentReuseRightsStatus: "not_assessed",
   };
 }
+
+/**
+ * Format the existing metadata-only source identity assessment for the owner
+ * report. Registry labels are displayed as directory matches, never as proof
+ * of separate publisher ownership, authenticity or independent corroboration.
+ */
+export function formatEntityCoreSourceDiversitySummary(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const count = (candidate) => Number.isInteger(candidate)
+    && candidate >= 0 && candidate <= MAX_SOURCES ? candidate : null;
+  const sourceCount = count(value.sourceCount);
+  const uniqueHostCount = count(value.uniqueHostCount);
+  const registeredIdentityCount = count(value.registeredIdentityCount);
+  const registeredPublisherCount = count(value.registeredPublisherCount);
+  const registeredOfficialCount = count(value.registeredOfficialCount);
+  const unregisteredHostCount = count(value.unregisteredHostCount);
+  if ([sourceCount, uniqueHostCount, registeredIdentityCount, registeredPublisherCount,
+    registeredOfficialCount, unregisteredHostCount].some((item) => item === null)) return "";
+
+  const identities = Array.isArray(value.registeredIdentities)
+    ? value.registeredIdentities.slice(0, MAX_SOURCES).flatMap((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)
+        || !["publisher", "official"].includes(item.category)
+        || typeof item.canonicalName !== "string") return [];
+      const canonicalName = item.canonicalName.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 120);
+      return canonicalName ? [{ canonicalName, category: item.category }] : [];
+    })
+    : [];
+  const identityLabels = identities.length
+    ? identities.map((item) => item.canonicalName + " (" + item.category + ")").join(", ")
+    : "none";
+  const identityStatus = registeredIdentityCount
+    ? "Recognized " + registeredIdentityCount + " curated domain identity label(s): " + identityLabels + "."
+    : "No curated domain identity labels were recognized.";
+  const sourceStatus = sourceCount === 0
+    ? "No unique HTTPS source URLs were available for identity grouping."
+    : "Observed " + sourceCount + " unique HTTPS source URL(s) across " + uniqueHostCount + " hostname(s).";
+
+  return [
+    "Source identity coverage (hostname registry labels only)",
+    sourceStatus,
+    identityStatus,
+    registeredPublisherCount + " publisher label(s), " + registeredOfficialCount
+      + " official-entity label(s), and " + unregisteredHostCount
+      + " unregistered hostname(s).",
+    "These are metadata-only directory labels. They do not authenticate a publisher or document, establish separate ownership or editorial independence, verify claim truth, or assess reuse rights.",
+  ].join(" ");
+}
