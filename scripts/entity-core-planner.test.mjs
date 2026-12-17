@@ -230,6 +230,28 @@ test("planner does not misclassify common all-caps finance stop words as stock s
   assert.equal(result.domain, "general");
 });
 
+test("planner treats common AI and platform acronyms as technical terms, not stock symbols", () => {
+  for (const query of [
+    "Explain how GPT works",
+    "Compare LLM agents and RAG systems",
+    "Explain the Model Context Protocol (MCP)",
+    "Describe AWS architecture and NLP applications",
+  ]) {
+    const result = planEntityCoreRequest({ query }, fixedNow);
+    assert.equal(result.domain, "general", query);
+    assert.equal(result.route, "conversation-assistance", query);
+    assert.equal(result.capabilityId, "general.conversation-assistance", query);
+  }
+
+  const researched = planEntityCoreRequest({
+    query: "Search for the latest GPT models and LLM agent developments",
+  }, fixedNow);
+  assert.equal(researched.domain, "general");
+  assert.equal(researched.route, "public-web-research");
+  assert.equal(researched.capabilityId, "general.public-web-research");
+  assert.equal(researched.shouldResearch, true);
+});
+
 
 test("planner routes the explicit complex Quant benchmark through a separate owner-initiated Entity Core task", () => {
   for (const query of [
