@@ -801,6 +801,7 @@ test("public-research no-source disposition survives the capability output norma
       status: "completed",
       summary: "Risk Auditor confirmed the search contained zero source leads.",
       sourceDisposition: "no_sources",
+      sources: [],
       reviewedSourceCount: 0,
       acceptedSourceCount: 0,
       rejectedSourceCount: 0,
