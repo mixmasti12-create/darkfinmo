@@ -26,6 +26,7 @@ import {
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
+import { createBrowserModelPreflight } from "./browser-model-preflight.mjs";
 import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
@@ -3281,8 +3282,46 @@ export function EntityCoreChat() {
       if (!runtime.supported) {
         throw new Error(runtime.reason ?? "This browser or device does not support the local model runtime. Open DarkFinMo in a secure browser with WebGPU enabled.");
       }
+      const modelId = runtime.recommendedModelId;
+      let preflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: runtime.quotaBytes,
+        storageUsageBytes: runtime.usageBytes,
+        ownerConsent: false,
+      });
+      if (preflight.download.prerequisite === "owner_consent_required") {
+        const consentMessage = [
+          "DarkFinMo needs to download the complete pinned model artifact set before loading the local model.",
+          "",
+          "Model: " + modelId,
+          "Exact fresh-download estimate: " + (preflight.artifacts.exactByteCount === null
+            ? "unknown" : (preflight.artifacts.exactByteCount / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Current site storage available: " + (preflight.storage.availableBytes === null
+            ? "unknown" : (preflight.storage.availableBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Required including safety reserve: " + (preflight.storage.requiredBytes === null
+            ? "unknown" : (preflight.storage.requiredBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "WebLLM VRAM requirement is an estimate: about " + preflight.runtimeMemory.estimatedModelVramRequiredMb + " MB.",
+          "Available GPU memory, GPU headroom and runtime overhead are not exposed by this browser and remain unknown.",
+          "",
+          "Approve this browser-local model download? No model will be assigned and no paid/cloud fallback will be used.",
+        ].join("\n");
+        if (typeof window.confirm !== "function" || window.confirm(consentMessage) !== true) {
+          throw new Error("The model download was not approved. No model was loaded.");
+        }
+        preflight = createBrowserModelPreflight({
+          modelId,
+          storageQuotaBytes: runtime.quotaBytes,
+          storageUsageBytes: runtime.usageBytes,
+          ownerConsent: true,
+        });
+      }
+      if (preflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        throw new Error("Model download preflight blocked loading: "
+          + preflight.download.prerequisite.replaceAll("_", " ")
+          + ". Check the browser's available site storage and retry. GPU headroom remains unknown.");
+      }
       const kernel = await loadEntityBrowserModelKernel();
-      await kernel.load(runtime.recommendedModelId);
+      await kernel.load(modelId);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The local model could not be loaded.");
     } finally { setLoadingModel(false); }
