@@ -133,11 +133,14 @@ export function createBrowserModelPreflight(input = {}) {
 
   const quotaBytes = safeByteCount(input.storageQuotaBytes, "Storage quota");
   const usageBytes = safeByteCount(input.storageUsageBytes, "Storage usage");
+  if (quotaBytes !== null && usageBytes !== null && usageBytes > quotaBytes) {
+    throw new RangeError("Storage usage cannot exceed the reported storage quota.");
+  }
   let availableStorageBytes = null;
   let storageReserveBytes = null;
   let requiredStorageBytes = null;
   let storageStatus = "unknown";
-  if (quotaBytes !== null && usageBytes !== null && quotaBytes >= usageBytes) {
+  if (quotaBytes !== null && usageBytes !== null) {
     availableStorageBytes = quotaBytes - usageBytes;
     storageReserveBytes = Math.max(
       BROWSER_MODEL_PREFLIGHT_POLICY.minimumStorageReserveBytes,
