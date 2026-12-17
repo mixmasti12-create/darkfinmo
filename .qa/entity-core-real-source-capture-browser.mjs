@@ -478,6 +478,8 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
           traceId: task.traceId,
           executionRunId: task.executionRunId,
           status: task.status,
+          summary: task.summary ?? null,
+          failureReason: task.failureReason ?? task.error ?? null,
           capabilityId: task.capabilityId,
           query: task.query,
           capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
@@ -1439,7 +1441,8 @@ try {
     emptyResultsTask = await readSpecialistMission("source-free public test evidence");
   }
   assert.equal(emptyResultsTask.task?.status, "completed",
-    "A zero-source public-research request must finish with an explicit retrieval-only report.");
+    "A zero-source public-research request must finish with an explicit retrieval-only report. Diagnostics: "
+      + JSON.stringify({ task: emptyResultsTask.task ?? null, searchCalls: emptyResultsMissionCalls, pageErrors: pageErrors.slice(-8) }));
   assert.equal(emptyResultsTask.task.capabilityId, "general.public-web-research");
   assert.deepEqual(emptyResultsMissionCalls.search, 1,
     "The empty-result case must perform one public search.");
