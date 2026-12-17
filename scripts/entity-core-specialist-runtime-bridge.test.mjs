@@ -707,6 +707,70 @@ test("specialist wall-time expiry aborts an in-flight tool and preserves only a 
   assert.equal(h.records.workspaceWrites.length, 0, "Expired work must not enter the specialist workspace.");
 });
 
+test("a tool that resolves after specialist wall-time expiry receives only a failed receipt", async () => {
+  let h;
+  let releaseTool;
+  let markToolStarted;
+  let markAbort;
+  const toolStarted = new Promise((resolve) => {
+    markToolStarted = resolve;
+  });
+  const toolAborted = new Promise((resolve) => {
+    markAbort = resolve;
+  });
+  let synthesisCalls = 0;
+  h = makeHarness({
+    tools: {
+      invoke: async (input) => {
+        h.records.toolCalls.push(input);
+        const pendingTool = new Promise((resolve) => {
+          releaseTool = resolve;
+        });
+        if (input.signal.aborted) markAbort();
+        else input.signal.addEventListener("abort", markAbort, { once: true });
+        markToolStarted();
+        await pendingTool;
+        // Deliberately ignore the aborted signal and return a late success.
+        return { items: [{ title: "Late provider result", url: "https://example.org/late-result" }] };
+      },
+    },
+    synthesize: async () => {
+      synthesisCalls += 1;
+      return {
+        summary: "Must not publish a result returned after expiry.",
+        result: { findings: ["Blocked."] },
+        memoryEntries: [],
+        workspaceEntries: [],
+      };
+    },
+  });
+  const specialist = await h.createSpecialist({ maxWallTimeMs: 250 });
+  const bound = await h.bridge.register(specialist);
+  const step = {
+    stepId: "specialist-research",
+    agentId: "commander",
+    executorId: bound.executorId,
+    instruction: "Research the requested domain question.",
+    expectedOutcome: "A source-backed, Risk-reviewed specialist result.",
+  };
+
+  const execution = bound.executor({ task: TASK, step });
+  await toolStarted;
+  await toolAborted;
+  releaseTool();
+
+  await assert.rejects(execution, /Specialist tool public-search failed; its failure receipt was preserved/);
+  assert.equal(h.records.toolCalls.length, 1, "The provider call must have started before expiry.");
+  assert.equal(h.records.reservations.length, 1, "The invocation budget remains consumed after expiry.");
+  assert.equal(h.records.invocations.length, 1, "The late result must leave one durable failure receipt.");
+  assert.equal(h.records.invocations[0].status, "failed",
+    "A provider result returned after the deadline must never be persisted as successful evidence.");
+  assert.equal(synthesisCalls, 0, "Commander-facing synthesis must not receive a late provider result.");
+  assert.equal(h.records.reviews.length, 0, "Risk review must not accept a late provider result.");
+  assert.equal(h.records.memoryWrites.length, 0, "Late work must not enter specialist memory.");
+  assert.equal(h.records.workspaceWrites.length, 0, "Late work must not enter the specialist workspace.");
+});
+
 test("wall-time and expiry budgets stop work before a result can be reviewed or published", async () => {
   const h = makeHarness();
   const { specialist, bound, step } = await bindDefault(h);
