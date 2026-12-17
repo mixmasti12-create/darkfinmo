@@ -489,6 +489,7 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
           executionRunId: task.executionRunId,
           status: task.status,
           capabilityId: task.capabilityId,
+          canonicalAccountId: task.canonicalAccountId ?? null,
           query: task.query,
           capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
             stageId: checkpoint.stageId,
@@ -691,7 +692,7 @@ try {
             : supplemental
               ? "Synthetic public finance tax-incentive notice"
               : "Synthetic energy ministry hydrogen policy register",
-        publishedAt: cancellationMission ? "2026-12-10T10:00:00.000Z"
+        publishedAt: cancellationMission || accountSwitchMission ? "2026-12-10T10:00:00.000Z"
           : supplemental ? "2026-12-11T10:00:00.000Z" : "2026-12-10T10:00:00.000Z",
         retrievedAt,
         text: cancellationMission
@@ -1700,6 +1701,8 @@ try {
       }));
   }
   assert.equal(accountSwitchCloseout.specialists.length, 1);
+  assert.equal(accountSwitchCloseout.task.canonicalAccountId, ownerAccountId,
+    "The task must remain bound to the account that created it; it must not be rebound to the new session.");
   assert.ok(accountSwitchCloseout.specialists[0].toolReceipts.every((receipt) => receipt.status !== "succeeded"),
     "A result returned after the account switch must never receive a successful tool receipt.");
   assert.equal(accountSwitchCloseout.specialists[0].riskReviews.length, 0,
