@@ -1701,6 +1701,12 @@ try {
       }));
   }
   assert.equal(accountSwitchCloseout.specialists.length, 1);
+  assert.equal(accountSwitchCloseout.specialists[0].retired, true,
+    "An owner-switch fence must durably retire the temporary specialist after its task fails closed.");
+  assert.equal(accountSwitchCloseout.specialists[0].bindingStatus, "disabled",
+    "The former owner's specialist runtime binding must be revoked before account-switch closeout.");
+  assert.ok(["failed", "cancelled"].includes(accountSwitchCloseout.specialists[0].retirementReason),
+    "The specialist retirement reason must preserve a terminal fail-closed disposition.");
   assert.equal(accountSwitchCloseout.task.canonicalAccountId, ownerAccountId,
     "The task must remain bound to the account that created it; it must not be rebound to the new session.");
   assert.ok(accountSwitchCloseout.specialists[0].toolReceipts.every((receipt) => receipt.status !== "succeeded"),
