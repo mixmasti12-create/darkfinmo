@@ -139,7 +139,7 @@ export function buildEntityCorePublicResearchReportText(answer, sources = []) {
         : pageRetrievedAtInvalid
           ? ["Original page retrieved: not reported (invalid or unsupported timestamp omitted)"]
           : []),
-    ].join("\\n");
+    ].join("\n");
   });
   const sourceSection = sourceLines.length
     ? "Accepted source links (metadata reviewed; claims unverified):\n" + sourceLines.join("\n\n")
