@@ -2172,8 +2172,6 @@ test("former-owner cleanup refuses same-owner, non-terminal, wrong-session and w
       const h = makeSpecialistStateHarness();
       const task = h.getState().tasks[0];
       task.executionSessionId = "former-owner-session-guard";
-      task.status = "failed";
-      task.completedAt = "2026-12-15T00:02:00.000Z";
       const runtimeState = h.stateAdapters.specialistRuntime;
       const factory = createEntityCoreSpecialistFactory({
         listRegisteredSkillIds: async () => ["general.public-web-research"],
@@ -2193,6 +2191,8 @@ test("former-owner cleanup refuses same-owner, non-terminal, wrong-session and w
         objective: "Guard former-owner cleanup against incorrect task identity.",
         scope: "Deletion only after exact owner, task and terminal session proof.",
       });
+      task.status = "failed";
+      task.completedAt = "2026-12-15T00:02:00.000Z";
       await setup(h, specialist);
       const before = h.getState().taskScopedSpecialists[0];
       await assert.rejects(() => runtimeState.specialists.retireAfterOwnerSwitch({
