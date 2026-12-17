@@ -1,0 +1,61 @@
+name: Entity Core device capability browser qualification
+
+on:
+  push:
+    branches:
+      - main
+      - test/entity-core-*
+    paths:
+      - ".qa/entity-core-device-capability-profile-browser.mjs"
+      - ".github/workflows/entity-core-device-capability-browser.yml"
+      - "src/entity-core-device-capability-profile.mjs"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".qa/entity-core-device-capability-profile-browser.mjs"
+      - ".github/workflows/entity-core-device-capability-browser.yml"
+      - "src/entity-core-device-capability-profile.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: entity-core-device-capability-browser
+  cancel-in-progress: true
+
+jobs:
+  device-capability-browser:
+    name: Real Chromium privacy-minimal device capability profile
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.0-noble
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Trust the exact mounted Git workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install isolated Playwright runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0
+
+      - name: Syntax-check browser qualification
+        run: node --check .qa/entity-core-device-capability-profile-browser.mjs
+
+      - name: Run real Chromium device profile qualification
+        run: node .qa/entity-core-device-capability-profile-browser.mjs
