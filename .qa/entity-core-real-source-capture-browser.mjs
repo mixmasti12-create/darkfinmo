@@ -1665,6 +1665,9 @@ try {
     accountSwitchResult = await readSpecialistMission("owner context switching policy");
   }
   assert.equal(accountSwitchResult.task.status, "running");
+  const accountSwitchOriginalExecutionSessionId = accountSwitchResult.task.executionSessionId;
+  assert.ok(typeof accountSwitchOriginalExecutionSessionId === "string" && accountSwitchOriginalExecutionSessionId.length > 0,
+    "The in-flight task must retain its original browser execution-session identity before the owner switches.");
   assert.equal(accountSwitchResult.specialists.length, 1);
   assert.equal(accountSwitchResult.specialists[0].bindingStatus, "enabled");
   assert.equal(accountSwitchMissionCalls.search, 2);
@@ -1720,6 +1723,8 @@ try {
     "The specialist retirement reason must preserve a terminal fail-closed disposition.");
   assert.equal(accountSwitchCloseout.task.canonicalAccountId, ownerAccountId,
     "The task must remain bound to the account that created it; it must not be rebound to the new session.");
+  assert.equal(accountSwitchCloseout.task.executionSessionId, accountSwitchOriginalExecutionSessionId,
+    "Former-owner cleanup must match the original task execution-session identity.");
   assert.ok(accountSwitchCloseout.specialists[0].toolReceipts.every((receipt) => receipt.status !== "succeeded"),
     "A result returned after the account switch must never receive a successful tool receipt.");
   assert.equal(accountSwitchCloseout.specialists[0].riskReviews.length, 0,
