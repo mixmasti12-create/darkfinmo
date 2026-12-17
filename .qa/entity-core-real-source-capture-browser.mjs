@@ -1665,7 +1665,10 @@ try {
 
   await page.locator("#accountButton").click();
   await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
-  await page.getByRole("button", { name: "Sign in", exact: true }).waitFor({ state: "visible" });
+  await page.waitForFunction(() =>
+    document.querySelector("#accountButton")?.textContent?.trim() === "Sign in",
+    { timeout: 15_000 },
+  );
   await page.locator("#accountEmail").fill("workforce-switch@example.test");
   await page.locator("#accountPassword").fill("Workforce-Switch-123!");
   await page.locator("#accountForm button[type=submit]").click();
