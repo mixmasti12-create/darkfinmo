@@ -28,7 +28,14 @@ The following PR heads were checked on 20 December. Each listed DarkFinMo CI run
 - **#737 — fence stale specialist executor callbacks after retirement:** head `e8f8d0e9db449be464f1e8dde015db0dd58b10b1`; CI [50593504083](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593504083).
 - **#738 — Chromium acceptance for retired-executor fencing:** head `338ca230348092505be48ce392486865dfb87e94`; CI [50593534800](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593534800).
 
-For #735–#738, the queried PR-event workflow inventory surfaced DarkFinMo CI and CircleCI but did not surface a separate dedicated Chromium workflow run. Before claiming the browser-specific acceptance is complete, verify that each new Chromium spec actually runs in the reported CI job or obtain its dedicated browser-workflow evidence. Do not infer browser acceptance from a green unit/build job alone.
+**Dedicated Chromium acceptance on exact PR heads:**
+
+- PR #735 expiry/late-result acceptance: workflow run [50593361019](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593361019), job “Chromium specialist expiry and late-result fencing” passed. The job installed Playwright, started Vite and ran the real-bridge Chromium acceptance.
+- PR #736 independent Risk-veto acceptance: workflow run [50593386477](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593386477), job “Chromium specialist independent Risk-veto fencing” passed with the same isolated Playwright/Vite path.
+- PR #738 retired-executor acceptance: workflow run [50593530019](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593530019), job “Chromium retired-executor fencing and repeat closeout” passed with the same isolated Playwright/Vite path.
+- PR #737 is the underlying runtime fencing change; its exact-head DarkFinMo CI [50593504083](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593504083) and full repository browser regression passed. Its dedicated retained-callback browser qualification is the child PR #738 above.
+
+These are synthetic host-adapter/browser-runtime tests, not production Neon persistence, real-source, human owner-session or physical-device acceptance.
 
 ### Dependency order and remaining gates
 
