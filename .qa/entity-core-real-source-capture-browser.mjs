@@ -219,6 +219,17 @@ let cancellationSearchReleaseResolve = () => {};
 const cancellationSearchRelease = new Promise((resolve) => {
   cancellationSearchReleaseResolve = resolve;
 });
+const switchedAccountId = "22222222-2222-4222-8222-222222222222";
+let activeAuthAccountId = ownerAccountId;
+const accountSwitchMissionCalls = { search: 0, pages: 0, queries: [] };
+let accountSwitchSearchStartedResolve = () => {};
+const accountSwitchSearchStarted = new Promise((resolve) => {
+  accountSwitchSearchStartedResolve = resolve;
+});
+let accountSwitchSearchReleaseResolve = () => {};
+const accountSwitchSearchRelease = new Promise((resolve) => {
+  accountSwitchSearchReleaseResolve = resolve;
+});
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("console", (message) => {
   if (message.type() === "error" && pageErrors.length < 20) {
@@ -333,6 +344,8 @@ async function readFinanceTask() {
           status: task.status,
           domain: task.domain,
           capabilityId: task.capabilityId,
+          canonicalAccountId: task.canonicalAccountId ?? null,
+          executionSessionId: task.executionSessionId ?? null,
           query: task.query,
           summary: task.summary,
           evidenceMemoryIds: task.evidenceMemoryIds ?? [],
@@ -481,6 +494,8 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
           summary: task.summary ?? null,
           failureReason: task.failureReason ?? task.error ?? null,
           capabilityId: task.capabilityId,
+          canonicalAccountId: task.canonicalAccountId ?? null,
+          executionSessionId: task.executionSessionId ?? null,
           query: task.query,
           capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
             stageId: checkpoint.stageId,
@@ -507,6 +522,11 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
             status: receipt.status,
             toolContractId: receipt.toolContractId,
             invocationCount: receipt.invocationCount,
+          })),
+          reservations: (record.reservations ?? []).map((reservation) => ({
+            status: reservation.status,
+            toolContractId: reservation.toolContractId,
+            invocationCount: reservation.invocationCount,
           })),
           riskReviews: (record.riskReviews ?? []).map((review) => ({
             status: review.status,
@@ -595,6 +615,43 @@ try {
       });
       return;
     }
+    if (/owner context switching policy/i.test(searchQuery)) {
+      accountSwitchMissionCalls.search += 1;
+      accountSwitchMissionCalls.queries.push(searchQuery);
+      const supplemental = /official reports primary sources/i.test(searchQuery);
+      if (supplemental) {
+        accountSwitchSearchStartedResolve(searchQuery);
+        await accountSwitchSearchRelease;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            retrievedAt: new Date().toISOString(),
+            results: [{
+              title: "Synthetic account-switch governance register",
+              url: "https://research.example.test/account-switch/supplemental-governance-register",
+              snippet: "Synthetic fixture describing an example public governance register.",
+              publishedAt: "2026-12-11T10:00:00.000Z",
+            }],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrievedAt: new Date().toISOString(),
+          results: [{
+            title: "Synthetic account-switch policy register",
+            url: "https://research.example.test/account-switch/policy-register",
+            snippet: "Synthetic fixture describing an example public account-switch policy register.",
+            publishedAt: "2026-12-10T10:00:00.000Z",
+          }],
+        }),
+      });
+      return;
+    }
     if (/renewable hydrogen tax policy/i.test(searchQuery)) {
       specialistMissionCalls.search += 1;
       specialistMissionCalls.queries.push(searchQuery);
@@ -643,7 +700,9 @@ try {
       return;
     }
     const cancellationMission = requestedUrl.includes("/wind/");
+    const accountSwitchMission = requestedUrl.includes("/account-switch/");
     if (cancellationMission) cancellationMissionCalls.pages += 1;
+    else if (accountSwitchMission) accountSwitchMissionCalls.pages += 1;
     else specialistMissionCalls.pages += 1;
     const supplemental = requestedUrl.includes("/supplemental/");
     const retrievedAt = new Date().toISOString();
@@ -653,17 +712,21 @@ try {
       body: JSON.stringify({
         title: cancellationMission
           ? "Synthetic coastal permitting register"
-          : supplemental
-            ? "Synthetic public finance tax-incentive notice"
-            : "Synthetic energy ministry hydrogen policy register",
-        publishedAt: cancellationMission ? "2026-12-10T10:00:00.000Z"
+          : accountSwitchMission
+            ? "Synthetic account-switch policy register"
+            : supplemental
+              ? "Synthetic public finance tax-incentive notice"
+              : "Synthetic energy ministry hydrogen policy register",
+        publishedAt: cancellationMission || accountSwitchMission ? "2026-12-10T10:00:00.000Z"
           : supplemental ? "2026-12-11T10:00:00.000Z" : "2026-12-10T10:00:00.000Z",
         retrievedAt,
         text: cancellationMission
           ? "Synthetic acceptance content only. This hypothetical coastal permitting register describes a public permitting process. It is not a real regulator publication or legal requirement."
-          : supplemental
-            ? "Synthetic acceptance content only. The public finance notice describes a hypothetical tax-incentive scope and its stated effective period. This text is not a real legal instrument or policy claim."
-            : "Synthetic acceptance content only. The energy ministry register describes a hypothetical renewable hydrogen programme and its stated document date. This text is not a real government publication or policy claim.",
+          : accountSwitchMission
+            ? "Synthetic acceptance content only. This hypothetical account-switch policy register is a browser fixture and makes no real institutional or legal claim."
+            : supplemental
+              ? "Synthetic acceptance content only. The public finance notice describes a hypothetical tax-incentive scope and its stated effective period. This text is not a real legal instrument or policy claim."
+              : "Synthetic acceptance content only. The energy ministry register describes a hypothetical renewable hydrogen programme and its stated document date. This text is not a real government publication or policy claim.",
       }),
     });
   });
@@ -672,7 +735,9 @@ try {
   // Use the same synthetic Neon session shape as the signed-in owner-review
   // browser acceptance rather than exercising the guest path.
   await page.route("https://auth.fixture.test/**", async (route) => {
-    authRequests.push({ method: route.request().method(), url: route.request().url() });
+    const request = route.request();
+    authRequests.push({ method: request.method(), url: request.url() });
+    const requestUrl = new URL(request.url());
     const corsHeaders = {
       "access-control-allow-origin": new URL(baseUrl).origin,
       "access-control-allow-credentials": "true",
@@ -680,32 +745,74 @@ try {
       "access-control-allow-methods": "GET,POST,OPTIONS",
       "content-type": "application/json",
     };
-    if (route.request().method() === "OPTIONS") {
+    const reply = async (body, status = 200) => route.fulfill({
+      status,
+      headers: corsHeaders,
+      body: JSON.stringify(body),
+    });
+    if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: corsHeaders, body: "" });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      headers: corsHeaders,
-      body: JSON.stringify({
+    if (requestUrl.pathname.endsWith("/sign-out") && request.method() === "POST") {
+      activeAuthAccountId = null;
+      await reply({ success: true });
+      return;
+    }
+    if (requestUrl.pathname.endsWith("/sign-in/email") && request.method() === "POST") {
+      const credentials = request.postDataJSON();
+      if (credentials?.email === "workforce-switch@example.test"
+        && credentials?.password === "Workforce-Switch-123!") {
+        activeAuthAccountId = switchedAccountId;
+      } else if (credentials?.email === "workforce-owner@example.test"
+        && credentials?.password === "Workforce-Owner-123!") {
+        activeAuthAccountId = ownerAccountId;
+      } else {
+        activeAuthAccountId = null;
+        await reply({ message: "Invalid email or password", code: "INVALID_EMAIL_OR_PASSWORD" }, 401);
+        return;
+      }
+      const switched = activeAuthAccountId === switchedAccountId;
+      await reply({
+        token: "synthetic-session-token-" + activeAuthAccountId,
+        user: {
+          id: activeAuthAccountId,
+          name: switched ? "Workforce Switch" : "Workforce Owner",
+          email: switched ? "workforce-switch@example.test" : "workforce-owner@example.test",
+          emailVerified: true,
+          createdAt: ownerFixtureTime,
+          updatedAt: ownerFixtureTime,
+        },
+      });
+      return;
+    }
+    if (requestUrl.pathname.endsWith("/get-session") || activeAuthAccountId) {
+      if (!activeAuthAccountId) {
+        await reply(null);
+        return;
+      }
+      const switched = activeAuthAccountId === switchedAccountId;
+      await reply({
         session: {
-          id: "session-entity-core-evolution-e2e",
-          token: "synthetic-owner-review-session-token",
-          userId: ownerAccountId,
+          id: "session-" + activeAuthAccountId,
+          token: "synthetic-session-token-" + activeAuthAccountId,
+          userId: activeAuthAccountId,
           expiresAt: "2027-01-01T00:00:00.000Z",
           createdAt: ownerFixtureTime,
           updatedAt: ownerFixtureTime,
         },
         user: {
-          id: ownerAccountId,
-          name: "Workforce Owner",
-          email: "workforce-owner@example.test",
+          id: activeAuthAccountId,
+          name: switched ? "Workforce Switch" : "Workforce Owner",
+          email: switched ? "workforce-switch@example.test" : "workforce-owner@example.test",
           emailVerified: true,
           createdAt: ownerFixtureTime,
           updatedAt: ownerFixtureTime,
         },
-      }),
-    });
+      });
+      return;
+    }
+    await reply({ message: "No active synthetic session", code: "UNAUTHORIZED" }, 401);
   });
   await page.route("https://data.fixture.test/**", async (route) => {
     const corsHeaders = {
@@ -723,7 +830,10 @@ try {
     await route.fulfill({
       status: 200,
       headers: corsHeaders,
-      body: JSON.stringify([{ user_id: ownerAccountId, display_name: "Workforce Owner" }]),
+      body: JSON.stringify(activeAuthAccountId ? [{
+        user_id: activeAuthAccountId,
+        display_name: activeAuthAccountId === switchedAccountId ? "Workforce Switch" : "Workforce Owner",
+      }] : []),
     });
   });
 
@@ -1605,6 +1715,115 @@ try {
   assert.deepEqual(pageErrors, [],
     "Owner cancellation and same-profile recovery must not leave uncaught application errors.");
   console.log("PASS: Owner cancelled a running chat-dispatched temporary specialist; the parent task became terminal, the specialist binding was revoked, its private stores were purged and the cancelled state survived same-profile reload (synthetic public-search fixture only).");
+
+  // Switch to a different authenticated account while a temporary
+  // specialist's one permitted search is in flight. The late response must
+  // not become an attachable tool receipt, Risk-reviewed output or private
+  // write under either account.
+  const accountSwitchPrompt = "Please perform a deep dive into owner context switching policy. Compare public guidance and cite sources.";
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(accountSwitchPrompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const accountSwitchQuery = await Promise.race([
+    accountSwitchSearchStarted,
+    page.waitForTimeout(45_000).then(async () => {
+      const diagnostic = await readSpecialistMission("owner context switching policy");
+      throw new Error("The account-switch mission never reached its temporary specialist search. Diagnostics: "
+        + JSON.stringify({
+          calls: accountSwitchMissionCalls,
+          task: diagnostic.task ?? null,
+          specialists: diagnostic.specialists ?? [],
+          pageErrors: pageErrors.slice(-8),
+        }));
+    }),
+  ]);
+  assert.match(accountSwitchQuery, /official reports primary sources/i);
+  let accountSwitchResult = await readSpecialistMission("owner context switching policy");
+  const accountSwitchStartDeadline = Date.now() + 15_000;
+  while (!accountSwitchResult.task
+    || accountSwitchResult.task.status !== "running"
+    || accountSwitchResult.specialists?.length !== 1
+    || accountSwitchResult.specialists[0].retired) {
+    if (Date.now() >= accountSwitchStartDeadline) break;
+    await page.waitForTimeout(150);
+    accountSwitchResult = await readSpecialistMission("owner context switching policy");
+  }
+  assert.equal(accountSwitchResult.task.status, "running");
+  const accountSwitchOriginalExecutionSessionId = accountSwitchResult.task.executionSessionId;
+  assert.ok(typeof accountSwitchOriginalExecutionSessionId === "string" && accountSwitchOriginalExecutionSessionId.length > 0,
+    "The in-flight task must retain its original browser execution-session identity before the owner switches.");
+  assert.equal(accountSwitchResult.specialists.length, 1);
+  assert.equal(accountSwitchResult.specialists[0].bindingStatus, "enabled");
+  assert.equal(accountSwitchMissionCalls.search, 2);
+  assert.equal(accountSwitchMissionCalls.pages, 1);
+
+  await page.locator("#accountButton").click();
+  await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.waitForFunction(() =>
+    document.querySelector("#accountButton")?.textContent?.trim() === "Sign in",
+    { timeout: 15_000 },
+  );
+  await page.locator("#accountEmail").fill("workforce-switch@example.test");
+  await page.locator("#accountPassword").fill("Workforce-Switch-123!");
+  await page.locator("#accountForm button[type=submit]").click();
+  await page.getByText("Signed in; private profile loaded.", { exact: true }).waitFor({ timeout: 15_000 });
+  await page.waitForFunction(() =>
+    document.querySelector("#accountButton")?.textContent?.includes("Account · Workforce Switch") ?? false,
+    { timeout: 15_000 },
+  );
+  assert.ok(authRequests.some((item) => item.url.endsWith("/sign-out")));
+  assert.ok(authRequests.some((item) => item.url.endsWith("/sign-in/email")));
+  assert.equal(activeAuthAccountId, switchedAccountId,
+    "The browser auth fixture must remain on the newly signed-in account after the former owner's late result is discarded.");
+
+  accountSwitchSearchReleaseResolve();
+  const accountSwitchCloseoutDeadline = Date.now() + 60_000;
+  let accountSwitchCloseout = await readSpecialistMission("owner context switching policy");
+  while (["created", "planned", "running", "waiting"].includes(accountSwitchCloseout.task?.status ?? "created")) {
+    if (Date.now() >= accountSwitchCloseoutDeadline) break;
+    await page.waitForTimeout(200);
+    accountSwitchCloseout = await readSpecialistMission("owner context switching policy");
+  }
+  if (!accountSwitchCloseout.task
+    || !["failed", "cancelled"].includes(accountSwitchCloseout.task.status)) {
+    throw new Error("The account-switched specialist task did not fail closed. Diagnostics: "
+      + JSON.stringify({
+        calls: accountSwitchMissionCalls,
+        task: accountSwitchCloseout.task ?? null,
+        specialists: accountSwitchCloseout.specialists ?? [],
+        traceEvents: accountSwitchCloseout.traceEvents ?? [],
+        pageErrors: pageErrors.slice(-10),
+      }));
+  }
+  assert.equal(accountSwitchCloseout.specialists.length, 1);
+  assert.equal(accountSwitchCloseout.specialists[0].retired, true,
+    "An owner-switch fence must durably retire the temporary specialist after its task fails closed.");
+  assert.equal(accountSwitchCloseout.specialists[0].bindingStatus, "disabled",
+    "The former owner's specialist runtime binding must be revoked before account-switch closeout.");
+  assert.equal(accountSwitchCloseout.specialists[0].reservations.length, 1);
+  assert.equal(accountSwitchCloseout.specialists[0].reservations[0].status, "interrupted",
+    "A reservation without a durable result receipt must be marked interrupted, not synthesized as evidence.");
+  assert.equal(accountSwitchCloseout.specialists[0].toolReceipts.length, 0,
+    "The late result after account switching must not receive a success or fabricated failure output receipt.");
+  assert.ok(["failed", "cancelled"].includes(accountSwitchCloseout.specialists[0].retirementReason),
+    "The specialist retirement reason must preserve a terminal fail-closed disposition.");
+  assert.equal(accountSwitchCloseout.task.canonicalAccountId, ownerAccountId,
+    "The task must remain bound to the account that created it; it must not be rebound to the new session.");
+  assert.equal(accountSwitchCloseout.task.executionSessionId, accountSwitchOriginalExecutionSessionId,
+    "Former-owner cleanup must match the original task execution-session identity.");
+  assert.ok(accountSwitchCloseout.specialists[0].toolReceipts.every((receipt) => receipt.status !== "succeeded"),
+    "A result returned after the account switch must never receive a successful tool receipt.");
+  assert.equal(accountSwitchCloseout.specialists[0].riskReviews.length, 0,
+    "No cross-account result may reach the specialist Risk review.");
+  assert.equal(accountSwitchCloseout.privateMemoryCount, 0,
+    "No former-owner result may be written to temporary private memory after the account switch.");
+  assert.equal(accountSwitchCloseout.privateWorkspaceCount, 0,
+    "No former-owner result may be written to the temporary private workspace after the account switch.");
+  assert.deepEqual(pageErrors, [],
+    "An in-flight account switch must fail closed without uncaught application errors.");
+  console.log("PASS: Owner switched accounts during a running temporary specialist; the former-owner local binding was revoked, its private stores purged, its unresolved reservation interrupted, and the late result produced no tool receipt or Risk-reviewed output (synthetic public-search and auth fixtures only).");
 
   console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
