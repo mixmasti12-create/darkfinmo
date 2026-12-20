@@ -1,4 +1,54 @@
-# DarkFinMo continuation checkpoint — verified mainline checkpoint — 16 December 2026
+# DarkFinMo continuation checkpoint — verified mainline checkpoint — 20 December 2026
+
+
+## Verified mainline update — 20 December 2026
+
+This checkpoint supersedes the stale 16 December verification block below. Older dated sections remain as history, not as current deployment or acceptance evidence.
+
+**GitHub main:** `37577adaeffbc6211ed13ff8ee6d385fb0620948` — `fix(search): rank public results by query relevance`. The current mainline also contains the public-research chat-origin acceptance (`0935b0c1d51c04468bdfb09b5bb9dc58f7aff9b4`) and the no-usable-source abstention fix (`b5b640b2964d54a0c9029e3c09c5b67ecf1fa714`). The latter returns a limitation rather than fabricating a research answer when usable sources are absent.
+
+**Production:** the existing Free Singapore Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured on `main`, with `autoDeploy=yes` and `autoDeployTrigger=checksPass`. Render reports deployment `dep-dcjndc60tbcc738qff5g` **live** on the exact current main SHA above. Production URL: https://darkfinmo-production.onrender.com.
+
+**Post-merge verification on current main:** GitHub Actions run [50591380557](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591380557) completed successfully (typecheck, repository tests, production build and built-server smoke); GitLab backup mirror run [50591380503](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591380503) passed; CircleCI `ci/circleci: verify` reports success. The Render deployment is separately confirmed live; workflow success alone is not deployment evidence.
+
+**PR #646:** already merged on 12 December 2026. It is not an outstanding task.
+
+### Active implementation tranche and exact-head evidence
+
+The following PR heads were checked on 20 December. Each listed DarkFinMo CI run completed successfully and each corresponding `ci/circleci: verify` status reports success:
+
+- **#729 — bounded Browser Agent research deadline:** head `b5937394bebb6cef65b69df237bbb44ac572fe90`; CI [50591685382](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591685382), browser smoke [50591685390](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591685390).
+- **#730 — prevent AI acronyms from routing to Finance & News:** head `8f98a9fcdd988f8ee95513e896d3177058138b66`; CI [50591742744](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591742744), browser smoke [50591742696](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50591742696).
+- **#731 — browser-model load progress and adaptive resource preflight:** head `d7554108cabd9da41916229e25c44084d2635e08`; CI [50592910536](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50592910536), browser smoke [50592910550](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50592910550), signed-in owner-review automation [50592910515](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50592910515), and real-source mission/Evolution qualification [50592910501](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50592910501). These are automated acceptance runs, not the final human owner/device acceptance.
+- **#732 — deterministic scheduler contract simulator, S0/S1:** head `42ee208b0caad7eafe40cdec193aff3ee19fecb4`; CI [50593165587](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593165587), browser smoke [50593165598](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593165598), Android build [50593165585](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593165585). This is an in-memory contract simulator only: no persistent queue, production worker, recurring schedule, migration or background execution.
+- **#733 — scheduler design and S0/S1 status refresh:** head `ca77ad1316aaf0aba397910150d5ee5ef2692eab`; CI [50593262378](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593262378).
+- **#734 — reject specialist tool results arriving after expiry:** head `cef3863ca3021ed2deb006357b3691b679772539`; CI [50593335137](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593335137); the PR-event run inventory also returned browser smoke [50593335138](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593335138).
+- **#735 — Chromium acceptance for late results after expiry:** head `53c6254443bd214bc3ba60290fd726be3d7a43e4`; CI [50593365371](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593365371).
+- **#736 — Chromium acceptance for independent specialist Risk veto:** head `40bda37a4575f89939901706976cd1d38deb0eaa`; CI [50593390289](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593390289).
+- **#737 — fence stale specialist executor callbacks after retirement:** head `e8f8d0e9db449be464f1e8dde015db0dd58b10b1`; CI [50593504083](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593504083).
+- **#738 — Chromium acceptance for retired-executor fencing:** head `338ca230348092505be48ce392486865dfb87e94`; CI [50593534800](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50593534800).
+
+For #735–#738, the queried PR-event workflow inventory surfaced DarkFinMo CI and CircleCI but did not surface a separate dedicated Chromium workflow run. Before claiming the browser-specific acceptance is complete, verify that each new Chromium spec actually runs in the reported CI job or obtain its dedicated browser-workflow evidence. Do not infer browser acceptance from a green unit/build job alone.
+
+### Dependency order and remaining gates
+
+The current specialist expiry/retirement stack is:
+
+`#734 → (#735 → #736) and (#737 → #738)`
+
+#734 is based on main. #735 and #737 are independent branches stacked on #734; #736 depends on #735; #738 depends on #737. Keep the two branches parallel, but do not flatten or merge a child ahead of its parent. The older account-switch closeout PR #725 is based on a previous 17 December branch stack and must be rebased or reconstructed against current main before it can be treated as current evidence. PR #719 remains an open browser-acceptance item for the device-capability profile.
+
+**P3 dynamic specialists remain incomplete.** The work now covers tool-result expiry, independent Risk veto and stale-callback revocation, but P3 is not accepted until the applicable chat-level negative paths are demonstrated with the exact current runtime: owner cancellation during invocation, account switching and cleanup, expiry/timeout, failed Risk review, reload/recovery, duplicate closeout, and private-store purge. Distinguish unit tests, synthetic Chromium tests, real-source automated qualification and a human owner-run session.
+
+**P4 remains the next major product stage after P3 reliability closure:** make all six permanent employees operational as a coordinated team. Acceptance must be recorded per role × task type × runtime × model profile × source class, with persisted task/tool/evidence/checkpoint receipts and independent measurable review. A role profile or synthetic mission is not proof of operational performance.
+
+The scheduler work in #732/#733 is S0/S1 design and deterministic simulation only. S2–S6, durable persistence, recovery, isolated execution and production commissioning remain future gates. No hosted worker or recurring schedule is enabled by this work.
+
+**Governance and release boundary:** PR #710 remains an open governance proposal on an older mainline snapshot. Its body records that branch protection, required independent review and rollback/canary controls were absent at the time of that audit. No merge is authorised by green checks alone; re-verify repository protections and required review/release controls before merging application changes. Do not merge stale stacked branches unchanged.
+
+Preserve the existing single DarkFinMo website and Universal Agent Runtime. Keep owner sign-in / human production verification as the final acceptance phase, not a blocker to earlier source-side engineering and automated tests. Evolution remains separate, owner-triggered and advisory. Keep the implementation free-first and self-hostable; no paid fallback, autonomous real-money trading or paper-trading workflow is introduced.
+
+---
 
 **Document:** `docs/CONTINUATION_CHECKPOINT.md`
 **Repository:** `mixmasti12-create/darkfinmo`
@@ -13,7 +63,7 @@
 - **PR #702 — durable specialist Risk review receipts:** merged as `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b`. Adds persisted pass/fail reviews bound to the specialist, task/run, exact deliverable digest and successful tool receipts.
 - **PR #704 — bounded dynamic researcher dispatch from Entity Core chat:** merged as `2610b0f97b13ba8fefa96247b95876be3a7b008e`. Connects the reviewed specialist factory and runtime bridge to Commander in the existing Entity Core chat. A signed-in, non-finance deep-research request creates one temporary researcher from the reviewed template, uses one permitted read-only public-search invocation, receives a persisted Risk integrity review, participates in Commander synthesis and report review, then has its runtime binding revoked and both private stores purged. The six permanent employees remain unchanged.
 
-## Current verification state
+## Historical verification state — 16 December 2026 (superseded)
 
 Verified GitHub `main` is `2610b0f97b13ba8fefa96247b95876be3a7b008e` (PR #704 merge commit). The post-merge workflows on this exact SHA all passed:
 
@@ -31,7 +81,7 @@ The existing Free Singapore Render service `darkfinmo-production` (`srv-dc4l60e1
 
 Production website: https://darkfinmo-production.onrender.com
 
-## Acceptance state and next implementation
+## Historical acceptance state — 16 December 2026 (superseded)
 
 P0 answer-first chat and bounded free/public search remain in place. P3 dynamic specialist creation now has its first accepted website-native Commander/chat path: one reviewed temporary researcher can be created for an explicitly requested non-finance deep-research mission, run inside the Universal Agent Runtime with exact owner/task/trace/run binding, receive a persisted Risk review, and be revoked/retired with both ephemeral stores purged.
 
@@ -64,7 +114,7 @@ PR #692 exact head `acc3fa4b866a167c97f6248fc01c0cececfd6ff8` passed DarkFinMo C
 
 Render recorded a successful build, the exact checked-out release-manifest SHA `2abad9b`, built-server smoke success, application startup and `deploy_ended: succeeded`. Production is confirmed live; this is not merely a merged-PR or build-success claim.
 
-### Current acceptance state and next work
+### Historical acceptance state and next work — 16 December 2026 (superseded)
 
 P0 chat-result presentation is implemented, automated, merged and live. P1 free/public search response bounding is implemented, tested, merged and live. This does **not** establish that all research providers are continuously available or that search-result claims are factually verified; source discovery, page capture, independent claim verification and rights review remain distinct.
 
