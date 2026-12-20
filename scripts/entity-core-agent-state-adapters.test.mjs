@@ -2004,3 +2004,226 @@ test("the universal agent dispatcher exposes owner-bound persistent adapters for
   assert.equal(typeof specialist.workspaces.append, "function");
   assert.equal(typeof specialist.workspaces.purge, "function");
 });
+
+
+test("former-owner cleanup retires only the exact terminal task's temporary specialists after an account switch", async () => {
+  const h = makeSpecialistStateHarness();
+  const runtimeState = h.stateAdapters.specialistRuntime;
+  const executionSessionId = "former-owner-session-2026-12-17";
+  const switchedAccountId = "88888888-8888-4888-8888-888888888888";
+  const task = h.getState().tasks[0];
+  task.executionSessionId = executionSessionId;
+
+  const factory = createEntityCoreSpecialistFactory({
+    listRegisteredSkillIds: async () => ["general.public-web-research"],
+    listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+    reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+    retireSpecialist: runtimeState.specialists.retireSpecialist,
+    now: () => new Date("2026-12-15T00:01:00.000Z"),
+    makeId: h.makeId,
+  });
+  const specialist = await factory.create({
+    templateId: "public-source-domain-researcher.v1",
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    objective: "Research one bounded question before the owner changes accounts.",
+    scope: "Anonymous public sources only; the result must not cross account boundaries.",
+    limits: { maxToolInvocations: 1 },
+  });
+  const bindingId = await runtimeState.specialists.persistBinding({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    toolContractIds: ["entity-core:public-search"],
+    validUntil: "2026-12-15T00:10:00.000Z",
+    requirePerInvocationAuthorization: true,
+    requireIndependentRiskReview: true,
+    requireTaskEphemeralMemory: true,
+    requireTaskEphemeralWorkspace: true,
+  });
+  const reservation = await runtimeState.specialists.reserveToolInvocation({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    bindingId: bindingId.bindingId,
+    taskBinding: specialist.taskBinding,
+    toolContractId: "entity-core:public-search",
+    maxToolInvocations: 1,
+  });
+  assert.equal(reservation.accepted, true);
+
+  await runtimeState.memory.append({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    namespace: specialist.memoryPolicy.namespace,
+    entries: [{ title: "Temporary private note", content: "Former owner private note.", evidenceRefs: [] }],
+  });
+  await runtimeState.workspaces.append({
+    accountId: SPECIALIST_ACCOUNT,
+    specialistId: specialist.specialistId,
+    taskBinding: specialist.taskBinding,
+    namespace: specialist.workspacePolicy.namespace,
+    stepId: "supplemental-search",
+    entries: [{ title: "Temporary workspace note", content: "Former owner workspace note.", evidenceRefs: [] }],
+  });
+
+  // Another account's unrelated private data must survive the deletion-only cleanup.
+  h.getState().taskScopedSpecialistMemory.push({
+    accountId: switchedAccountId,
+    specialistId: "entity-specialist_other-owner",
+    taskBinding: { taskId: "other-task", traceId: "other-trace", executionRunId: "other-run" },
+    namespace: "other-owner:memory",
+    entries: [{ title: "Other owner's note", content: "Must remain untouched.", evidenceRefs: [] }],
+  });
+  h.getState().taskScopedSpecialistWorkspaces.push({
+    accountId: switchedAccountId,
+    specialistId: "entity-specialist_other-owner",
+    taskBinding: { taskId: "other-task", traceId: "other-trace", executionRunId: "other-run" },
+    namespace: "other-owner:workspace",
+    artifacts: [{ title: "Other owner's artifact", content: "Must remain untouched." }],
+  });
+
+  task.status = "failed";
+  task.completedAt = "2026-12-15T00:02:00.000Z";
+  task.updatedAt = task.completedAt;
+  h.setAccount(switchedAccountId);
+
+  // The ordinary owner-authorized API remains unavailable to account B.
+  await assert.rejects(
+    () => runtimeState.specialists.retireSpecialist({
+      accountId: SPECIALIST_ACCOUNT,
+      specialistId: specialist.specialistId,
+      taskBinding: specialist.taskBinding,
+      reason: "failed",
+      purgePrivateMemory: true,
+      purgePrivateWorkspace: true,
+      requirePurgeConfirmation: true,
+    }),
+    /currently signed-in account/,
+  );
+
+  const closeout = await runtimeState.specialists.retireAfterOwnerSwitch({
+    accountId: SPECIALIST_ACCOUNT,
+    taskBinding: specialist.taskBinding,
+    executionSessionId,
+    reason: "failed",
+    requireTerminalTask: true,
+    requireDifferentAuthenticatedAccount: true,
+    requireLocalOnlyCleanup: true,
+  });
+  assert.equal(closeout.retired, true);
+  assert.equal(closeout.bindingDisabled, true);
+  assert.equal(closeout.privateMemoryPurged, true);
+  assert.equal(closeout.privateWorkspacePurged, true);
+  assert.equal(closeout.interruptedReservationCount, 1);
+  assert.deepEqual(closeout.specialistIds, [specialist.specialistId]);
+
+  const retired = h.getState().taskScopedSpecialists.find((item) =>
+    item.accountId === SPECIALIST_ACCOUNT && item.specialist.specialistId === specialist.specialistId);
+  assert.equal(retired.retired, true);
+  assert.equal(retired.retirementReason, "failed");
+  assert.equal(retired.binding.status, "disabled");
+  assert.equal(retired.reservations[0].status, "interrupted");
+  assert.equal(retired.toolReceipts.length, 0,
+    "the unfinished search is not promoted to a successful or failed output receipt; only its reservation is interrupted");
+  assert.equal(h.getState().taskScopedSpecialistMemory.filter((item) =>
+    item.accountId === SPECIALIST_ACCOUNT && item.specialistId === specialist.specialistId).length, 0);
+  assert.equal(h.getState().taskScopedSpecialistWorkspaces.filter((item) =>
+    item.accountId === SPECIALIST_ACCOUNT && item.specialistId === specialist.specialistId).length, 0);
+  assert.equal(h.getState().taskScopedSpecialistMemory.some((item) => item.accountId === switchedAccountId), true,
+    "the new owner's unrelated private memory remains untouched");
+  assert.equal(h.getState().taskScopedSpecialistWorkspaces.some((item) => item.accountId === switchedAccountId), true,
+    "the new owner's unrelated private workspace remains untouched");
+  assert.equal(task.canonicalAccountId, SPECIALIST_ACCOUNT);
+  assert.equal(task.executionSessionId, executionSessionId);
+  assert.equal(task.status, "failed",
+    "former-owner cleanup must not rewrite or reassign the original task");
+  assert.equal(Object.hasOwn(closeout, "privateMemory"), false,
+    "the cleanup acknowledgement contains no former-owner private content");
+
+  const repeated = await runtimeState.specialists.retireAfterOwnerSwitch({
+    accountId: SPECIALIST_ACCOUNT,
+    taskBinding: specialist.taskBinding,
+    executionSessionId,
+    reason: "failed",
+    requireTerminalTask: true,
+    requireDifferentAuthenticatedAccount: true,
+    requireLocalOnlyCleanup: true,
+  });
+  assert.deepEqual(repeated.specialistIds, [specialist.specialistId],
+    "repeated former-owner cleanup is idempotent");
+  assert.equal(repeated.interruptedReservationCount, 0);
+});
+
+test("former-owner cleanup refuses same-owner, non-terminal, wrong-session and wrong-task attempts without mutation", async (t) => {
+  const cases = [
+    ["same owner", async (h, specialist) => h.setAccount(SPECIALIST_ACCOUNT), {}],
+    ["no verified new owner", async (h, specialist) => h.setAccount(null), {}],
+    ["wrong execution session", async (h, specialist) => h.setAccount("88888888-8888-4888-8888-888888888888"), { executionSessionId: "different-session" }],
+    ["wrong trace", async (h, specialist) => h.setAccount("88888888-8888-4888-8888-888888888888"), {
+      taskBinding: { ...SPECIALIST_TASK, traceId: "different-trace" },
+    }],
+  ];
+  for (const [label, setup, override] of cases) {
+    await t.test(label, async () => {
+      const h = makeSpecialistStateHarness();
+      const task = h.getState().tasks[0];
+      task.executionSessionId = "former-owner-session-guard";
+      const runtimeState = h.stateAdapters.specialistRuntime;
+      const factory = createEntityCoreSpecialistFactory({
+        listRegisteredSkillIds: async () => ["general.public-web-research"],
+        listRegisteredCapabilityIds: async () => ["general.public-web-research"],
+        reserveSpecialist: runtimeState.specialists.reserveSpecialist,
+        retireSpecialist: runtimeState.specialists.retireSpecialist,
+        now: () => new Date("2026-12-15T00:01:00.000Z"),
+        makeId: h.makeId,
+      });
+      const specialist = await factory.create({
+        templateId: "public-source-domain-researcher.v1",
+        taskBinding: {
+          taskId: SPECIALIST_TASK.taskId,
+          traceId: SPECIALIST_TASK.traceId,
+          executionRunId: SPECIALIST_TASK.executionRunId,
+        },
+        objective: "Guard former-owner cleanup against incorrect task identity.",
+        scope: "Deletion only after exact owner, task and terminal session proof.",
+      });
+      task.status = "failed";
+      task.completedAt = "2026-12-15T00:02:00.000Z";
+      await setup(h, specialist);
+      const before = h.getState().taskScopedSpecialists[0];
+      await assert.rejects(() => runtimeState.specialists.retireAfterOwnerSwitch({
+        accountId: SPECIALIST_ACCOUNT,
+        taskBinding: specialist.taskBinding,
+        executionSessionId: "former-owner-session-guard",
+        reason: "failed",
+        requireTerminalTask: true,
+        requireDifferentAuthenticatedAccount: true,
+        requireLocalOnlyCleanup: true,
+        ...override,
+      }));
+      assert.equal(h.getState().taskScopedSpecialists[0].retired, before.retired);
+      assert.equal(h.getState().taskScopedSpecialists[0].binding, before.binding);
+    });
+  }
+
+  const h = makeSpecialistStateHarness();
+  h.getState().tasks[0].executionSessionId = "former-owner-session-running";
+  h.setAccount("88888888-8888-4888-8888-888888888888");
+  await assert.rejects(() => h.stateAdapters.specialistRuntime.specialists.retireAfterOwnerSwitch({
+    accountId: SPECIALIST_ACCOUNT,
+    taskBinding: {
+      taskId: SPECIALIST_TASK.taskId,
+      traceId: SPECIALIST_TASK.traceId,
+      executionRunId: SPECIALIST_TASK.executionRunId,
+    },
+    executionSessionId: "former-owner-session-running",
+    reason: "failed",
+    requireTerminalTask: true,
+    requireDifferentAuthenticatedAccount: true,
+    requireLocalOnlyCleanup: true,
+  }), /durably terminal/);
+});

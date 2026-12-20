@@ -3400,6 +3400,13 @@ export function EntityCoreChat() {
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let retireTaskScopedSpecialists: ((taskId: string, reason: "completed" | "failed" | "cancelled") => Promise<unknown>) | null = null;
+    let retireTaskScopedSpecialistsAfterOwnerSwitch: ((input: {
+      accountId: string;
+      taskBinding: { taskId: string; traceId: string; executionRunId: string };
+      executionSessionId: string;
+      reason: "completed" | "failed" | "cancelled";
+    }) => Promise<unknown>) | null = null;
+    let readSpecialistCloseoutOwnerId: (() => Promise<string | null>) | null = null;
     let heartbeatTimer: number | null = null;
     let canonicalLeaseTimer: number | null = null;
     let canonicalExecutionClaim: { taskId: string; claimantId: string; generation: number; accountId: string } | null = null;
@@ -8186,6 +8193,7 @@ export function EntityCoreChat() {
               return null;
             }
           };
+          readSpecialistCloseoutOwnerId = readAuthenticatedOwnerId;
           const authenticatedOwnerId = await readAuthenticatedOwnerId();
           const taskOwnerId = typeof trackedTask.canonicalAccountId === "string"
             ? trackedTask.canonicalAccountId.toLowerCase() : null;
@@ -8199,6 +8207,7 @@ export function EntityCoreChat() {
               specialists: EntityCoreSpecialistRuntimeBridgeOptions["specialists"] & {
                 reserveSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
                 retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                retireAfterOwnerSwitch(input: Record<string, unknown>): Promise<Record<string, unknown>>;
                 recordRiskReview(input: Record<string, unknown>): Promise<Record<string, unknown>>;
               };
               memory: EntityCoreSpecialistRuntimeBridgeOptions["memory"];
@@ -8468,6 +8477,7 @@ export function EntityCoreChat() {
             // Retain the close-out handle before creation/binding. If any later
             // step fails, outer task cleanup can still revoke and purge the record.
             retireTaskScopedSpecialists = specialistBridge.retireForTask.bind(specialistBridge);
+            retireTaskScopedSpecialistsAfterOwnerSwitch = specialistBridge.retireForTaskAfterOwnerSwitch.bind(specialistBridge);
             const specialist = await specialistFactory.create({
               templateId: requirement.templateId,
               taskBinding: {
@@ -9597,7 +9607,36 @@ export function EntityCoreChat() {
           if (finalTask && ["completed", "failed", "interrupted", "cancelled"].includes(finalTask.status)) {
             const reason = finalTask.status === "completed" ? "completed"
               : finalTask.status === "failed" ? "failed" : "cancelled";
-            await retireTaskScopedSpecialists(trackedTask.taskId, reason);
+            const originalOwnerId = typeof finalTask.canonicalAccountId === "string"
+              ? finalTask.canonicalAccountId.toLowerCase() : null;
+            const activeOwnerId = readSpecialistCloseoutOwnerId
+              ? await readSpecialistCloseoutOwnerId().catch(() => null)
+              : null;
+            if (originalOwnerId && activeOwnerId
+              && originalOwnerId !== activeOwnerId.toLowerCase()) {
+              if (!retireTaskScopedSpecialistsAfterOwnerSwitch
+                || typeof finalTask.executionSessionId !== "string"
+                || !finalTask.executionSessionId.trim()
+                || typeof finalTask.executionRunId !== "string"
+                || !finalTask.executionRunId.trim()) {
+                throw new Error("The owner changed, but the exact former-owner task session was unavailable for safe local cleanup.");
+              }
+              await retireTaskScopedSpecialistsAfterOwnerSwitch({
+                accountId: originalOwnerId,
+                taskBinding: {
+                  taskId: finalTask.taskId,
+                  traceId: finalTask.traceId,
+                  executionRunId: finalTask.executionRunId,
+                },
+                executionSessionId: finalTask.executionSessionId,
+                reason,
+              });
+              setTaskStorageNotice(
+                "The original owner session changed. Entity Core discarded any unfinished specialist invocation and purged that task's temporary local specialist data; no result was transferred to the new account.",
+              );
+            } else {
+              await retireTaskScopedSpecialists(trackedTask.taskId, reason);
+            }
           }
         } catch (caught) {
           setTaskStorageNotice("Temporary specialist retirement or private-data purge was not confirmed: "
