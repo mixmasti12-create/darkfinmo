@@ -11,7 +11,9 @@ const TICKER_STOP_WORDS = new Set([
   "US","USA","USD","INR","EUR","GBP","GDP","CPI","PCE","RBI","SEBI","NSE","BSE","NYSE","NASDAQ","ETF","CEO","IPO","API","AI",
   // Common interface, browser and developer acronyms are not stock symbols.
   "UX","UI","URL","URI","HTTP","HTTPS","HTML","CSS","JS","TS","SQL","CSV","JSON","PDF","DOCX","XLSX","XML","YAML","YML","DOM",
-  "CI","CD","DB","OS","ID","QA","PR","MR","CLI","IDE","CPU","GPU","RAM","SSD"
+  "CI","CD","DB","OS","ID","QA","PR","MR","CLI","IDE","CPU","GPU","RAM","SSD",
+  // Common AI, cloud and platform terms must not be mistaken for issuer tickers.
+  "GPT","LLM","RAG","MCP","AGI","ML","NLP","AWS","SDK","SAAS","IOT","OSS","SRE","MLOPS"
 ]);
 const tickerOnly = q => /^[A-Z][A-Z0-9.^-]{1,11}$/.test(q.trim()) && !TICKER_STOP_WORDS.has(q.trim());
 const hasTickerToken = q => tickerOnly(q) || (q.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? []).some(token => !TICKER_STOP_WORDS.has(token));
