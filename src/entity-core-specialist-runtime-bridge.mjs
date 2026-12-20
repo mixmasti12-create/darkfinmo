@@ -500,6 +500,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
             input: cloneJson(call.input, "Specialist tool input", MAX_TOOL_INPUT_BYTES),
             signal,
           }), "Specialist tool output", MAX_TOOL_RESULT_BYTES);
+          // A provider may ignore AbortSignal or resolve after the deadline.
+          // Revalidate before creating any durable success receipt.
+          assertLive(specialist, signal, deadline);
           const outputBytes = bytes(toolOutput);
           totalOutputBytes += outputBytes;
           if (totalOutputBytes > specialist.resourceLimits.maxOutputBytes) {
