@@ -961,6 +961,144 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
     return acknowledgement;
   }
 
+  /**
+   * Delete-only recovery for a task that has already reached a terminal state
+   * after its owner signed out or switched accounts. This operates solely on
+   * the current browser-local Entity Core snapshot: it never reads private
+   * content, changes the parent task, or invokes a cloud persistence adapter.
+   */
+  async function retireAfterOwnerSwitch(input = {}) {
+    const accountId = requiredText(input.accountId, "Former owner account ID", 80).toLowerCase();
+    if (!ACCOUNT_UUID.test(accountId)) throw new TypeError("Former owner account ID must be a canonical UUID.");
+    const binding = normalizeTaskBinding(input.taskBinding);
+    const executionSessionId = requiredText(input.executionSessionId, "Original execution session ID", 120);
+    const reason = requiredText(input.reason, "Specialist retirement reason", 40);
+    if (!["completed", "failed", "cancelled"].includes(reason)
+      || input.requireTerminalTask !== true
+      || input.requireDifferentAuthenticatedAccount !== true
+      || input.requireLocalOnlyCleanup !== true) {
+      throw new Error("Owner-switch cleanup requires an explicit terminal task, changed account and local-only deletion contract.");
+    }
+
+    let activeAccountId = null;
+    try { activeAccountId = await options.getCurrentAccountId(); }
+    catch { throw new Error("The current session could not be checked before former-owner cleanup."); }
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)) {
+      throw new Error("A different, verified signed-in account is required for former-owner cleanup.");
+    }
+    if (activeAccountId.toLowerCase() === accountId) {
+      throw new Error("The original owner is still signed in; use the normal owner-authorized specialist closeout.");
+    }
+
+    let acknowledgement = null;
+    await options.updateState((state) => {
+      const taskRows = (Array.isArray(state.tasks) ? state.tasks : [])
+        .filter((task) => task && task.taskId === binding.taskId);
+      if (taskRows.length !== 1) throw new Error("Former-owner cleanup requires one exact local parent task.");
+      const task = taskRows[0];
+      if (task.parentTaskId
+        || task.canonicalAccountId !== accountId
+        || task.traceId !== binding.traceId
+        || task.executionRunId !== binding.executionRunId
+        || task.executionSessionId !== executionSessionId) {
+        throw new Error("Former-owner cleanup does not match the original task, trace, run, owner and execution session.");
+      }
+      if (!["completed", "failed", "cancelled", "interrupted"].includes(task.status)) {
+        throw new Error("Former-owner cleanup is permitted only after the original task is durably terminal.");
+      }
+      const terminalReason = task.status === "completed" ? "completed"
+        : task.status === "failed" ? "failed" : "cancelled";
+      if (terminalReason !== reason) {
+        throw new Error("Former-owner cleanup reason does not match the original task's terminal disposition.");
+      }
+
+      const records = taskScopedRecords(state);
+      const matching = records.filter((record) =>
+        record && record.accountId === accountId
+        && record.specialist?.taskBinding?.taskId === binding.taskId);
+      if (matching.length > MAX_SPECIALISTS) {
+        throw new Error("Former-owner cleanup found more task-scoped specialists than the durable registry limit.");
+      }
+      for (const record of matching) {
+        if (!validateEntityCoreTaskScopedSpecialist(record.specialist)
+          || (record.retired !== false && record.retired !== true)
+          || !sameBinding(record.specialist.taskBinding, binding)
+          || !Array.isArray(record.reservations)
+          || !Array.isArray(record.toolReceipts)) {
+          throw new Error("Former-owner cleanup found a malformed or mismatched specialist record; no partial purge was committed.");
+        }
+        if (record.binding && (
+          typeof record.binding.bindingId !== "string"
+          || !record.binding.bindingId.trim()
+          || !sameBinding(record.binding.taskBinding, binding)
+          || !["enabled", "disabled"].includes(record.binding.status)
+        )) {
+          throw new Error("Former-owner cleanup found a malformed runtime binding; no private data was purged.");
+        }
+        if (record.reservations.some((reservation) => !validateReservationShape(reservation))) {
+          throw new Error("Former-owner cleanup found a malformed tool reservation; no private data was purged.");
+        }
+      }
+
+      const specialistIds = new Set(matching.map((record) => record.specialist.specialistId));
+      const memories = privateCollection(state, "taskScopedSpecialistMemory");
+      const workspaces = privateCollection(state, "taskScopedSpecialistWorkspaces");
+      for (const item of [...memories, ...workspaces]) {
+        if (item?.accountId === accountId && specialistIds.has(item.specialistId)
+          && !sameBinding(item.taskBinding, binding)) {
+          throw new Error("Former-owner private data contains mismatched task lineage; no partial purge was committed.");
+        }
+      }
+
+      const retiredAt = nowIso();
+      const nextRecords = records.map((record) => {
+        if (record.accountId !== accountId || !specialistIds.has(record.specialist.specialistId)) return record;
+        const reservations = record.reservations.map((reservation) =>
+          reservation.status === "reserved"
+            ? { ...reservation, status: "interrupted", completedAt: retiredAt }
+            : reservation);
+        return {
+          ...record,
+          reservations,
+          retired: true,
+          retiredAt: record.retiredAt ?? retiredAt,
+          retirementReason: record.retirementReason ?? reason,
+          ...(record.binding
+            ? { binding: { ...record.binding, status: "disabled", disabledAt: record.binding.disabledAt ?? retiredAt } }
+            : {}),
+          updatedAt: retiredAt,
+        };
+      });
+      const nextMemories = memories.filter((item) =>
+        !(item?.accountId === accountId && specialistIds.has(item.specialistId)));
+      const nextWorkspaces = workspaces.filter((item) =>
+        !(item?.accountId === accountId && specialistIds.has(item.specialistId)));
+
+      acknowledgement = {
+        retired: true,
+        bindingDisabled: true,
+        privateMemoryPurged: true,
+        privateWorkspacePurged: true,
+        accountId,
+        taskId: binding.taskId,
+        traceId: binding.traceId,
+        executionRunId: binding.executionRunId,
+        executionSessionId,
+        specialistIds: [...specialistIds],
+        interruptedReservationCount: matching.reduce((count, record) =>
+          count + record.reservations.filter((reservation) => reservation.status === "reserved").length, 0),
+      };
+      return {
+        ...state,
+        taskScopedSpecialists: nextRecords,
+        taskScopedSpecialistMemory: nextMemories,
+        taskScopedSpecialistWorkspaces: nextWorkspaces,
+      };
+    });
+    if (!acknowledgement) throw new Error("Former-owner specialist cleanup was not durably acknowledged in local storage.");
+    return acknowledgement;
+  }
+
   return Object.freeze({
     specialists: Object.freeze({
       load: loadSpecialist,
@@ -976,6 +1114,7 @@ export function createEntityCoreSpecialistStateAdapters(options = {}) {
         ...input,
         accountId: input.accountId ?? await currentAccount(),
       }, false),
+      retireAfterOwnerSwitch,
     }),
     memory: Object.freeze({
       read: (input) => readPrivate(input, "memory"),
