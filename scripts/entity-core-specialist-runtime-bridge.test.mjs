@@ -759,6 +759,22 @@ test("wall-time and expiry budgets stop work before a result can be reviewed or 
   assert.equal(h.records.toolCalls.length, 0);
 });
 
+test("a previously captured specialist executor is fenced after retirement", async () => {
+  const h = makeHarness();
+  const { specialist, bound, step } = await bindDefault(h);
+  const first = await bound.executor({ task: TASK, step });
+  assert.equal(first.specialistId, specialist.specialistId);
+  assert.equal(h.records.toolCalls.length, 1);
+  const retired = await h.bridge.retire(bound.specialistId, "cancelled");
+  assert.equal(retired.retired, true);
+  assert.deepEqual(h.bridge.getExecutorIds(), []);
+  await assert.rejects(bound.executor({ task: TASK, step }), /runtime binding was revoked or retired/i,
+    "A caller retaining the old callback must not execute after its binding is retired.");
+  assert.equal(h.records.toolCalls.length, 1, "A stale executor reference must not reach a tool after retirement.");
+  assert.equal(h.records.reservations.length, 1, "A stale executor reference must not reserve another invocation.");
+  assert.equal(h.records.invocations.length, 1, "A stale executor reference must not create another receipt.");
+  assert.equal(h.records.reviews.length, 1, "A stale executor reference must not reach Risk review.");
+});
 test("temporary specialist executors attach to and detach from the existing Universal Entity Core orchestrator", async () => {
   const h = makeHarness();
   const specialist = await h.createSpecialist();
