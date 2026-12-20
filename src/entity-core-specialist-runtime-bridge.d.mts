@@ -176,6 +176,31 @@ export interface EntityCoreSpecialistRuntimeBridgeOptions {
       traceId: string;
       executionRunId: string;
     }>;
+    /**
+     * Delete-only local recovery after the original owner session has changed.
+     * The adapter must verify an exact terminal task and execution session.
+     */
+    retireAfterOwnerSwitch(input: {
+      accountId: string;
+      taskBinding: EntityCoreTaskScopedSpecialist["taskBinding"];
+      executionSessionId: string;
+      reason: "completed" | "failed" | "cancelled";
+      requireTerminalTask: true;
+      requireDifferentAuthenticatedAccount: true;
+      requireLocalOnlyCleanup: true;
+    }): Promise<{
+      retired: true;
+      bindingDisabled: true;
+      privateMemoryPurged: true;
+      privateWorkspacePurged: true;
+      accountId: string;
+      taskId: string;
+      traceId: string;
+      executionRunId: string;
+      executionSessionId: string;
+      specialistIds: string[];
+      interruptedReservationCount: number;
+    }>;
   };
   memory: {
     read(input: {
@@ -262,6 +287,24 @@ export function createEntityCoreSpecialistRuntimeBridge(
     reason: string;
   }>;
   retireForTask(taskId: string, reason: "completed" | "failed" | "cancelled"): Promise<Array<{ specialistId: string; retired: true; reason: string }>>;
+  retireForTaskAfterOwnerSwitch(input: {
+    accountId: string;
+    taskBinding: EntityCoreTaskScopedSpecialist["taskBinding"];
+    executionSessionId: string;
+    reason: "completed" | "failed" | "cancelled";
+  }): Promise<{
+    retired: true;
+    bindingDisabled: true;
+    privateMemoryPurged: true;
+    privateWorkspacePurged: true;
+    accountId: string;
+    taskId: string;
+    traceId: string;
+    executionRunId: string;
+    executionSessionId: string;
+    specialistIds: string[];
+    interruptedReservationCount: number;
+  }>;
   retireExpired(): Promise<Array<{ specialistId: string; retired: true; reason: string }>>;
   getExecutors(): Record<string, UniversalEntityExecutor>;
   getExecutorIds(): string[];
