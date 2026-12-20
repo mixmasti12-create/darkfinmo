@@ -383,6 +383,64 @@ function normalizeAdapterResults(value, adapter) {
   return results;
 }
 
+const SEARCH_RELEVANCE_STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+  "can", "could", "did", "do", "does", "for", "from", "had", "has", "have",
+  "how", "i", "in", "into", "is", "it", "its", "me", "my", "of", "on", "or",
+  "our", "please", "should", "that", "the", "their", "them", "there", "these",
+  "they", "this", "those", "to", "us", "was", "we", "were", "what", "when",
+  "where", "which", "who", "why", "will", "with", "would", "you", "your",
+  "about", "tell", "show", "find", "search", "explain", "compare",
+]);
+
+function searchTerms(value) {
+  const matches = cleanAdapterText(value, 2_200).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+  return [...new Set(matches)];
+}
+
+function normalizedSearchPhrase(value) {
+  return cleanAdapterText(value, 2_200)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Rank only from the query and the provider-supplied title/snippet.
+ * Provider agreement remains a secondary ordering signal, not proof of
+ * publisher independence or factual corroboration.
+ */
+function scoreSearchResultRelevance(query, result) {
+  const allTerms = searchTerms(query);
+  const meaningfulTerms = allTerms.filter((term) => !SEARCH_RELEVANCE_STOP_WORDS.has(term));
+  const terms = meaningfulTerms.length ? meaningfulTerms : allTerms;
+  if (!terms.length) return 0;
+
+  const title = normalizedSearchPhrase(result.title);
+  const snippet = normalizedSearchPhrase(result.snippet);
+  const titleTerms = new Set(searchTerms(result.title));
+  const snippetTerms = new Set(searchTerms(result.snippet));
+  let matchedTerms = 0;
+  let score = 0;
+
+  for (const term of terms) {
+    if (titleTerms.has(term)) {
+      score += 5;
+      matchedTerms += 1;
+    } else if (snippetTerms.has(term)) {
+      score += 2;
+      matchedTerms += 1;
+    }
+  }
+
+  score += (matchedTerms / terms.length) * 1.5;
+  const phrase = normalizedSearchPhrase(query);
+  if (phrase && title.includes(phrase)) score += 8;
+  else if (phrase && snippet.includes(phrase)) score += 3;
+  return score;
+}
+
 function initialAdapterHealth() {
   return {
     lastStatus: "not_attempted",
@@ -603,9 +661,17 @@ export function createFreeWebSearchService(options = {}) {
     const searchNode = successfulSources.map((item) => item.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
     const timestampedResults = [...mergedByUrl.values()]
-      .sort((left, right) => right.searchProviderCount - left.searchProviderCount)
+      .map((result, index) => ({
+        result,
+        index,
+        relevanceScore: scoreSearchResultRelevance(query, result),
+      }))
+      .sort((left, right) =>
+        right.relevanceScore - left.relevanceScore
+        || right.result.searchProviderCount - left.result.searchProviderCount
+        || left.index - right.index)
       .slice(0, MAX_AGGREGATED_RESULTS)
-      .map((result) => ({ ...result, retrievedAt }));
+      .map(({ result }) => ({ ...result, retrievedAt }));
     const value = {
       query, status: "ok", provider, searchNode,
       searchStrategy: "parallel_multi_source_aggregation",

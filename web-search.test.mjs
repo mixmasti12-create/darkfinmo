@@ -499,3 +499,61 @@ test("DuckDuckGo HTML fallback enforces the upstream response cap before reading
     "unavailable",
   );
 });
+
+test("ranks search results by query relevance before provider agreement", async () => {
+  const repeatedButOffTopic = {
+    title: "RBI repo career opportunities and recruitment notice",
+    url: "https://careers.example/rbi-repo",
+    snippet: "Reserve Bank jobs, eligibility and recruitment schedule.",
+  };
+  const service = createFreeWebSearchService({
+    sourceAdapters: [
+      {
+        id: "primary-search", name: "Primary public search",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => [
+          repeatedButOffTopic,
+          {
+            title: "RBI repo rate policy decision for India",
+            url: "https://policy.example/rbi-repo-rate",
+            snippet: "The latest Reserve Bank monetary policy decision and repo rate.",
+          },
+          {
+            title: "India RBI repo rate policy update",
+            url: "https://news.example/india-rbi-rate",
+            snippet: "A public report on the Reserve Bank repo rate decision.",
+          },
+          {
+            title: "Reserve Bank of India repo rate policy circular",
+            url: "https://rbi.example/policy-circular",
+            snippet: "Official circular covering the repo rate and monetary policy.",
+          },
+        ],
+      },
+      {
+        id: "secondary-search", name: "Secondary public search",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => [repeatedButOffTopic],
+      },
+    ],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when search adapters return results"); },
+  });
+
+  const result = await service.search("What is RBI repo rate policy in India?");
+  assert.equal(result.results[0].url, "https://policy.example/rbi-repo-rate");
+  assert.deepEqual(
+    result.results.slice(0, 3).map((item) => item.url),
+    [
+      "https://policy.example/rbi-repo-rate",
+      "https://news.example/india-rbi-rate",
+      "https://rbi.example/policy-circular",
+    ],
+    "The first three leads used by Entity Core should reflect query-title/snippet matches.",
+  );
+  assert.equal(
+    result.results.find((item) => item.url === "https://careers.example/rbi-repo").searchProviderCount,
+    2,
+    "Provider agreement remains available as metadata even when lexical relevance ranks a result lower.",
+  );
+});
+
