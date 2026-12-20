@@ -371,6 +371,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
 
   async function executeBinding(binding, input = {}) {
     const specialist = binding.specialist;
+    if (bindings.get(specialist.specialistId) !== binding) {
+      throw new Error("Specialist runtime binding was revoked or retired.");
+    }
     const task = input.task;
     const step = input.step;
     if (!task || typeof task !== "object" || task.ownerId !== binding.accountId
@@ -381,6 +384,9 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       throw new Error("Only the supervising Commander may dispatch this task-scoped specialist executor.");
     }
     if (await accountId() !== binding.accountId) throw new Error("Owner account changed after specialist binding.");
+    if (bindings.get(specialist.specialistId) !== binding) {
+      throw new Error("Specialist runtime binding was revoked or retired.");
+    }
     const start = now();
     const deadline = Math.min(Date.parse(binding.validUntil),
       start.getTime() + specialist.resourceLimits.maxWallTimeMs);
@@ -389,11 +395,17 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
     }
     const bounded = createBoundedSignal(input.signal, deadline - start.getTime());
     const signal = bounded.signal;
+    const assertExecutionActive = () => {
+      assertLive(specialist, signal, deadline);
+      if (bindings.get(specialist.specialistId) !== binding) {
+        throw new Error("Specialist runtime binding was revoked or retired during execution.");
+      }
+    };
     let totalOutputBytes = 0;
     let memoryEntries = [];
     let workspaceEntries = [];
     try {
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
       const memory = await options.memory.read({
         accountId: binding.accountId,
         specialistId: specialist.specialistId,
@@ -414,7 +426,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       });
       const workspace = object(workspaceValue, "Specialist private workspace", 12_000);
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed while specialist workspace was being loaded.");
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
 
       const allowed = new Map(binding.contracts.map((contract) => [contract.contractId, contract]));
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist planning.");
@@ -428,12 +440,12 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         tools: binding.contracts.map((contract) => object(contract, "Specialist tool contract", 2_000)),
         signal,
       }), allowed, specialist);
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
 
       const toolResults = [];
       const receipts = [];
       for (const call of plan.toolCalls) {
-        assertLive(specialist, signal, deadline);
+        assertExecutionActive();
         const expectedContract = allowed.get(call.toolContractId);
         if (!expectedContract) throw new Error("Specialist selected a tool outside its bound contract set.");
         let contract = (await getCurrentContracts(specialist, [expectedContract], binding.accountId)).get(call.toolContractId);
@@ -454,7 +466,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         try { permitted = await options.authorizeToolInvocation(authorizationInput) === true; }
         catch { permitted = false; }
         if (!permitted) throw new Error("Core authorization denied specialist tool " + contract.toolId + ".");
-        assertLive(specialist, signal, deadline);
+        assertExecutionActive();
 
         const reservation = await options.specialists.reserveToolInvocation({
           accountId: binding.accountId,
@@ -473,7 +485,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           || reservation.invocationCount > specialist.resourceLimits.maxToolInvocations) {
           throw new Error("Durable specialist invocation budget reservation failed; the tool was not executed.");
         }
-        assertLive(specialist, signal, deadline);
+        assertExecutionActive();
         // Recheck the allowlisted contract after the durable reservation too.
         // A tool may be disabled or narrowed while the reservation adapter awaits.
         contract = (await getCurrentContracts(specialist, [expectedContract], binding.accountId)).get(call.toolContractId);
@@ -483,7 +495,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         try { permitted = await options.authorizeToolInvocation(authorizationInput) === true; }
         catch { permitted = false; }
         if (!permitted) throw new Error("Core authorization was revoked before specialist tool invocation.");
-        assertLive(specialist, signal, deadline);
+        assertExecutionActive();
 
         let toolOutput;
         let invocationStatus = "succeeded";
@@ -502,7 +514,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           }), "Specialist tool output", MAX_TOOL_RESULT_BYTES);
           // A provider may ignore AbortSignal or resolve after the deadline.
           // Revalidate before creating any durable success receipt.
-          assertLive(specialist, signal, deadline);
+          assertExecutionActive();
           const outputBytes = bytes(toolOutput);
           totalOutputBytes += outputBytes;
           if (totalOutputBytes > specialist.resourceLimits.maxOutputBytes) {
@@ -550,7 +562,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         });
       }
 
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist synthesis.");
       const synthesized = await options.synthesize({
         specialist: object(specialist, "Specialist identity", 16_000),
@@ -581,7 +593,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
         throw new Error("Specialist deliverable exceeded its aggregate output byte budget.");
       }
 
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed before specialist Risk review.");
       const deliverable = { summary, result };
       const deliverableHash = await sha256(stableJson(deliverable), "specialist deliverable");
@@ -624,7 +636,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
       if (!review.passed) {
         throw new Error("Risk Auditor vetoed the specialist deliverable; its failed review receipt was durably recorded.");
       }
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
 
       if (await accountId() !== binding.accountId) throw new Error("Owner account changed before reviewed specialist output was stored.");
       if (memoryEntries.length) {
@@ -664,7 +676,7 @@ export function createEntityCoreSpecialistRuntimeBridge(options = {}) {
           throw new Error("Specialist private workspace write lacks its exact durable namespace receipt.");
         }
       }
-      assertLive(specialist, signal, deadline);
+      assertExecutionActive();
       return {
         summary,
         result,
