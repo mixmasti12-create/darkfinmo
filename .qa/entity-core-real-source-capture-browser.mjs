@@ -494,6 +494,8 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
           summary: task.summary ?? null,
           failureReason: task.failureReason ?? task.error ?? null,
           capabilityId: task.capabilityId,
+          canonicalAccountId: task.canonicalAccountId ?? null,
+          executionSessionId: task.executionSessionId ?? null,
           query: task.query,
           capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
             stageId: checkpoint.stageId,
