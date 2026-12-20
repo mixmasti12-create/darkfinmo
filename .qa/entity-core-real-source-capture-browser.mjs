@@ -208,6 +208,7 @@ const ownerAccountId = "11111111-1111-4111-8111-111111111111";
 const ownerFixtureTime = "2026-12-13T10:00:00.000Z";
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 const specialistMissionCalls = { search: 0, pages: 0, queries: [] };
+const emptyResultsMissionCalls = { search: 0, queries: [] };
 const cancellationMissionCalls = { search: 0, pages: 0, queries: [] };
 let cancellationSearchAbortExpected = false;
 let cancellationSearchStartedResolve = () => {};
@@ -477,6 +478,8 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
           traceId: task.traceId,
           executionRunId: task.executionRunId,
           status: task.status,
+          summary: task.summary ?? null,
+          failureReason: task.failureReason ?? task.error ?? null,
           capabilityId: task.capabilityId,
           query: task.query,
           capabilityCheckpoints: (task.capabilityCheckpoints ?? []).map((checkpoint) => ({
@@ -552,6 +555,20 @@ try {
   await page.route("**/api/v1/research/search*", async (route) => {
     const requestUrl = new URL(route.request().url());
     const searchQuery = requestUrl.searchParams.get("q") ?? "";
+    if (/source-free public test evidence/i.test(searchQuery)) {
+      emptyResultsMissionCalls.search += 1;
+      emptyResultsMissionCalls.queries.push(searchQuery);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrievedAt: new Date().toISOString(),
+          results: [],
+          warning: "Synthetic empty-result fixture: no public source adapter returned a usable lead.",
+        }),
+      });
+      return;
+    }
     if (/offshore wind permitting policy/i.test(searchQuery)) {
       cancellationMissionCalls.search += 1;
       cancellationMissionCalls.queries.push(searchQuery);
@@ -1435,6 +1452,44 @@ try {
   assert.deepEqual(pageErrors, [],
     "The live chat-to-specialist browser mission must not emit uncaught application errors.");
   console.log("PASS: Signed-in Entity Core chat → one temporary public-research specialist → exact task/run/owner binding → one read-only search receipt → persisted Risk Auditor verdict → runtime revocation and private-store purge (synthetic public-source fixture only).");
+
+  // When search returns no usable evidence, Commander must publish a
+  // deterministic retrieval-only limitation report instead of asking a local
+  // model to generate unsupported current facts.
+  const emptyResultsPrompt = "Please research the source-free public test evidence for the DarkFinMo empty-result acceptance case.";
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(emptyResultsPrompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const emptyResultsDeadline = Date.now() + 45_000;
+  let emptyResultsTask = await readSpecialistMission("source-free public test evidence");
+  while (!emptyResultsTask.task || ["created", "planned", "running", "waiting"].includes(emptyResultsTask.task.status)) {
+    if (Date.now() >= emptyResultsDeadline) break;
+    await page.waitForTimeout(300);
+    emptyResultsTask = await readSpecialistMission("source-free public test evidence");
+  }
+  assert.equal(emptyResultsTask.task?.status, "completed",
+    "A zero-source public-research request must finish with an explicit retrieval-only report. Diagnostics: "
+      + JSON.stringify({ task: emptyResultsTask.task ?? null, searchCalls: emptyResultsMissionCalls, pageErrors: pageErrors.slice(-8) }));
+  assert.equal(emptyResultsTask.task.capabilityId, "general.public-web-research");
+  assert.deepEqual(emptyResultsMissionCalls.search, 1,
+    "The empty-result case must perform one public search.");
+  assert.equal(emptyResultsMissionCalls.queries.length, 1);
+  assert.deepEqual(await page.evaluate(() => window.__darkfinmoSpecialistMockCalls ?? []),
+    ["public-research-synthesis"],
+    "Commander must not call the generative model when no usable public source leads passed review.");
+  const emptyResultsTranscript = page.locator(".entity-chat-transcript");
+  const emptyResultsAnswer = emptyResultsTranscript.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /did not retrieve any usable public source leads for this request/i });
+  await emptyResultsAnswer.waitFor({ state: "visible" });
+  const emptyResultsText = await emptyResultsAnswer.last().innerText();
+  assert.match(emptyResultsText, /Synthetic empty-result fixture: no public source adapter returned a usable lead/i);
+  assert.match(emptyResultsText, /Source status: No usable public source records passed the available metadata checks/i);
+  assert.match(emptyResultsText, /Evidence boundary: Risk Auditor checks source metadata and report integrity only/i);
+  assert.deepEqual(pageErrors, [],
+    "The deterministic no-evidence report must not emit uncaught browser errors.");
+  console.log("PASS: empty public-search result → Data Scout/Risk provenance checks → deterministic retrieval-only answer → unsupported model synthesis skipped.");
 
   // Start a second non-finance mission and cancel it while the temporary
   // specialist's one permitted search is in flight. This exercises the real

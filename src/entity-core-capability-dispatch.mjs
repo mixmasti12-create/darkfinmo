@@ -900,7 +900,7 @@ function normalizeQuantitativeReview(value) {
   };
 }
 
-function capabilityOutput(outcome) {
+function capabilityOutput(outcome, capabilityId, executorId) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
       taskDisposition: "blocked",
@@ -933,6 +933,19 @@ function capabilityOutput(outcome) {
     })()
     ? rawReviewMaterial : null;
   const sourceProvenanceStatus = outcome.sourceProvenanceStatus === "passed" ? "passed" : null;
+  const publicResearchExecutor = capabilityId === "general.public-web-research"
+    && (executorId === "entity-core-public-research"
+      || executorId === "entity-core-public-research-risk-audit");
+  const sourceDisposition = publicResearchExecutor
+    && outcome.sourceDisposition === "no_sources"
+    && sources !== null
+    && sources.length === 0
+    && (executorId !== "entity-core-public-research-risk-audit"
+      || (outcome.reviewedSourceCount === 0
+        && outcome.acceptedSourceCount === 0
+        && outcome.rejectedSourceCount === 0
+        && evidenceRefs.length === 0))
+    ? "no_sources" : null;
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
@@ -1297,6 +1310,15 @@ function capabilityOutput(outcome) {
     ...(sources !== null ? { sources } : {}),
     ...(acceptedSources !== null ? { acceptedSources } : {}),
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(sourceDisposition ? {
+      sourceDisposition,
+      sourceCount: sources?.length ?? 0,
+      ...(executorId === "entity-core-public-research-risk-audit" ? {
+        reviewedSourceCount: 0,
+        acceptedSourceCount: 0,
+        rejectedSourceCount: 0,
+      } : {}),
+    } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
       quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
       quantStandardBenchmarkArtifactHash,
@@ -1395,7 +1417,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome(input));
+    return capabilityOutput(await readOutcome(input), cap, id);
   };
 }
 

@@ -6000,47 +6000,55 @@ export function EntityCoreChat() {
       // A fresh session must not download its multi-megabyte runtime just to show
       // the existing 'load a model first' response.
       const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-      if (!isEntityCoreModelStatusReady(modelStatus)) {
-        if (taskCapability === "general.public-web-research" && publicResearchResult && researchAuditResult) {
-          const {
-            buildEntityCorePublicResearchRetrievalSummary,
-            buildEntityCorePublicResearchReportText,
-          } = await import("./entity-core-public-research-report-audit.mjs");
-          const acceptedSources = [...publicResearchResult.sources];
-          const draftAnswer = buildEntityCorePublicResearchRetrievalSummary({
-            query: userText,
-            sources: acceptedSources,
-            warning: publicResearchResult.warning,
-          });
-          const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
-          publicResearchCommanderDraft = {
-            reportText,
-            draftAnswer,
-            needs: [],
-            evidenceMemoryIds: [...researchAuditResult.evidenceMemoryIds],
-            sources: acceptedSources,
-            modelId: null,
-            usage: null,
-            synthesisMode: "retrieval-only",
-          };
-          await recordCapabilityProgress(
-            "retrieval-summary",
-            "commander",
-            activeCapabilityExecutorId,
-            "Commander prepared a deterministic retrieval-only summary because no local generative model is loaded. Source previews remain unverified and the report is still unpublished.",
-            researchAuditResult.evidenceMemoryIds,
-            "completed",
-          );
-          await recordCapabilityProgress(
-            "commander-report-draft",
-            "commander",
-            activeCapabilityExecutorId,
-            "Commander prepared an unpublished retrieval summary for independent Risk Auditor report-integrity review.",
-            researchAuditResult.evidenceMemoryIds,
-            "completed",
-          );
-          return;
-        }
+      const modelIsReady = isEntityCoreModelStatusReady(modelStatus);
+      const shouldUseRetrievalOnlyPublicReport = taskCapability === "general.public-web-research"
+        && Boolean(publicResearchResult && researchAuditResult)
+        && (!modelIsReady || publicResearchResult!.sources.length === 0);
+      if (shouldUseRetrievalOnlyPublicReport && publicResearchResult && researchAuditResult) {
+        const {
+          buildEntityCorePublicResearchRetrievalSummary,
+          buildEntityCorePublicResearchReportText,
+        } = await import("./entity-core-public-research-report-audit.mjs");
+        const acceptedSources = [...publicResearchResult.sources];
+        const draftAnswer = buildEntityCorePublicResearchRetrievalSummary({
+          query: userText,
+          sources: acceptedSources,
+          warning: publicResearchResult.warning,
+        });
+        const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
+        publicResearchCommanderDraft = {
+          reportText,
+          draftAnswer,
+          needs: [],
+          evidenceMemoryIds: [...researchAuditResult.evidenceMemoryIds],
+          sources: acceptedSources,
+          modelId: null,
+          usage: null,
+          synthesisMode: "retrieval-only",
+        };
+        const retrievalOnlyReason = acceptedSources.length === 0
+          ? "no usable public source leads passed Data Scout and Risk Auditor provenance checks"
+          : "no local generative model is loaded";
+        await recordCapabilityProgress(
+          "retrieval-summary",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared a deterministic retrieval-only summary because " + retrievalOnlyReason
+            + ". Generative synthesis was skipped so unsupported current facts are not invented. Source previews remain unverified and the report is still unpublished.",
+          researchAuditResult.evidenceMemoryIds,
+          "completed",
+        );
+        await recordCapabilityProgress(
+          "commander-report-draft",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared an unpublished retrieval summary for independent Risk Auditor report-integrity review.",
+          researchAuditResult.evidenceMemoryIds,
+          "completed",
+        );
+        return;
+      }
+      if (!modelIsReady) {
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -7643,6 +7651,9 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: "Data Scout collected " + publicResearchResult.sources.length
                       + " public source lead(s)" + (publicResearchResult.warning ? " with a provider warning." : "."),
+                    sourceDisposition: publicResearchResult.sources.length === 0 ? "no_sources" : "sources_found",
+                    sourceCount: publicResearchResult.sources.length,
+                    sources: [...publicResearchResult.sources],
                     ...(publicResearchResult.dataScoutSynthesis
                       ? {
                           dataScoutSynthesis: publicResearchResult.dataScoutSynthesis,
@@ -7658,8 +7669,21 @@ export function EntityCoreChat() {
               return researchAuditResult
                 ? {
                     status: "completed",
+                    taskDisposition: "completed",
                     summary: researchAuditResult.summary,
+                    sourceDisposition: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? "no_sources" : "sources_reviewed",
+                    sources: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? [] : [...(publicResearchResult?.sources ?? [])],
+                    reviewedSourceCount: researchAuditResult.reviewedSourceCount,
+                    acceptedSourceCount: researchAuditResult.acceptedSourceCount,
+                    rejectedSourceCount: researchAuditResult.rejectedSourceCount,
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                    evidenceRefs: [...researchAuditResult.evidenceMemoryIds],
                   }
                 : currentTask;
             }
