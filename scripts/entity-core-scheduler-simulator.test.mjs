@@ -201,7 +201,8 @@ test("completion requires evidence and a passing digest-bound independent Risk A
     riskReview: { status: "passed", reviewerAgentId: "risk-auditor", taskId, deliverableDigest: digestA, reviewId },
   });
   assert.equal(completed.status, "completed");
-  assert.throws(() => queue.cancel(taskId, ownerId), /terminal/);
+  assert.equal(queue.cancel(taskId, ownerId).status, "completed",
+    "Repeated owner cancellation must not reopen or rewrite a terminal task.");
 });
 
 test("owner cancellation fences its lease and refuses another owner's cancel request", () => {
