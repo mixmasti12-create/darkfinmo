@@ -626,7 +626,13 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(consoleSource, /getEntityCoreSkills\(capabilityRows, ENTITY_CORE_APPLICATION_EXECUTOR_IDS\)/);
   assert.match(consoleSource, /ENTITY_CORE_APPLICATION_EXECUTOR_IDS/);
   assert.match(skills, /requiredExecutorIds: \["entity-core-coding-assistance"\]/);
-  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{\s*setActiveCapabilityIdentity\(input\);\s*return executeCodingAssistanceCapability\(input\);\s*\}/);
+  const codingHandlerStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async", codingHandlerStart);
+  assert.ok(codingHandlerStart >= 0 && pipelineStart > codingHandlerStart,
+    "Coding assistance must remain a dedicated executor.");
+  const handler = chat.slice(codingHandlerStart, pipelineStart);
+  assert.match(handler, /const executeCodingAssistanceCapability = async \(input: UniversalEntityExecutorInput\) =>/);
 });
 
 test("Entity Core can export an assistant report as a local Markdown file with source provenance", async () => {
