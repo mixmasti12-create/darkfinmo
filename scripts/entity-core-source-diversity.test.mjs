@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessEntityCoreSourceDiversity } from "../src/entity-core-source-diversity.mjs";
+import { assessEntityCoreSourceDiversity, formatEntityCoreSourceDiversitySummary } from "../src/entity-core-source-diversity.mjs";
 
 test("source diversity groups known hostnames by curated directory label without claiming independence", () => {
   const result = assessEntityCoreSourceDiversity([
@@ -105,4 +105,29 @@ test("source diversity reports all-retrieved and all-snippet capture states", ()
   assert.equal(snippets.retrievedPageCount, 0);
   assert.equal(snippets.snippetOnlyCount, 1);
   assert.equal(snippets.unclassifiedCount, 0);
+});
+
+
+test("owner-facing source identity coverage names directory labels without implying independent corroboration", () => {
+  const diversity = assessEntityCoreSourceDiversity([
+    { url: "https://www.reuters.com/world/example" },
+    { url: "https://reuters.com/markets/example" },
+    { url: "https://apnews.com/article/example" },
+    { url: "https://www.unknown-finance.test/story" },
+  ]);
+  const summary = formatEntityCoreSourceDiversitySummary(diversity);
+
+  assert.ok(summary.includes("Source identity coverage (hostname registry labels only)"));
+  assert.ok(summary.includes("Observed 4 unique HTTPS source URL(s) across 4 hostname(s)."));
+  assert.ok(summary.includes("Associated Press (publisher), Reuters (publisher)"));
+  assert.ok(summary.includes("1 unregistered hostname(s)."));
+  assert.ok(summary.includes("metadata-only directory labels"));
+  assert.ok(summary.includes("do not authenticate a publisher or document"));
+  assert.ok(summary.includes("editorial independence, verify claim truth, or assess reuse rights."));
+  assert.doesNotMatch(summary, /independently corroborated|independent sources/);
+});
+
+test("owner-facing source identity coverage fails closed on malformed structured counts", () => {
+  assert.equal(formatEntityCoreSourceDiversitySummary(null), "");
+  assert.equal(formatEntityCoreSourceDiversitySummary({ sourceCount: 99 }), "");
 });

@@ -1144,6 +1144,8 @@ test("Entity Core Finance & News Risk persists metadata-only source diversity wi
   assert.match(sourceDiversity, /sourceIndependenceStatus: "not_assessed"/);
   assert.match(sourceDiversity, /claimTruthStatus: "not_assessed"/);
   assert.match(sourceDiversity, /contentReuseRightsStatus: "not_assessed"/);
+  assert.ok(chat.includes("formatEntityCoreSourceDiversitySummary(research.sourceDiversity)"));
+  assert.ok(chat.includes("sourceIdentitySummary"));
 });
 
 

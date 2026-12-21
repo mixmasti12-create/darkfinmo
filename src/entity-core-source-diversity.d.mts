@@ -36,3 +36,9 @@ export type EntityCoreSourceDiversity = {
 export function assessEntityCoreSourceDiversity(
   sources: readonly { url?: unknown }[],
 ): EntityCoreSourceDiversity;
+
+
+/** Owner-facing summary of metadata-only hostname registry coverage. */
+export function formatEntityCoreSourceDiversitySummary(
+  value: EntityCoreSourceDiversity | null | undefined,
+): string;
