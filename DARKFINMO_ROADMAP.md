@@ -5,7 +5,7 @@
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).  
 **Production service:** `darkfinmo-production`, Render service `srv-dc4l60e1egvs738s0r2g`, `main`, auto-deploy after checks pass.  
-**Current deploy observation:** Render deployment `dep-dckhiau7bikc7386nns0` targets the exact application-source SHA `0af11b6` and was `update_in_progress` at this checkpoint. The last confirmed live deployment was `dep-dckh6ign74is73a4uj50` on `eec42e99ab43a634b07b556f1e9566938a3ba9da`; do not treat the new release as live until Render confirms it.
+**Verified live production:** Render deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`, confirmed 21 December 2026.
 
 ### Verified merged change
 
