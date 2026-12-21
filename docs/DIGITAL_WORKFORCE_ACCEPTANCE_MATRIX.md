@@ -1,44 +1,42 @@
 # Digital Workforce acceptance matrix — verified current checkpoint — 21 December 2026
 
-**Document:** `docs/DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md`  
 **Repository:** `mixmasti12-create/darkfinmo`  
-**Verified GitHub main:** `512f5944f657b8abc06fe44445b8d047659e30cf`.  
-**Product:** Entity Core as the single intelligence and command surface inside the existing DarkFinMo website.
+**Verified GitHub main:** `b671deddb0f9a9b725284583206250f062776cf8`.  
+**Verified production:** Render deployment `dep-dckgiau0tbcc739n4kb0` is `live` on the exact main SHA.  
+**Product:** Entity Core is the single intelligence and owner command surface inside the existing DarkFinMo website.
 
 ## Current stage matrix
 
 | Stage | Current evidence | Remaining acceptance |
 |---|---|---|
-| 1. Entity Core command centre | Website-native Entity Core, task/plan/evidence lineage, owner controls and shared Universal Agent Runtime are in main. | One owner-visible journey across all required controls and evidence views remains to be accepted in a real owner session. |
-| 2. Six permanent employees operational | Canonical roles, role assignment, bounded tool paths, task separation, execution traces and independent Risk review paths are present. | Role manifests and synthetic tests are not proof of reliable real-work delivery by every employee. Complete task cohorts per role with real source/task inputs and inspectable artifacts. |
-| 3. Collaborative finance mission | Automated real-source Finance & News flow exercises Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence; Evolution remains a distinct owner-triggered review. | Owner-operated session using a loaded and attested local model, with exact lineage through publication and Risk review, remains open. Finance is a proving domain, not the permanent scope. |
-| 4. Persistence and recovery | Browser-profile reload/interruption recovery, checkpoint and stale-write/fencing contracts have tests. Scheduler S0/S1 simulation and S2 transaction interface are in main. | No actual durable scheduler adapter or transaction conformance exists. Physical host/power-loss, cross-device encrypted recovery, backups and restore are not proven. |
-| 5. Bounded autonomy | Foreground/manual workflows and selected opt-in site-open behavior exist with permission, pause and cancellation boundaries. Scheduler S3 is a manually invoked single-shot orchestrator only. | The S3 module executes injected work in-process; disposable sandbox, secret denial, artifact redaction and isolated-runner qualification remain open. No hosted worker, timer or recurring scheduler is commissioned. |
-| 6. Measurable improvement | Evolution proposal/review pathways and bounded outcome records are present; Evolution remains advisory and owner-triggered. | Measure proposal impact against settled baselines; no synthetic fixture proves real improvement or authorizes self-editing. |
-| 7. Autonomous departments | Not commissioned. | Durable persistence, isolation, stop/recovery/monitoring, fair scheduling, budgets, independent review and commissioning gates must all pass. |
-| 8. Governed AI organization | Strategic target only; owner retains governance authority. | Organization-wide reliability, stewardship/succession, security, fairness, rollback and accountable real-world outcomes remain unaccepted. |
+| 1. Entity Core command centre | Website-native Entity Core, task/plan/evidence lineage, owner controls and the shared Universal Agent Runtime are in main. | Real owner-visible acceptance across command, assignment, monitoring, evidence and governance views remains open. |
+| 2. Six permanent employees operational | Canonical roles, bounded tool paths, task separation, execution traces and independent Risk review paths have automated coverage. | Complete real-work cohorts for every role and inspect deliverables, tools, evidence, checkpoints and failures. Role manifests and fixtures are not operational proof. |
+| 3. Collaborative proving mission | Automated real-source Finance & News flow exercises Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence; Evolution remains a distinct owner-triggered review. | A real owner-operated mission using an actually loaded and attested local model, with end-to-end inspectable lineage, remains open. Finance is the first proving domain, not the permanent scope. |
+| 4. Persistence and recovery | Browser reload/interruption coverage, checkpoints and stale-write/fencing contracts are tested. Scheduler S0/S1 simulator and S2 transaction interface are in main. | No real durable scheduler adapter or database conformance exists. Host/power-loss recovery, cross-device encrypted recovery, backup and restore are not proven. |
+| 5. Bounded autonomy | Existing bounded foreground/manual workflows have permission, pause and cancellation controls. S3 adds a manual single-shot orchestration module only. | S3 disposable-process/workspace isolation, secret denial, artifact redaction/integrity, executor-side hard budgets/cancellation and fault injection remain open. No background scheduler is commissioned. |
+| 6. Measurable improvement | Evolution proposals remain advisory and owner-triggered with review boundaries. | Measure proposal outcomes against a settled baseline; no self-granted permission or direct production change. |
+| 7. Security and governance | Owner scoping, permission ceilings, fencing and independent Risk receipt checks have automated coverage. | Independent security/governance review, authenticated service identities, real adapter isolation and commissioning remain mandatory. |
+| 8. Adaptive real-world capability | Finance is the initial proving domain within the wider Entity Core capability model. | Demonstrate reliable bounded work outside finance without separate apps or role/permission bypasses. |
+| 9. Final owner verification | Reserved as the final acceptance stage. | Conduct only after source-side engineering and automated gates are complete. |
 
-## Scheduler evidence and release state
+## Scheduler evidence state
 
-- **S0/S1:** deterministic in-memory simulator and lifecycle tests are merged. No durable storage or live queue.
-- **S2:** transaction contract with serializable-isolation, atomicity, owner isolation, fencing, idempotency and terminal-state requirements is merged. No adapter or database migration exists.
-- **S3:** PR [#767](https://github.com/mixmasti12-create/darkfinmo/pull/767) is merged at `512f5944f657b8abc06fe44445b8d047659e30cf`; exact-head GitHub Actions and CircleCI passed, and post-merge main checks passed. It supplies an explicitly invoked one-task runner with injected permission, payload, executor and Risk-review services. It is not a disposable process/workspace sandbox; executor secret isolation and artifact scrubbing remain open.
-- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is under review at head `487493feaa498c0ca11525dd39fa4619571c66df`. It adds read-only owner-scoped recovery recommendations and privacy-safe metric aggregation. It does not perform recovery, persist telemetry or report production measurements.
-- **S5/S6:** independent security/governance review and explicit commissioning are not complete.
+- **S0/S1:** isolated in-memory simulator and lifecycle tests in main.
+- **S2:** database-agnostic serializable transaction contract in main; no production database adapter or durability proof.
+- **S3:** PR #767 merged the first manual one-task orchestration slice. It runs injected execution in-process and is not registered with the application runtime.
+- **S3 open gates:** disposable process/workspace, secret denial, filesystem/network/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection remain unaccepted.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), latest head `43474a29348637e2bfeb558313c7d8a020c28029`, introduces read-only owner-scoped recovery assessment and allowlisted aggregate-observation summaries. The exact-head DarkFinMo CI and browser smoke were running at this checkpoint; Android and CircleCI passed. No independent review submission or inline review thread is recorded.
+- **S5/S6:** independent security/governance review and explicit commissioning decision are separate future gates.
 
-## Verified deployment
+No scheduler worker, database binding, production migration, queue poller, timer, automatic retry loop or recurring execution is enabled.
 
-Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) tracks the GitHub repository's `main` with automatic deployment gated by checks. Deployment `dep-dckg7s0n74is73a3j4u0` is live on exact SHA `512f5944f657b8abc06fe44445b8d047659e30cf`; production: https://darkfinmo-production.onrender.com. The distinct release-candidate service remains GitLab-backed with automatic deployment disabled and is not the production release.
+## Current main and production evidence
 
-## Non-negotiable boundaries
+GitHub main is `b671deddb0f9a9b725284583206250f062776cf8`. Post-merge DarkFinMo CI [50786881324](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50786881324), GitLab backup mirror [50786881989](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50786881989), and CircleCI passed. Render production deployment `dep-dckgiau0tbcc739n4kb0` is live on that exact SHA.
 
-- One existing DarkFinMo website; Entity Core remains the command surface, not a separate app or chatbot.
-- Preserve Universal Agent Runtime, Model Centre, Business Capability Layer and separate Node Agent OS, Browser Agent OS and Entity Core stores/private memories.
-- Free-first; no paid fallback, paid always-on worker or hidden spend.
-- No self-granted permission, unbounded specialist spawning or Evolution-controlled production changes.
-- No real-money trading or paper-trading workflow.
-- No hosted worker, recurring schedule, production database migration or production activation until independent security, governance, fault-injection, budget, stop/recovery and commissioning requirements are satisfied.
-- Final owner-operated acceptance remains the last phase, not a blocker for independent source-side engineering.
+These facts establish source, automated-check and deployment state only. They do not substitute for human owner acceptance, physical-device tests, database durability, real-world employee quality or independent governance approval.
+
+---
 
 
 ---
