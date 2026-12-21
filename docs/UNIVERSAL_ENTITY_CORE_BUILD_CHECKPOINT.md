@@ -2,7 +2,7 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Render:** deployment `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`; previous confirmed live deployment `dep-dckh6ign74is73a4uj50` was on `eec42e9`.  
+**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
 **Product:** Entity Core remains inside the existing DarkFinMo website; no separate app or chatbot product.
 
 ## Latest merged application change
