@@ -4,7 +4,7 @@
 
 **Current GitHub main:** `8df4bc8bb86d183b9f6aca62be652356122d5c7c` (PR #778 merge).
 **Current-main verification:** DarkFinMo CI [50804281679](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281679), browser smoke [50804281670](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281670), GitLab mirror [50804281725](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281725), and CircleCI all passed.
-**Production deployment:** Render deployment `dep-dcki2g8473hc73e5c620` for exact main `8df4bc8…` is `build_in_progress` at this checkpoint. The last confirmed live deployment remains `dep-dckhp0c9v7es73bmupa0` on prior documentation commit `be33315f36ffe712001334cd3e158f1d7d53d351`. Do not call `8df4bc8…` live until Render reports that exact deployment `live`.
+**Production deployment:** Render deployment `dep-dcki2g8473hc73e5c620` is confirmed `live` on exact current main `8df4bc8bb86d183b9f6aca62be652356122d5c7c`.
 
 ### Latest merged application/runtime change
 
