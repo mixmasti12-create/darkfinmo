@@ -1,31 +1,41 @@
 # DarkFinmo source recovery
 
-## Current safe-backup route
+## Current production source-recovery path — verified 21 December 2026
 
-DarkFinmo includes a protected source archive route on both current Render services. Both are now configured from the dedicated repository:
+The authoritative production service is **darkfinmo-production**:
 
-- Established preview: https://darkfinmo-preview.onrender.com
-- Validation service: https://darkfinmo-isolated-validation.onrender.com
-- Settings page: open **Source-code recovery**, paste the recovery token supplied to the owner, then download the `.tar.gz` archive.
-- Endpoint: `GET /api/v1/recovery/source.tar.gz` with `Authorization: Bearer <token>`.
-- Render environment variable: `DARKFINMO_SOURCE_BACKUP_TOKEN` (configured on both services; the value is intentionally not stored in this repository).
+- Production URL: https://darkfinmo-production.onrender.com
+- Render service: `srv-dc4l60e1egvs738s0r2g`
+- Source repository/branch: `https://github.com/mixmasti12-create/darkfinmo`, `main`
+- Verified live deployment: `dep-dckgiau0tbcc739n4kb0`, commit `b671deddb0f9a9b725284583206250f062776cf8`.
 
-The route archives only the running application's source tree. Both current services use the isolated repository, so the archive is the repository root. It excludes Git metadata, `node_modules`, and `.env*` files. It does not include Render environment values or any API keys. Save the downloaded file outside Render and GitLab—for example, into Google Drive and an offline copy. Keep the recovery token in a password manager, separately from the archive. Never put that token in a URL, issue, or source commit.
+The current production source implements `GET /api/v1/recovery/source.tar.gz` at:
 
-The browser recovery control now downloads both the `.tar.gz` archive and a sibling `.tar.gz.sha256` checksum file when Web Crypto is available. Keep both files together. On Linux or Android Termux, verify with `sha256sum -c darkfinmo-source-backup-YYYY-MM-DD.tar.gz.sha256`; on macOS, use `shasum -a 256 -c darkfinmo-source-backup-YYYY-MM-DD.tar.gz.sha256`. Replace the date with the actual filename. A match confirms the downloaded bytes match the generated checksum; it does not prove the archive restores successfully.
+`https://darkfinmo-production.onrender.com/api/v1/recovery/source.tar.gz`
 
-The archive contains the working source and tests but not the full commit history. Download a fresh archive after every significant release.
+Send the recovery token only in the `Authorization: Bearer <token>` header. The application reads it from the Render environment variable `DARKFINMO_SOURCE_BACKUP_TOKEN`; the value is intentionally not stored in this repository. The server requires a configured token of at least 32 characters and responds with HTTP 503 when it is not configured, or HTTP 401 when the supplied bearer token does not match.
+
+**Important verification limit:** the production service and deployed source commit were verified read-only. The repository's automated server tests exercise missing/wrong-token rejection and authorized archive streaming using a local test token and fixture; they do not prove the live Render environment has a working secret. The Render secret value was not retrieved, and no authenticated archive download was performed against production. Therefore, endpoint implementation and local test behavior are confirmed, but successful production token configuration and a real recovery download are not yet confirmed. Do not treat the backup route as operational until an owner-held token has been tested securely. Never paste the token into chat, a URL, issue, or source commit.
+
+The route archives only the running application's source tree. It excludes Git metadata, `node_modules`, `.env` and `.env.*` files. It does not include Render environment values, API keys or full Git history. For the current GitHub production service, the application source is at the repository root. Save a downloaded archive outside Render and GitLab, ideally in both independent cloud storage and an offline copy. Keep the token separately in a password manager.
+
+The legacy `darkfinmo-preview` service is **not production**: it remains connected to the GitLab repository on branch `deploy/github-main-snapshot-2026-11-11`, has auto-deploy disabled, and its latest live deployment is from 1 December 2026 at commit `bf158be6f701c8bc688efe01bf3ac7931c5fc5e1`. It is not aligned to current GitHub `main` and must not be treated as the current source recovery target.
+
+The separate `darkfinmo-isolated-validation` service is also GitLab-backed (branch `main`). Its two latest observed deployments, including the 21 December build for commit `d2548c42f5bebc128bbd43944d762d503b7be494`, are marked `build_failed`. It is a validation service, not production; its current recovery-route availability is not established.
+
+The production recovery response is a gzip TAR archive. Keep any checksum sidecar generated by the browser control with the archive. On Linux or Android Termux, verify a SHA-256 sidecar with `sha256sum -c <archive>.sha256`; on macOS, use `shasum -a 256 -c <archive>.sha256`. A matching checksum proves byte integrity against that sidecar, not publisher authenticity or successful restoration.
+
+The archive contains working source and tests but not full commit history. Download a fresh archive after every significant release, once the authenticated endpoint has been verified.
 
 ### Clean restore verification
 
-After saving the archive and its sibling `.sha256` file outside GitLab and Render, run this from a Node.js 20+ environment with npm available:
+After saving the archive and any sibling checksum file outside Render and GitLab, run this from a Node.js 20+ environment with npm available:
 
 ```sh
-node scripts/verify-source-backup.mjs ./darkfinmo-source-backup-YYYY-MM-DD.tar.gz
+node scripts/verify-source-backup.mjs ./darkfinmo-source-backup.tar.gz
 ```
 
-The sidecar is expected at the archive filename plus `.sha256`. The verifier checks the SHA-256 format and digest, validates the gzip/TAR headers and entry paths, refuses symlinks and unsupported TAR types, rejects `.git`, `node_modules`, and `.env*` paths, confirms the application source files exist, extracts to a temporary directory, runs `npm test` there, and removes the extracted temporary files afterwards. It supports both the current repository-root archive and the legacy `darkfinmo-web/` layout. Do not use this on an archive from an unknown source: a checksum sidecar verifies byte integrity but does not authenticate the publisher. A successful verifier run against a real saved archive is the restore proof; tests on synthetic fixtures alone are not.
-
+The verifier checks the SHA-256 format and digest when a sidecar is present, validates gzip/TAR headers and entry paths, refuses symlinks and unsupported TAR types, rejects `.git`, `node_modules` and `.env*` paths, confirms application source files exist, extracts to a temporary directory, runs `npm test` there, and removes the temporary extraction afterwards. It supports the current repository-root archive and the legacy `darkfinmo-web/` layout. Do not use this on an archive from an unknown source: a checksum verifies bytes, not publisher identity. A successful run against a real saved archive is the restore proof; synthetic-fixture tests alone are not.
 
 ## Best protection while GitLab is still available
 
