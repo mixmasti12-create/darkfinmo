@@ -29,6 +29,10 @@ test("the shared 20-character minimum is accepted by UX Intelligence and the Ris
   assert.equal(report.dimensions.length, 6);
   assert.equal(audit.verificationStatus, "passed");
   assert.ok(audit.checks.every((check) => check.status === "passed"));
+
+  const padded = makeReview("  " + observation + " \n");
+  assert.equal(padded.report.characterCount, ENTITY_EXPERIENCE_REVIEW_MIN_CHARS);
+  assert.equal(padded.audit.verificationStatus, "passed");
 });
 
 test("UX intake rejects text outside the shared bounds and rejects non-text input", () => {
