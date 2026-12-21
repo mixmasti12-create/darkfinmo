@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
 } from "../src/entity-core-scheduler-durable-adapter-contract.mjs";
@@ -443,10 +444,14 @@ test("wall-time budget aborts a non-resolving invocation and records failure wit
   const fixture = createAdapter({
     initialRecord: createRecord({ budget: { ...createRecord().budget, wallTimeMs: 15 } }),
   });
-  const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture, {
+  const pending = runOneEntityCoreScheduledWorkItem(baseInput(fixture, {
     monotonicNow: () => 1,
     execute: () => new Promise(() => {}),
   }));
+  // AbortSignal.timeout uses an unref'ed timer. Keep the test process alive
+  // long enough for the runner's cancellation signal to fire.
+  await delay(25);
+  const result = await pending;
   assert.equal(result.status, "failed");
   assert.equal(result.reasonCode, "budget_exceeded");
   assert.equal(fixture.record.status, "failed");
