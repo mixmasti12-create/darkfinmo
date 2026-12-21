@@ -1,3 +1,4 @@
+export const ENTITY_EXPERIENCE_REVIEW_MIN_CHARS = 20;
 export const ENTITY_EXPERIENCE_REVIEW_MAX_CHARS = 5_000;
 
 export type EntityExperienceDimensionId =
@@ -83,11 +84,11 @@ function sentenceContaining(text: string, index: number): string | null {
   return text.slice(start).trim().slice(0, 260) || null;
 }
 
-function normalizeObservation(value: unknown): string {
+export function normalizeEntityExperienceObservation(value: unknown): string {
   if (typeof value !== "string") throw new Error("Experience observations must be text.");
   const text = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ").trim();
-  if (text.length < 20 || text.length > ENTITY_EXPERIENCE_REVIEW_MAX_CHARS) {
-    throw new Error("Enter 20 to 5,000 characters of first-party product observations.");
+  if (text.length < ENTITY_EXPERIENCE_REVIEW_MIN_CHARS || text.length > ENTITY_EXPERIENCE_REVIEW_MAX_CHARS) {
+    throw new Error(`Enter ${ENTITY_EXPERIENCE_REVIEW_MIN_CHARS} to ${ENTITY_EXPERIENCE_REVIEW_MAX_CHARS.toLocaleString("en-US")} characters of first-party product observations.`);
   }
   if (/\b(?:password|passcode|api[\s-]?key|secret|bearer token|access token|private key)\b/i.test(text)
     || /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(text)
@@ -107,7 +108,7 @@ export function reviewFirstPartyExperience(
   input: unknown,
   now = new Date(),
 ): EntityExperienceReview {
-  const text = normalizeObservation(input);
+  const text = normalizeEntityExperienceObservation(input);
   const dimensions = DIMENSIONS.map((dimension): EntityExperienceDimension => {
     const match = dimension.patterns.exec(text);
     return {
