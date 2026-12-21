@@ -168,14 +168,16 @@ The scheduler remains a control-plane capability of the existing Entity Core / U
 ## 15. Verified implementation update — 21 December 2026 (post-PR #775)
 
 **Repository:** `mixmasti12-create/darkfinmo`.  
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Verified live production:** Render deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation reconciliation).  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only checkpoint).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775).  
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`.
 
 - **PR #775:** merged cancellation propagation through public research, Finance & News, instrument search, World Bank retrieval and page capture. Exact-head CI, browser smoke, signed-in owner-review, real-source/Evolution qualification and CircleCI passed. Post-merge main CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed.
 - **S0/S1:** in-memory simulator and deterministic lifecycle tests are in main.
 - **S2:** serializable durable-adapter contract is in main; no real DB adapter, migration or database conformance proof.
 - **S3:** manual one-task runner is in main but remains an injected in-process executor. Disposable isolation, secret denial, filesystem/network/resource controls, forceful cancellation, artifact protections and isolated fault injection are not accepted.
-- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, zero commits behind current application-source main. It provides read-only recovery assessment and allowlisted aggregate observations. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI all passed. No independent review is recorded.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on current GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It provides read-only recovery assessment and allowlisted aggregate observations. Restored queued records at the attempt ceiling are now classified as `attempt_limit_reached`, with regression coverage. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and isolated Agent OS Function bundle publication all passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and a separate commissioning decision remain mandatory.
 - **Repository governance:** main branch metadata reports `protected=false` and required status-check enforcement off.
 
