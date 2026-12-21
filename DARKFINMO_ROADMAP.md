@@ -2,8 +2,8 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).  
-**Last verified live production:** Render deployment `dep-dckgp6gn74is73a4atdg`, exact commit `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`, status `live`.  
-**Current main deployment:** `dep-dckguj67bikc7385ro50` for `27ed910` was `build_in_progress` at this checkpoint; do not claim the UX fix is live until Render reports the exact SHA `live`.  
+**Verified live production:** Render deployment `dep-dckguj67bikc7385ro50`, exact commit `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, status `live`.  
+**Current main deployment:** `dep-dckguj67bikc7385ro50` for `27ed910` is confirmed `live` on the exact main SHA.  
 **Product:** Entity Core remains the intelligence platform and owner command surface inside the one existing DarkFinMo website.
 
 ## Verified mainline and release
@@ -22,7 +22,7 @@
 | S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. Not durable or cross-process. |
 | S2 transaction contract | In main; database-agnostic serializable transaction interface, type contract and atomicity invariants. No real scheduler database adapter, schema or database conformance proof. |
 | S3 first runner slice | In main; manual single-shot, one task per call, injected in-process executor. No disposable sandbox, OS-level secret/filesystem/network/resource isolation or hard cancellation proof. |
-| S4 recovery/observability | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on main `27ed910`. It is read-only assessment and caller-supplied aggregate summarization only. Core tests/build/server smoke, browser smoke, Android and CircleCI passed on this head; isolated Agent OS package publication was still in progress. No independent review submission or inline review thread is recorded. |
+| S4 recovery/observability | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on main `27ed910`. It is read-only assessment and caller-supplied aggregate summarization only. Core tests/build/server smoke, browser smoke, Android and CircleCI passed on this head; isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded. |
 | S5 security/governance | Not accepted. Independent security/governance review is still required. |
 | S6 commissioning | Not started. A separate commissioning decision remains mandatory after all preceding gates. |
 
