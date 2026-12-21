@@ -11,7 +11,7 @@
 ## 0. Verified implementation snapshot — 21 December 2026 (post-PR #775)
 
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Render service:** `darkfinmo-production`; deployment `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`. Previous confirmed live deployment was `dep-dckh6ign74is73a4uj50` on `eec42e9`.  
+**Verified live Render:** `darkfinmo-production` deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
 **Post-merge checks:** DarkFinMo CI [50798430857](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430857), browser smoke [50798430854](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430854), real-source/Evolution qualification [50798430858](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430858), GitLab mirror [50798430933](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430933) and CircleCI passed.
 
 ### Implementation and scheduler status
