@@ -155,6 +155,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
   assert.match(publicHandler, /runPublicResearch\(userText, input\.signal\)/);
   assert.match(financeHandler, /runPublicResearch\(userText, input\.signal\)/);
   assert.match(financeHandler, /runStockIntelligenceResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runWorldBankResearch\(userText, input\.signal\)/);
   assert.match(codingHandler, /runPublicResearch\(userText, input\.signal\)/);
   assert.match(publicHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
   assert.match(financeHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
@@ -162,6 +163,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
 
   assert.match(chat, /async function runPublicResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
   assert.match(chat, /if \(parentSignal\?\.aborted\) throw caught;/);
   assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
