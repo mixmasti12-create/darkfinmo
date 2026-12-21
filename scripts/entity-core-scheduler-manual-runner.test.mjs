@@ -464,7 +464,7 @@ test("the S3 runner exposes no timer loop, worker, persistence binding or retry 
     "utf8",
   );
   assert.doesNotMatch(source, /\b(?:setInterval|setTimeout|new Worker|indexedDB|localStorage)\b/);
-  const normalizedSource = source.replace(/\\s+/g, " ");
+  const normalizedSource = source.replace(/\s+/g, " ");
   assert.match(normalizedSource, /claims at most one task/);
   assert.match(normalizedSource, /does not create any of those services/);
 });
