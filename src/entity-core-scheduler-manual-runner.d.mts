@@ -80,6 +80,7 @@ export interface EntityCoreSchedulerManualRunnerInput {
     rootTaskId: string;
     traceId: string;
     agentId: string;
+    reviewerAgentId: "risk-auditor";
     deliverableDigest: string;
     evidenceRefs: readonly string[];
     signal: AbortSignal;
