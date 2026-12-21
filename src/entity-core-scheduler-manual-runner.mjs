@@ -227,11 +227,13 @@ function validateUsage(usage, budget, elapsedMs) {
   });
 }
 
-function createExecutionSignal(record, now) {
-  const remainingToDeadline = Date.parse(record.deadlineAt) - Date.parse(now);
-  const maximumDuration = Math.min(record.budget.wallTimeMs, remainingToDeadline);
+function createExecutionSignal(record, lease, now) {
+  const nowMs = Date.parse(now);
+  const remainingToDeadline = Date.parse(record.deadlineAt) - nowMs;
+  const remainingToLease = lease.expiresAtMs - nowMs;
+  const maximumDuration = Math.min(record.budget.wallTimeMs, remainingToDeadline, remainingToLease);
   if (!Number.isSafeInteger(maximumDuration) || maximumDuration < 1) {
-    fail("deadline_elapsed", "The task deadline has elapsed before execution.");
+    fail("deadline_elapsed", "The task deadline or lease has elapsed before execution.");
   }
   return AbortSignal.timeout(maximumDuration);
 }
@@ -371,7 +373,10 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
   let phase = "permission";
   try {
     const runStartedAt = monotonicNow();
-    const signal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
+    if (!Number.isFinite(runStartedAt) || runStartedAt < 0) {
+      fail("invalid_clock", "The monotonic execution clock returned an invalid value.");
+    }
+    const signal = createExecutionSignal(record, lease, canonicalUtc(now(), "runner time"));
     const permissionDecision = await awaitWithAbort(authorize(Object.freeze({
       ownerId: record.ownerId,
       taskId: record.taskId,
@@ -438,6 +443,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
         rootTaskId: record.rootTaskId,
         traceId: record.traceId,
         agentId: record.agentId,
+        reviewerAgentId: "risk-auditor",
         deliverableDigest: output.deliverableDigest,
         evidenceRefs: completionEvidenceRefs,
         signal,
@@ -445,7 +451,11 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       reviewReceipt = validateRiskReceipt(reviewed, record, output.deliverableDigest);
     }
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
-    const elapsedMs = Math.max(0, monotonicNow() - runStartedAt);
+    const runFinishedAt = monotonicNow();
+    if (!Number.isFinite(runFinishedAt) || runFinishedAt < runStartedAt) {
+      fail("invalid_clock", "The monotonic execution clock moved backwards or returned an invalid value.");
+    }
+    const elapsedMs = runFinishedAt - runStartedAt;
     const normalizedUsage = validateUsage(execution?.usage, record.budget, elapsedMs);
 
     phase = "complete";
