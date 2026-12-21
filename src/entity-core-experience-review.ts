@@ -84,7 +84,7 @@ function sentenceContaining(text: string, index: number): string | null {
   return text.slice(start).trim().slice(0, 260) || null;
 }
 
-function normalizeObservation(value: unknown): string {
+export function normalizeEntityExperienceObservation(value: unknown): string {
   if (typeof value !== "string") throw new Error("Experience observations must be text.");
   const text = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ").trim();
   if (text.length < ENTITY_EXPERIENCE_REVIEW_MIN_CHARS || text.length > ENTITY_EXPERIENCE_REVIEW_MAX_CHARS) {
@@ -108,7 +108,7 @@ export function reviewFirstPartyExperience(
   input: unknown,
   now = new Date(),
 ): EntityExperienceReview {
-  const text = normalizeObservation(input);
+  const text = normalizeEntityExperienceObservation(input);
   const dimensions = DIMENSIONS.map((dimension): EntityExperienceDimension => {
     const match = dimension.patterns.exec(text);
     return {
