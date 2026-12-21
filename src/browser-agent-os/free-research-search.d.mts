@@ -17,7 +17,11 @@ export interface FreeResearchResponse {
   warning: string;
   results: FreeResearchHit[];
 }
+export interface FreeResearchSearchOptions {
+  timeoutMs?: number;
+}
 export function searchFreeResearch(
   rawQuery: string,
   fetchImpl?: typeof fetch,
+  requestOptions?: FreeResearchSearchOptions,
 ): Promise<FreeResearchResponse>;
