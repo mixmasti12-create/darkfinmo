@@ -1,20 +1,26 @@
-# DarkFinmo source recovery
+# DarkFinMo source recovery
 
-## Current safe-backup route
+## Current production source-recovery path — verified 21 December 2026
 
-DarkFinmo includes a protected source archive route on both current Render services. Both are now configured from the dedicated repository:
+The authoritative production service is **darkfinmo-production**:
 
-- Established preview: https://darkfinmo-preview.onrender.com
-- Validation service: https://darkfinmo-isolated-validation.onrender.com
-- Settings page: open **Source-code recovery**, paste the recovery token supplied to the owner, then download the `.tar.gz` archive.
-- Endpoint: `GET /api/v1/recovery/source.tar.gz` with `Authorization: Bearer <token>`.
-- Render environment variable: `DARKFINMO_SOURCE_BACKUP_TOKEN` (configured on both services; the value is intentionally not stored in this repository).
+- Production URL: https://darkfinmo-production.onrender.com
+- Render service: `srv-dc4l60e1egvs738s0r2g`
+- Source repository and branch: `https://github.com/mixmasti12-create/darkfinmo`, `main`
+- Verified live deployment: `dep-dckgiau0tbcc739n4kb0`, exact commit `b671deddb0f9a9b725284583206250f062776cf8`; Render reports status `live`.
 
-The route archives only the running application's source tree. Both current services use the isolated repository, so the archive is the repository root. It excludes Git metadata, `node_modules`, and `.env*` files. It does not include Render environment values or any API keys. Save the downloaded file outside Render and GitLab—for example, into Google Drive and an offline copy. Keep the recovery token in a password manager, separately from the archive. Never put that token in a URL, issue, or source commit.
+The production source implements `GET /api/v1/recovery/source.tar.gz` at:
 
-The browser recovery control now downloads both the `.tar.gz` archive and a sibling `.tar.gz.sha256` checksum file when Web Crypto is available. Keep both files together. On Linux or Android Termux, verify with `sha256sum -c darkfinmo-source-backup-YYYY-MM-DD.tar.gz.sha256`; on macOS, use `shasum -a 256 -c darkfinmo-source-backup-YYYY-MM-DD.tar.gz.sha256`. Replace the date with the actual filename. A match confirms the downloaded bytes match the generated checksum; it does not prove the archive restores successfully.
+`https://darkfinmo-production.onrender.com/api/v1/recovery/source.tar.gz`
 
-The archive contains the working source and tests but not the full commit history. Download a fresh archive after every significant release.
+The endpoint expects the recovery token in the `Authorization: Bearer <token>` header. The application reads the value from the Render environment variable `DARKFINMO_SOURCE_BACKUP_TOKEN`; the value is not stored in this repository.
+
+**Verification limit:** production deployment and source code are verified, but the Render secret value and its configured status were not read. No authenticated archive request was made against production. Therefore, a working production recovery download is **not verified**. Do not treat the route as operational until an owner-held token is tested securely. Never put the token in chat, a URL, issue or source commit.
+
+The route is designed to archive the running application's source tree and exclude Git metadata, `node_modules`, `.env` and `.env.*` files. It does not include Render environment values, API keys or full Git history. Save any authenticated archive outside Render and GitHub, ideally in independent cloud storage and an offline copy. Keep the token separately in a password manager.
+
+The separate `darkfinmo-entity-core-release-candidate` service is GitLab-backed with auto-deploy disabled and is not production. Do not use its deployment as evidence for the current GitHub-main production source.
+
 
 ### Clean restore verification
 
