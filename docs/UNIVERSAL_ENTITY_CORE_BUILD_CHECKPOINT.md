@@ -1,3 +1,28 @@
+## Verified continuation update — 22 December 2026 (current GitHub main and production)
+
+**Current GitHub main:** `a22e8911627057935dd21edda6ed9556fef1dbbc` (PR #779 documentation reconciliation). This supersedes the older `8df4bc8...` checkpoint below.
+
+**Current-main verification:** DarkFinMo CI [50808867465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867465) — passed; GitLab backup mirror [50808867556](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867556) — passed; CircleCI `ci/circleci: verify` — passed.
+
+**Production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured for GitHub `main`. Deployment `dep-dckiepgu01pc73fd1n30` is `live` on the exact current-main SHA `a22e8911627057935dd21edda6ed9556fef1dbbc`. Production URL: https://darkfinmo-production.onrender.com.
+
+### Current open scheduler work
+
+- **PR #769 — S4 recovery and observability:** current head `babdbe9e985827ef8709f3c6f55f3f0a476b9358`, based on current main `a22e891...`, zero commits behind; diff is limited to four files (package test registration, recovery/observation module, declarations and tests). Exact-head push and PR DarkFinMo CI, browser smoke, Android Companion and CircleCI all passed (push runs [50809185698](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185698), [50809185764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185764); PR runs [50809195583](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195583), [50809195708](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195708), [50809195533](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195533)). No review submissions, inline review comments or requested reviewers are recorded. **Do not self-approve or merge; independent review remains a merge gate.** The module is read-only and does not persist telemetry or execute recovery.
+- **PR #780 — S3 Linux OS sandbox:** current head `26cfd8e66e055a45b874bf4cc0a6cf4671c6dbda`, based on current main, remains a draft. Its exact-head sandbox qualification, DarkFinMo CI, browser smoke, Android Companion and CircleCI checks passed (push runs [50818860573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860573), [50818860607](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860607); PR runs [50818872479](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872479), [50818872615](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872615), [50818872692](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872692), [50818872488](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872488)). It remains a sandbox primitive, not a production worker or scheduler integration. Acceptance still open: hard cgroup memory/PID enforcement and fault injection, seccomp syscall filtering, artifact-export integrity, deadline-to-wall-time coupling, production-host qualification and runtime/evidence-store integration. Do not commission or enable it in production.
+
+### Execution gates that remain open
+
+- S2 still lacks a production durable scheduler database adapter, migration and database-conformance proof.
+- S3 remains incomplete until the OS isolation, resource, artifact-integrity and runtime-integration requirements above are independently verified.
+- S4 remains unmerged pending independent review, even though current exact-head automation is green.
+- S5 independent security/governance review and S6 separate owner commissioning remain mandatory. No scheduler worker, queue poller, timer, durable recovery executor or recurring schedule is enabled by these PRs.
+- The GitHub branch-protection endpoint returned HTTP 403 to the available GitHub connection during this verification. Current protection settings therefore remain unverified; do not repeat older branch-protection claims as current evidence.
+
+This update records source-verified state as of 22 December 2026. Older dated checkpoints below are retained as history and must not override this block.
+
+---
+
 # Universal Entity Core build checkpoint — verified current checkpoint — 21 December 2026
 
 ## Verified continuation update — 21 December 2026 (post-PR #778)
