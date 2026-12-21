@@ -11,7 +11,7 @@
 ## 0. Verified implementation snapshot — 21 December 2026 (post-PR #773)
 
 **Verified GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, PR #773 merge.  
-**Last verified production:** Render `dep-dckgp6gn74is73a4atdg` is live on `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`. Render deployment `dep-dckguj67bikc7385ro50` for current main `27ed910` was still building.  
+**Verified production:** Render `dep-dckguj67bikc7385ro50` is live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
 **Exact-main checks:** DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
 
 ### Implementation and scheduler status
@@ -21,7 +21,7 @@
 - **S2:** database-agnostic serializable transaction contract in main; no real scheduler database adapter, schema/migration, durable binding or database conformance proof.
 - **S3 initial implementation:** PR #767 added the manually invoked one-task runner. The executor remains injected/in-process; no runtime registration, production store binding or worker.
 - **S3 acceptance open:** disposable process/workspace, OS-level network/filesystem/secret/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, zero commits behind current main. It provides read-only recovery classification and allowlisted aggregate summaries. Core tests/build/server smoke, browser, Android and CircleCI passed; isolated package publication was still running. Independent review is outstanding.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, zero commits behind current main. It provides read-only recovery classification and allowlisted aggregate summaries. Core tests/build/server smoke, browser, Android and CircleCI passed; isolated Agent OS package publication passed. Independent review is outstanding.
 - **S5/S6:** independent security/governance review and separate commissioning remain open.
 
 ### Current product stages
