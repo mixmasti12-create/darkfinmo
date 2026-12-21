@@ -2,76 +2,68 @@
 
 **Document:** `docs/DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md`
 **Repository:** `mixmasti12-create/darkfinmo`
-**Verified GitHub main:** `2b89c5f5f46247a27b3af89f52279ce237c80cf5` (merge commit for PR #748, 20 December 2026).
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint supersedes older status claims above the historical separator; earlier dated records are retained below.
+**Verified GitHub main:** `8bbb2d9e974acf801d293c0813701d84305c3c69` (merge commit for PR #755, 21 December 2026).
+**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint supersedes the former 16 December status above the historical separator; older dated records remain below.
 
 ## Mainline changes since the 16 December checkpoint
 
-- **PR #705 — dynamic-specialist owner cancellation acceptance:** merged 16 December. Browser acceptance covers owner cancellation while a specialist invocation is active, task closeout, runtime revocation, private-store cleanup and reload recovery.
+- **PR #705 — dynamic-specialist owner cancellation acceptance:** merged 16 December. Browser acceptance covers owner cancellation during a specialist invocation, task closeout, runtime revocation, private-store cleanup and reload recovery.
 - **PR #734 — expired specialist result fencing:** merged 20 December. Late tool results are rejected after specialist expiry.
 - **PR #742 — specialist-expiry Chromium acceptance:** merged 20 December.
 - **PR #744 — independent specialist Risk-veto Chromium acceptance:** merged 20 December.
 - **PR #746 — retired executor fencing:** merged 20 December. Stale runtime executors are fenced after specialist retirement.
 - **PR #747 — retired executor revocation and repeat-closeout acceptance:** merged 20 December.
 - **PR #748 — account-switch cleanup:** merged 20 December. Temporary specialists are purged when the active owner account changes.
+- **PR #751 — six-role runtime assignment coverage:** merged as `18079a4f0f828735a7904b1d6ca03437c1db0a28`. Adds explicit role-owned runtime-path coverage across Node, Browser and Entity Core; this is assignment acceptance, not full real-work acceptance for every role.
+- **PR #752 — privacy-minimal device capability profiling:** merged as `f756b06cb61645f0e8b822a9e2ca93b24967f01f`. Adds typed privacy-minimal browser capability observations and Chromium qualification; it does not establish physical device or GPU readiness.
+- **PR #753 — bounded targeted research requests:** merged as `75933241414cf6a3a6eaa97a06c305ac012f87a6`. Adds a 15-second default request deadline, a 60-second maximum and aborts stalled same-origin fetches.
+- **PR #754 — AI acronym intent routing:** merged as `bed2da259b3e32deb0b25afa06593856bcec0889`. Prevents common AI/cloud/platform acronyms from being treated as issuer tickers while preserving explicit research intent.
+- **PR #755 — browser-local model progress and resource preflight:** merged as `8bbb2d9e974acf801d293c0813701d84305c3c69`. Shows model-load progress/error, uses pinned artifact sizes and origin-storage preflight, gates large downloads on consent and keeps GPU headroom/runtime overhead explicitly unknown.
 
-These changes extend the existing bounded specialist lifecycle. They do not commission autonomous recurring workers or L3/L4 autonomy.
+These changes extend the bounded website-native organization. They do not enable unrestricted specialist creation, hosted recurring workers or L3/L4 autonomy.
 
 ## Verification on the exact current main SHA
 
-All listed push-triggered workflows completed successfully on `2b89c5f5f46247a27b3af89f52279ce237c80cf5`:
+Each implementation PR #751–#755 passed its exact-head GitHub Actions checks and CircleCI before merge. The combined post-merge verification for `8bbb2d9e974acf801d293c0813701d84305c3c69` is **still running** at this checkpoint:
 
-- DarkFinMo CI — run [50616373799](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373799).
-- Entity Core real-source mission and Evolution review qualification — run [50616373812](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373812).
-- Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence browser smoke — run [50616373857](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373857).
-- Specialist Risk-veto Chromium acceptance — run [50616373787](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373787).
-- Specialist expiry Chromium acceptance — run [50616373876](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373876).
-- Retired-specialist executor Chromium acceptance — run [50616373850](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373850).
-- GitLab backup mirror — run [50616373883](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50616373883).
-- CircleCI `ci/circleci: verify` — success on the exact main SHA.
+- DarkFinMo CI — run [50770428784](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428784): in progress.
+- Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence browser smoke — run [50770428753](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428753): in progress.
+- Entity Core real-source mission and Evolution review qualification — run [50770428633](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428633): in progress.
+- GitLab backup mirror — run [50770428764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428764): pending.
+- CircleCI `ci/circleci: verify`: pending on this exact main SHA.
 
-The real-source qualification establishes workflow, source-capture and evidence-receipt behaviour. Any synthetic local-model or Evolution output remains synthetic; these tests do not prove factual truth, publisher authenticity, source independence, live model quality or human owner acceptance.
+Pre-merge green checks do not substitute for these post-merge results. Synthetic local-model or Evolution outputs remain synthetic; tests do not prove factual truth, publisher authenticity, source independence, live model quality, physical-device compatibility or human owner acceptance.
 
-## Current open implementation and acceptance PRs
-
-- **[#751 — six-role runtime assignment coverage](https://github.com/mixmasti12-create/darkfinmo/pull/751):** exact head `21489d327df04edeab724fb2c6a62b8c53194f6f`; DarkFinMo CI run 50616724997 and CircleCI passed. This is automated assignment/registry coverage, not proof that every employee is operational on real owner work.
-- **[#752 — privacy-minimal device capability profiling](https://github.com/mixmasti12-create/darkfinmo/pull/752):** exact head `5b4a26eece2afa939ed8522bc60f8e74b789870f`; dedicated device-profile browser qualification, broad browser smoke, DarkFinMo CI and CircleCI passed. CI Chromium does not establish physical-device, Android or GPU acceptance.
-- **[#753 — bounded targeted research requests](https://github.com/mixmasti12-create/darkfinmo/pull/753):** exact head `5440910c5eceaf63eb4d540e597aeff9bb78c49b`; DarkFinMo CI, broad browser smoke and CircleCI passed at this checkpoint.
-- **[#754 — AI acronym intent routing](https://github.com/mixmasti12-create/darkfinmo/pull/754):** exact head `6bc60faaaad7d4c5c24a97bb8b85a8f9a0138ce2`; DarkFinMo CI, broad browser smoke and CircleCI passed at this checkpoint.
-- **[#755 — browser-local model load progress and resource preflight](https://github.com/mixmasti12-create/darkfinmo/pull/755):** exact head `73a111f830ac64e4ce5c25caae61ecdf93bd009c`; real-source/Evolution and signed-in browser disposition/reload qualification passed, while core CI and the broader browser workflow were still running. CircleCI passed. A storage estimate is not a GPU-memory or physical-device guarantee.
-
-All five PRs remain open in this checkpoint. No result from an outdated branch is reused as current-main evidence.
-
-## Acceptance state and next work
+## Current acceptance state and next work
 
 | Stage | State at this checkpoint |
 |---|---|
-| P0 — useful chat results and bounded search | Answer-first chat and bounded public search are in main; request-deadline and acronym-routing fixes are in PRs #753 and #754. |
-| P1 — free-first research | Public-source search and provenance path exist. Search leads remain unverified until original-source checks. |
-| P2 — governed intelligence/runtime | Entity Core and Universal Agent Runtime are the shared execution path; continue role/task-specific acceptance and recovery. |
-| P3 — dynamic specialists | Bounded website-native researcher dispatch is merged. Owner cancellation, expiry, Risk veto, retired-executor fencing/revocation and account-switch cleanup have merged automated coverage. |
-| P4 — six permanent employees | Canonical roles, capabilities and executor assignments exist. PR #751 strengthens cross-runtime assignment acceptance. Real owner-work quality for every role is not yet accepted. |
-| P5 — local-first model operation | Local browser-model path exists; PR #755 adds user-facing progress and storage/resource preflight. Device/GPU capability remains unverified. |
-| P6 — Evolution | Remains owner-triggered, advisory and separately reviewed. Synthetic tests are not measured learning improvement. |
+| P0 — useful chat results and bounded search | The request deadline and AI-acronym routing fixes are now in main. Search results remain unverified leads until original-source checks. |
+| P1 — free-first research | Public-source discovery/provenance path exists. No paid search provider or mandatory API key is introduced. |
+| P2 — governed intelligence/runtime | Entity Core and Universal Agent Runtime remain the shared command/execution path; continue role/task-specific acceptance and recovery. |
+| P3 — dynamic specialists | Website-native bounded researcher dispatch is merged. Owner cancellation, expiry, Risk veto, retired-executor fencing/revocation and account-switch cleanup have automated coverage. |
+| P4 — six permanent employees | Canonical roles and capability assignments exist. PR #751's cross-runtime assignment test is in main; real owner-work quality for every role is not yet accepted. |
+| P5 — local-first model operation | Shared browser-model progress and resource preflight are in main. Storage estimates are not GPU-memory or physical-device guarantees. |
+| P6 — Evolution | Remains owner-triggered, advisory and independently reviewed. Synthetic tests are not measured learning improvement. |
 | P7 — persistence/security/recovery | Specialist lifecycle and account-isolation checks have expanded. Physical power-loss and second-device recovery remain unverified. |
-| P8 — finance-first and second-domain proof | Finance & News and a non-finance dynamic-research path exist; a real owner-operated end-to-end run remains pending. |
-| P9 — final owner verification | Deliberately deferred until prior source-side work and automated checks are complete. |
+| P8 — finance-first proving domain plus real-world adaptation | Finance & News and a non-finance dynamic-research path exist; final real owner-operated end-to-end proof remains pending. |
+| P9 — final owner verification | Deliberately deferred until source-side work and automated checks are complete. |
 
 ## Production deployment evidence
 
-**Current production deployment is not verified in this checkpoint.** The Render connector returned no selected workspace, and this run did not select a workspace or query a deployment from an assumed one. The 16 December deployment record in the historical section is not proof that production currently serves `2b89c5f5f46247a27b3af89f52279ce237c80cf5`. Do not claim the current main SHA is live until the correct Render workspace is selected and the exact deployment commit/status is checked.
+**Current production deployment is not verified in this checkpoint.** The Render connector has no selected workspace. This run did not select a workspace or query a deployment from an assumed one. The 16 December deployment record retained below is historical and does not prove production serves `8bbb2d9e974acf801d293c0813701d84305c3c69`. Do not claim this main SHA is live until the correct Render workspace is selected and the exact deployment commit/status is checked.
 
-Production settings, secrets, database state, paid services, workers and manual deployments were not changed.
+Production settings, secrets, database state, permissions, paid services, workers and manual deployments were not changed.
 
 ## Next execution
 
-1. Finish fresh exact-head verification and diff review for PRs #751–#755; merge only after every applicable gate is demonstrably satisfied.
-2. Continue P4 role × task × runtime × model/source acceptance, keeping synthetic and human-run evidence distinct.
-3. Continue P5 local model load reliability without paid fallback or automatic model assignment.
+1. Complete post-merge GitHub Actions, GitLab mirror and CircleCI checks on `8bbb2d9e974acf801d293c0813701d84305c3c69`.
+2. Continue P4 real task/tool/evidence/review acceptance for all six employees, keeping synthetic and human-run evidence separate.
+3. Continue local model physical-device validation without paid fallback or automatic model assignment.
 4. Recheck Render only after the correct workspace is explicitly selected.
 5. Keep owner sign-in and owner-operated P9 acceptance last.
 
-**Hard boundaries:** one existing DarkFinMo website; retain Entity Core, Universal Agent Runtime, Business Capability Layer and separate runtime-owned stores; no paid fallback, broker/trading or paper trading; no unbounded specialist creation; no self-granted permissions; no hosted workers or recurring jobs until separately qualified and commissioned.
+**Hard boundaries:** one existing DarkFinMo website; preserve Entity Core, Universal Agent Runtime, Business Capability Layer and runtime-owned stores; no paid fallback, broker/trading or paper trading; no unbounded specialist creation; no self-granted permissions; no hosted workers or recurring jobs until separately qualified and commissioned.
 
 
 ---
