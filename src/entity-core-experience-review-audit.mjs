@@ -1,4 +1,8 @@
-import { reviewFirstPartyExperience } from "./entity-core-experience-review.ts";
+import {
+  ENTITY_EXPERIENCE_REVIEW_MAX_CHARS,
+  ENTITY_EXPERIENCE_REVIEW_MIN_CHARS,
+  reviewFirstPartyExperience,
+} from "./entity-core-experience-review.ts";
 
 const REQUIRED_DIMENSIONS = Object.freeze([
   "task-clarity",
@@ -22,8 +26,8 @@ export function verifyEntityCoreExperienceReview(observation, report) {
   const checks = [];
   const add = (checkId, passed) => checks.push({ checkId, status: passed ? "passed" : "failed" });
   const observationValid = typeof observation === "string"
-    && observation.trim().length >= 60
-    && observation.length <= 5_000;
+    && observation.trim().length >= ENTITY_EXPERIENCE_REVIEW_MIN_CHARS
+    && observation.length <= ENTITY_EXPERIENCE_REVIEW_MAX_CHARS;
   add("source_observation_valid", observationValid);
 
   const reportObject = report && typeof report === "object" && !Array.isArray(report);
