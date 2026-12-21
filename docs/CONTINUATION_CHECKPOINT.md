@@ -2,7 +2,7 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Verified GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).  
-**Last verified production:** Render deployment `dep-dckgp6gn74is73a4atdg` is live on `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`. The deployment for current main `27ed910`, `dep-dckguj67bikc7385ro50`, was still building at this checkpoint.  
+**Verified production:** Render deployment `dep-dckguj67bikc7385ro50` is live on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
 **Product:** Entity Core is the intelligence platform inside the existing DarkFinMo website; this current block supersedes older status while dated history below the separator remains preserved.
 
 ## Mainline progress
@@ -10,7 +10,7 @@
 - **PR #767:** merged the initial S3 manual single-shot scheduler runner as `512f5944f657b8abc06fe44445b8d047659e30cf`; in-process executor only, not commissioned.
 - **PR #770:** documentation checkpoint merged as `b671deddb0f9a9b725284583206250f062776cf8`.
 - **PR #771:** reconciled recovery, continuation and execution-plan documents; merged as `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`. Render deployment `dep-dckgp6gn74is73a4atdg` is live on this commit.
-- **PR #773:** fixed the UX Intelligence/Risk Auditor minimum-length mismatch; merged as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. The new exact-head Actions, browser, Android and CircleCI checks passed. Render's deployment of this SHA was still in progress at the checkpoint.
+- **PR #773:** fixed the UX Intelligence/Risk Auditor minimum-length mismatch; merged as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. The new exact-head Actions, browser, Android and CircleCI checks passed. Render deployment of this SHA, `dep-dckguj67bikc7385ro50`, is confirmed live on exact SHA.
 
 ## Current S0–S6 scheduler status
 
@@ -18,7 +18,7 @@
 - **S2:** serializable transaction contract in main. No real scheduler adapter/schema or database conformance proof.
 - **S3 initial implementation:** manual one-task orchestration over injected services. It is not registered with the runtime and has no production store binding.
 - **S3 open gates:** disposable isolated process/workspace, independently verified secret denial, filesystem/network/resource controls, hard cancellation, artifact redaction/integrity and isolated fault injection.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), current head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main. It adds read-only owner-scoped recovery assessment and allowlisted aggregate observation summaries. Regression coverage includes exhausted attempts under stale control epochs, mandatory checkpoint integrity, and deadline/lease boundaries. Core test/build/server smoke, browser smoke, Android and CircleCI passed; isolated Agent OS package publication was still running. No independent review submission or inline review thread is recorded.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), current head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main. It adds read-only owner-scoped recovery assessment and allowlisted aggregate observation summaries. Regression coverage includes exhausted attempts under stale control epochs, mandatory checkpoint integrity, and deadline/lease boundaries. Core test/build/server smoke, browser smoke, Android and CircleCI passed; isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded.
 - **S5/S6:** independent security/governance approval and a separate commissioning decision remain mandatory. No worker, queue poller, timer, recurring schedule, database binding, telemetry persistence or recovery executor is enabled.
 
 ## Exact-main verification
