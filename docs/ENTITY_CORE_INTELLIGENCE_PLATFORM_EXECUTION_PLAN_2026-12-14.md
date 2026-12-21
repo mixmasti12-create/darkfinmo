@@ -7,37 +7,38 @@
 **Primary product:** Entity Core, the intelligence platform inside the existing DarkFinMo website.
 
 
-## 0. Verified implementation snapshot — 21 December 2026
 
-**Verified source baseline:** GitHub `main` at `c33245c060786981e11c9b24b9e2770aad60b03d` (PR #764 merge).
-**Verified production baseline:** Render service `darkfinmo-production` is `live` on the same commit through deployment `dep-dckfl2u0tbcc739lok9g`, completed at 10:09:55 UTC on 21 December 2026. The GitLab-backed release-candidate service is separate and is not production.
-**Exact-main verification:** DarkFinMo CI (run 50776400202), browser/account-isolation suite (50776400224), Android Companion (50776400319), GitLab mirror (50776400199) and CircleCI all passed on the exact main SHA.
+## 0. Verified implementation snapshot — 21 December 2026 (post-PR #767)
 
-### Implementation progress that changes the execution sequence
+**Verified source baseline:** GitHub `main` at `512f5944f657b8abc06fe44445b8d047659e30cf`, merge commit for PR #767.
+**Verified production baseline:** Render `darkfinmo-production` is live on the same SHA through deployment `dep-dckg7s0n74is73a3j4u0`, finished at 10:49:49 UTC on 21 December 2026.
+**Exact-main verification:** DarkFinMo CI (run 50783140048), browser/account-isolation suite (50783139867), Android Companion (50783139999), GitLab mirror (50783139921) and CircleCI all passed on the exact SHA.
 
-- PRs #751–#755 added cross-runtime role assignment coverage, privacy-minimal browser capability profiling, bounded research timeouts, AI acronym routing correction and browser-local model progress/resource preflight. Role assignment does not establish real owner-work quality for all six employees; browser capability observations do not prove physical device/GPU readiness.
-- PR #757 added curated source identity summaries without asserting publisher authentication, document authenticity, truth or source independence. PR #758 added strict timezone-explicit publication/retrieval timestamps without inventing missing dates. PR #759 corrected stock-catalogue browser readiness synchronization.
-- PR #760 completed the isolated in-memory scheduler S0/S1 lifecycle simulator. PR #761 documented durable scheduling, recovery and governance design. PR #762 recorded the owner-independent open-source operating model. PR #763 preserved a historical-only Render candidate audit. PR #764 completed the S2 database-agnostic durable transaction contract.
-- S2 is a contract only: no actual database adapter, schema/migration, durable store binding, database isolation proof or worker is implemented.
-- PR #765 proposes an isolated S3 manual single-shot runner and is open at head `4c20ab2baa470ee925cb2830222fd68cced826f6`. Its exact-head GitHub Actions core, browser and Android checks are running; CircleCI has passed. The runner is not accepted, merged, application-registered or production-enabled. Its tests use an in-memory adapter fixture and do not establish real persistence or commissioning.
-- S4 recovery/metrics, S5 independent security/governance approval and S6 commissioning remain open. No timer loop, queue poller, recurring job, hosted worker or production scheduler activation is authorized by these milestones.
+### Implementation progress and architectural status
+
+- PRs #751–#755 added six-role assignment coverage, privacy-minimal browser capability profiling, bounded research timeouts, AI acronym routing correction and browser-local model progress/resource preflight. These are not proof of every employee's real-world quality or physical Android/GPU qualification.
+- PR #757 added source identity summaries without claiming publisher authentication, document authenticity, truth or independence. PR #758 added strict timezone-explicit publication/retrieval timestamps. PR #759 fixed stock-catalogue browser readiness. PR #760 completed the isolated S0/S1 in-memory scheduler simulator. PR #761 documented durable scheduling/recovery/governance design. PR #762 recorded the open-source, owner-independent operating model. PR #763 preserved a historical-only Render candidate audit. PR #764 completed the S2 database-agnostic scheduler transaction contract. PR #766 reconciled current checkpoints. PR #767 merged the isolated S3 single-shot runner.
+- **S0/S1:** simulator and lifecycle tests exist; no durable execution.
+- **S2:** database-agnostic transaction interface and invariants exist; no database adapter, schema/migration or database durability proof.
+- **S3:** one-task manual runner module exists. It verifies pause/stop state, lease ownership and bounds, current fencing epochs, owner/task/stage-bound permissions before payload read and again before execution, payload digest, execution budget, evidence and required Risk receipt. It is not registered or called by application runtime, and is not production-enabled. Tests use an in-memory adapter fixture; the module does not cryptographically authenticate permission/Risk services or forcibly terminate an uncooperative executor.
+- **S4–S6:** adapter-backed recovery/metrics, independent security/governance review and commissioning remain open. No queue poller, worker, timer, recurring schedule or production scheduler activation is enabled.
 
 ### Current stage status
 
 | Stage | Status |
 |---|---|
-| P0 — useful answer-first chat and bounded search | Core routing and bounded timeout fixes are in main; actual owner-task usefulness still needs real acceptance. |
-| P1 — free-first research and evidence | Public-source provenance, source identity and timestamp handling are in main; truth/authenticity must still be independently checked. |
-| P2 — governed intelligence/runtime | Shared Entity Core, Universal Agent Runtime and Business Capability Layer remain the architecture; continue end-to-end task/evidence acceptance. |
-| P3 — bounded dynamic specialists | Lifecycle cancellation, expiry, Risk veto, executor fencing/revocation and account-switch cleanup have test coverage; maintain bounded creation and permissions. |
-| P4 — six permanent employees | Cross-runtime role assignment is covered; real task quality and owner-visible deliverables for every role remain incomplete. |
-| P5 — local-first model operation | Browser load feedback and storage preflight are implemented; physical Android/GPU qualification remains incomplete. |
-| P6 — Evolution | Advisory, owner-triggered and independently reviewed; measured learning improvement is not established. |
-| P7 — persistence/security/recovery | S0/S1 simulator and S2 transaction contract complete; actual adapter, persistence, recovery, security review and commissioning remain future work. |
-| P8 — finance-first proving domain with real-world adaptation | Finance remains the initial proving domain, not the permanent capability boundary. |
-| P9 — final owner verification | Remains last, after source-side work and automated gates are complete. |
+| P0 — answer-first chat and bounded search | Code and browser acceptance checks pass; real owner-task usefulness still requires owner acceptance. |
+| P1 — free-first research and evidence | Source provenance/identity/timestamps are implemented; source authenticity and claim truth remain independent-review questions. |
+| P2 — governed intelligence/runtime | Shared Entity Core, Universal Agent Runtime and Business Capability Layer remain the single website-native architecture. |
+| P3 — bounded dynamic specialists | Lifecycle cancellation, expiry, Risk veto, executor fencing and account-switch cleanup have automated coverage; creation remains bounded. |
+| P4 — six permanent employees | Cross-runtime identity/assignment tests pass; real employee deliverable-quality acceptance is outstanding. |
+| P5 — local-first models | Browser model progress and resource preflight are implemented; physical device/GPU qualification is outstanding. |
+| P6 — Evolution | Advisory and owner-triggered only; no measured learning improvement or self-authorized changes are claimed. |
+| P7 — persistence/security/recovery | S0/S1, S2 and S3 isolated components are in main; real adapter, fault-injection, recovery/metrics, authenticated service composition, independent security/governance and commissioning remain outstanding. |
+| P8 — finance-first proving with real-world adaptation | Finance is the first proving domain, not the permanent scope boundary. |
+| P9 — final owner verification | Deliberately last. |
 
-**Operating boundary:** continue independent engineering without treating owner verification as a blocker. Preserve one existing DarkFinMo website, kindness/fairness and equal dignity, free/open-source/local-first priorities, independent review, explicit permissions and auditable evidence. Do not add paid fallback, broker/trading or paper-trading paths, hidden recurring workers, self-granted permissions or autonomous production changes.
+**Next engineering gate:** implement and verify an actual durable adapter, including concurrency, idempotency, fencing and fault-injection conformance. Only then can S3 be safely composed with authenticated permission/execution/Risk services. Preserve free/open-source/local-first design, kindness/fairness, explicit permissions and evidence-led verification. No trading, brokerage, paid fallback, hidden background worker or uncommissioned autonomy.
 
 ## 1. Product decision and north star
 
