@@ -322,7 +322,9 @@ try {
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
   const stockPicker = page.locator(".sp-shell");
   await stockPicker.waitFor();
-  assert.match(await stockPicker.locator(".sp-results-heading").innerText(), /9 built-in reference/);
+  const stockResultsHeading = stockPicker.locator(".sp-results-heading");
+  await stockResultsHeading.filter({ hasText: /9 built-in reference/ }).waitFor({ timeout: 10000 });
+  assert.match(await stockResultsHeading.innerText(), /9 built-in reference/);
   await stockPicker.getByRole("button", { name: "India", exact: true }).click();
   assert.ok(await stockPicker.getByRole("button", { name: "Use TCS" }).count() >= 1, "India filter should include TCS from the curated instrument endpoint");
   assert.equal(await stockPicker.getByRole("button", { name: "Use AAPL" }).count(), 0, "India filter should exclude US instruments");
