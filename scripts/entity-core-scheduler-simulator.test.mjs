@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ENTITY_CORE_SCHEDULER_LIMITS,
   ENTITY_CORE_SCHEDULER_SCHEMA,
   EntityCoreSchedulerError,
   createEntityCoreSchedulerSimulator,
