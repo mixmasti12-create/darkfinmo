@@ -207,12 +207,13 @@ function baseInput(fixture, overrides = {}) {
     leaseDurationMs: 30_000,
     now: () => NOW,
     monotonicNow: () => 100,
-    authorize: async ({ ownerId, taskId }) => ({
+    authorize: async ({ ownerId, taskId, purpose }) => ({
       allowed: true,
       ownerId,
       taskId,
-      decisionId: "permission-decision-1",
-      evidenceRef: "permission-evidence-1",
+      purpose,
+      decisionId: "permission-decision-" + purpose,
+      evidenceRef: "permission-evidence-" + purpose,
       checkedAt: NOW,
       grantedPermissions: ["public.search.read", "public.page.read"],
       grantedTools: ["public-search", "public-page-read"],
@@ -262,7 +263,11 @@ test("manual invocation processes at most one task and requires the owner-scoped
   assert.equal(fixture.calls.completions, 1);
   assert.equal(payloadCalls.length, 1);
   assert.equal(executionCalls.length, 1);
-  assert.deepEqual(result.record.evidenceRefs.sort(), ["permission-evidence-1", "source-capture-1"]);
+  assert.deepEqual(result.record.evidenceRefs.sort(), [
+    "permission-evidence-execute_task",
+    "permission-evidence-read_task_payload",
+    "source-capture-1",
+  ]);
   assert.equal(result.record.deliverableDigest, DIGEST_B);
   assert.equal(fixture.events.at(-1).eventType, "task_completed");
   assert.equal(result.usage.toolInvocations, 2);
@@ -314,10 +319,11 @@ test("permission expansion beyond the envelope ceiling fails closed", async () =
   const fixture = createAdapter();
   let payloadReads = 0;
   const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture, {
-    authorize: async ({ ownerId, taskId }) => ({
+    authorize: async ({ ownerId, taskId, purpose }) => ({
       allowed: true,
       ownerId,
       taskId,
+      purpose,
       decisionId: "permission-decision-1",
       evidenceRef: "permission-evidence-1",
       checkedAt: NOW,
@@ -329,6 +335,40 @@ test("permission expansion beyond the envelope ceiling fails closed", async () =
   assert.equal(result.status, "blocked");
   assert.equal(result.reasonCode, "permission_ceiling_violation");
   assert.equal(payloadReads, 0);
+});
+
+
+test("permission revocation after payload read is rechecked before capability execution", async () => {
+  const fixture = createAdapter();
+  let authorizations = 0;
+  let payloadReads = 0;
+  let executions = 0;
+  const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture, {
+    authorize: async ({ ownerId, taskId, purpose }) => {
+      authorizations += 1;
+      return {
+        allowed: purpose !== "execute_task",
+        ownerId,
+        taskId,
+        purpose,
+        decisionId: "permission-" + purpose,
+        evidenceRef: "permission-evidence-" + purpose,
+        checkedAt: NOW,
+        grantedPermissions: ["public.search.read"],
+        grantedTools: ["public-search"],
+      };
+    },
+    loadPayload: async () => {
+      payloadReads += 1;
+      return { payload: { query: "bounded" }, payloadDigest: DIGEST_A };
+    },
+    execute: async () => { executions += 1; },
+  }));
+  assert.equal(result.status, "blocked");
+  assert.equal(result.reasonCode, "permission_revoked_before_execution");
+  assert.equal(authorizations, 2);
+  assert.equal(payloadReads, 1);
+  assert.equal(executions, 0);
 });
 
 test("a pointer digest mismatch blocks execution before task content reaches the capability", async () => {
