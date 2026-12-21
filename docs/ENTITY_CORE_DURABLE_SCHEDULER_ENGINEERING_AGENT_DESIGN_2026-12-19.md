@@ -165,20 +165,20 @@ PR #760 has merged into GitHub main as `4d8d21f1ab4c19d6e1861b2b0c9a02f97576f46a
 The scheduler remains a control-plane capability of the existing Entity Core / Universal Agent Runtime. Entity Core remains the command surface; Commander coordinates; Risk Auditor retains independent veto; Evolution stays advisory and owner-triggered. The six permanent employee identities and the three distinct stores/workspaces remain unchanged.
 
 
-## 15. Verified implementation update — 21 December 2026 (current main and PR #769)
+## 15. Verified implementation update — 21 December 2026 (post-PR #775; S4 current head)
 
 This section supersedes earlier current-state claims; dated design history remains preserved above.
 
-- **Current GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).
-- **Verified production:** Render deployment `dep-dckguj67bikc7385ro50` is live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
-- **Main checks:** DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
-- **S0/S1:** isolated in-memory simulator and deterministic lifecycle tests are in main.
-- **S2:** database-agnostic serializable transaction contract is in main. No actual scheduler database adapter, schema/migration or DB conformance proof exists.
-- **S3 initial slice:** PR #767 merged the explicit one-task runner. It uses injected services and runs the executor in-process. It is not registered with application runtime and is not production-enabled.
-- **S3 full acceptance remains open:** disposable process/workspace, OS-level filesystem/network/resource controls, secret-denial proof, executor-side hard resource ceilings/forceful cancellation, artifact redaction/integrity and isolated fault-injection evidence are not accepted.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), current head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main, adds read-only owner-scoped recovery assessment and allowlisted aggregate-observation summaries. It rejects stale-epoch attempt-ceiling bypass, checkpointed records without digest-bound checkpoint references, and invalid deadline/lease combinations. On this head the core test/build/server-smoke job, browser smoke, Android and CircleCI passed; isolated Agent OS package publication passed. No independent reviewer submission or inline review thread is recorded.
-- **S4 boundary:** no scheduler mutation, DB adapter, durable telemetry, recovery execution, worker, timer, queue poller, automatic retry loop or production activation.
+- **Current GitHub main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775). Render production deployment `dep-dckhiau7bikc7386nns0` is live on that exact SHA.
+- **PR #775:** research cancellation now propagates through public search, instrument/World Bank research, page retrieval and technical research. Exact PR-head and post-merge core/browser/mission/CircleCI checks passed; GitLab mirror passed.
+- **S0/S1:** isolated in-memory simulator and deterministic lifecycle tests in main.
+- **S2:** database-agnostic serializable transaction contract and type declarations in main; no real adapter/schema, production binding or DB conformance suite.
+- **PR #767 / S3:** manual single-shot runner processes at most one task per invocation, using injected in-process services. It has no production runtime registration or disposable OS-isolated executor.
+- **S3 remains partially accepted:** disposable process/workspace, filesystem/network/secret/resource isolation, forceful cancellation against an uncooperative process, artifact redaction/integrity and isolated-runner fault injection remain open.
+- **PR #769 / S4:** open at head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, base `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It adds pure owner-scoped recovery classification and allowlisted aggregate observations. The lease validator enforces the five-minute maximum from `issuedAtMs` to `expiresAtMs`; tests cover the boundary, +1ms and an overlong historical lease with less than five minutes remaining.
+- The rebased S4 head passed DarkFinMo CI and the full default test suite, production build, built-server/API smoke, isolated Agent OS Function package bundle/publication, browser regression, Android Companion and CircleCI.
+- **Independent PR review is outstanding.** No independent review submission or inline review thread is recorded. Do not self-approve or merge before the required review.
+- **S4 remains read-only.** It does not mutate state, persist telemetry, perform recovery, register a worker, create timers, poll a queue, bind a database adapter or activate production scheduling.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 
-A green test suite, branch merge or Render deployment does not itself commission background scheduling. Continue only after S3 isolation, real adapter conformance, adapter-backed recovery/fault tests, independent security/governance review and explicit commissioning. Final owner sign-in/verification stays P9.
-
+No production worker, timer, queue poller, recurring schedule, retry loop, database migration or scheduler adapter binding is enabled.
