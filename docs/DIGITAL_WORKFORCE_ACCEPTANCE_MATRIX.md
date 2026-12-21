@@ -1,29 +1,29 @@
-## Verified continuation update — 22 December 2026 (current GitHub main and production)
+## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
-**Current GitHub main:** `a22e8911627057935dd21edda6ed9556fef1dbbc` (PR #779 documentation reconciliation). This supersedes the older `8df4bc8...` checkpoint below.
+**GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
 
-**Current-main verification:** DarkFinMo CI [50808867465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867465) — passed; GitLab backup mirror [50808867556](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867556) — passed; CircleCI `ci/circleci: verify` — passed.
+### Current scheduler PRs
 
-**Production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured for GitHub `main`. Deployment `dep-dckiepgu01pc73fd1n30` is `live` on the exact current-main SHA `a22e8911627057935dd21edda6ed9556fef1dbbc`. Production URL: https://darkfinmo-production.onrender.com.
+- **S3 Linux sandbox — PR [#780](https://github.com/mixmasti12-create/darkfinmo/pull/780):** exact head `1bb04f304cd4e00f6be8331df5c8898e9d6ddfb3`, based on current main, zero commits behind. It remains **draft, unmerged and uncommissioned**. Exact-head Linux qualification passed on push and PR: [50896387485](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896387485) and [50896395038](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896395038), 17/17 tests with zero skips in each. Full DarkFinMo CI, browser/account-isolation smoke, Android Companion and CircleCI also passed: [50896387680](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896387680), [50896395143](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896395143), [50896395085](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896395085), [50896394899](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50896394899). It now tests per-task cgroup v2 memory/swap/PID/CPU controls, memory OOM, PID exhaustion, CPU throttling, a seccomp denylist, hard cancellation/deadline cleanup and bounded text-artifact export with digest-bound persistence receipts. The seccomp policy is a denylist hardening layer, not a complete syscall allowlist or VM boundary.
+- **S4 recovery/observability — PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769):** exact head `39bcc0403462fed1f06630b9cfdce47e5dd2cd10`, zero commits behind. Exact-head CI, browser, Android and CircleCI passed. It remains open with no independent review or reviewer request; the module is read-only and does not execute recovery or persist telemetry.
 
-### Current open scheduler work
+### S2 durable scheduler database — verified production gap
 
-- **PR #769 — S4 recovery and observability:** current head `babdbe9e985827ef8709f3c6f55f3f0a476b9358`, based on current main `a22e891...`, zero commits behind; diff is limited to four files (package test registration, recovery/observation module, declarations and tests). Exact-head push and PR DarkFinMo CI, browser smoke, Android Companion and CircleCI all passed (push runs [50809185698](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185698), [50809185764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185764); PR runs [50809195583](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195583), [50809195708](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195708), [50809195533](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195533)). No review submissions, inline review comments or requested reviewers are recorded. **Do not self-approve or merge; independent review remains a merge gate.** The module is read-only and does not persist telemetry or execute recovery.
-- **PR #780 — S3 Linux OS sandbox:** current head `26cfd8e66e055a45b874bf4cc0a6cf4671c6dbda`, based on current main, remains a draft. Its exact-head sandbox qualification, DarkFinMo CI, browser smoke, Android Companion and CircleCI checks passed (push runs [50818860573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860573), [50818860607](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860607); PR runs [50818872479](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872479), [50818872615](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872615), [50818872692](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872692), [50818872488](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872488)). It remains a sandbox primitive, not a production worker or scheduler integration. Acceptance still open: hard cgroup memory/PID enforcement and fault injection, seccomp syscall filtering, artifact-export integrity, deadline-to-wall-time coupling, production-host qualification and runtime/evidence-store integration. Do not commission or enable it in production.
+Read-only Neon catalog queries against production project `summer-thunder-19070390`, branch `br-withered-dust-big1cizz` found the existing Agent OS queue/consent/quota tables and the separate Entity Core task/event/checkpoint/claim ledger, but **zero public SQL functions named for the scheduler and no scheduler-specific durable control/recurrence tables**. Existing task claims expose claimant, generation and lease expiry, but not the complete scheduler control epoch, cancellation epoch, deadline and resource-budget fence. The JS durable-adapter file remains a contract/interface only. Do not assume separate browser RPC calls share one PostgreSQL serializable transaction; the adapter needs a verified server-side transaction boundary or single atomic stored procedures. No production SQL migration was applied.
 
-### Execution gates that remain open
+### Remaining gates
 
-- S2 still lacks a production durable scheduler database adapter, migration and database-conformance proof.
-- S3 remains incomplete until the OS isolation, resource, artifact-integrity and runtime-integration requirements above are independently verified.
-- S4 remains unmerged pending independent review, even though current exact-head automation is green.
-- S5 independent security/governance review and S6 separate owner commissioning remain mandatory. No scheduler worker, queue poller, timer, durable recovery executor or recurring schedule is enabled by these PRs.
-- The GitHub branch-protection endpoint returned HTTP 403 to the available GitHub connection during this verification. Current protection settings therefore remain unverified; do not repeat older branch-protection claims as current evidence.
+1. S2: implement and conformance-test the durable adapter on an isolated Neon validation branch; retain distinct Agent OS, Browser Agent OS and Entity Core stores.
+2. S3: production-host cgroup/Bubblewrap/seccomp qualification and a real atomic artifact/evidence storage writer remain open. GitHub Ubuntu 24.04 runner qualification is not production-host qualification.
+3. S4: durable-adapter-backed recovery, observability and fault-injection integration remain open; PR #769 still needs independent review.
+4. S5: independent security/governance review remains mandatory. PR #780 has no review submission or reviewer request; do not self-approve or merge.
+5. S6: separate owner commissioning remains mandatory. No scheduler worker, queue poller, recurring timer or autonomous background execution is enabled.
 
-This update records source-verified state as of 22 December 2026. Older dated checkpoints below are retained as history and must not override this block.
+**Production boundary:** Render remains on current GitHub main. PR #780 and PR #769 remain unmerged; no production database migration, worker activation, schedule or production configuration change was made in this continuation.
+
+See [`docs/ENTITY_CORE_S3_SANDBOX_QUALIFICATION_2026-12-22.md`](docs/ENTITY_CORE_S3_SANDBOX_QUALIFICATION_2026-12-22.md) for detailed test evidence, scope and remaining acceptance items.
 
 ---
-
-# Digital Workforce acceptance matrix — verified current checkpoint — 21 December 2026
 
 ## Verified continuation update — 21 December 2026 (post-PR #778)
 
