@@ -8,21 +8,22 @@
 
 
 
-## 0. Verified implementation snapshot — 21 December 2026 (post-PR #773)
+## 0. Verified implementation snapshot — 21 December 2026 (post-PR #775)
 
-**Verified GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, PR #773 merge.  
-**Verified production:** Render `dep-dckguj67bikc7385ro50` is live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Exact-main checks:** DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
+**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Render service:** `darkfinmo-production`; deployment `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`. Previous confirmed live deployment was `dep-dckh6ign74is73a4uj50` on `eec42e9`.  
+**Post-merge checks:** DarkFinMo CI [50798430857](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430857), browser smoke [50798430854](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430854), real-source/Evolution qualification [50798430858](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430858), GitLab mirror [50798430933](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430933) and CircleCI passed.
 
 ### Implementation and scheduler status
 
-- PR #773 fixed the shared UX Intelligence/Risk Auditor source-observation length contract and passed its exact-head core/browser/Android/CircleCI checks.
+- PR #775 merged research cancellation propagation through public, finance/news, instrument, macro and subsequent page research paths.
 - **S0/S1:** isolated in-memory scheduler simulator and lifecycle tests in main; not durable or cross-process.
 - **S2:** database-agnostic serializable transaction contract in main; no real scheduler database adapter, schema/migration, durable binding or database conformance proof.
-- **S3 initial implementation:** PR #767 added the manually invoked one-task runner. The executor remains injected/in-process; no runtime registration, production store binding or worker.
+- **S3:** manually invoked one-task runner exists; executor remains injected and in-process. No runtime registration or production worker.
 - **S3 acceptance open:** disposable process/workspace, OS-level network/filesystem/secret/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, zero commits behind current main. It provides read-only recovery classification and allowlisted aggregate summaries. Core tests/build/server smoke, browser, Android and CircleCI passed; isolated Agent OS package publication passed. Independent review is outstanding.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes application-source main `0af11b6` and is zero commits behind. It implements read-only recovery classification and allowlisted aggregate summaries. At observation, core CI and browser smoke were running; Android and CircleCI passed. Independent review is outstanding.
 - **S5/S6:** independent security/governance review and separate commissioning remain open.
+- **Branch governance:** main reports `protected=false` and required status enforcement off. Address before increasing autonomy.
 
 ### Current product stages
 
@@ -39,7 +40,7 @@
 | P8 — finance-first proving and real-world adaptation | Finance is the initial proving domain, not the permanent capability boundary. |
 | P9 — final owner verification | Remains last, after source-side engineering and automated acceptance. |
 
-**Operating boundary:** existing DarkFinMo website only; kindness/equal dignity; free/open-source/local-first; explicit permissions and independently verified evidence. No paid fallback, brokerage, trading, paper-trading paths, self-granted permissions, hidden recurring workers or autonomous production changes.
+**Operating boundary:** existing DarkFinMo website only; kindness/equal dignity; free/open-source/local-first; explicit permissions and independently reviewed evidence. No paid fallback, brokerage, trading, paper-trading paths, self-granted permissions, hidden recurring workers or autonomous production changes.
 
 ## 1. Product decision and north star
 
