@@ -8,7 +8,7 @@
 
 ## Latest merged application change
 
-PR #773 merged the shared UX Intelligence/Risk Auditor observation-normalizer fix as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. The 20-character minimum and 5,000-character maximum are now shared by intake and independent Risk validation. Tests also verify redaction of credentials/contact details, six review dimensions, caveats and tamper rejection. Exact-head Actions, browser, Android and CircleCI passed; the post-merge main checks for core CI, browser, Android, GitLab mirror and CircleCI passed. Render is still required to confirm live deployment.
+PR #773 merged the shared UX Intelligence/Risk Auditor observation-normalizer fix as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. The 20-character minimum and 5,000-character maximum are now shared by intake and independent Risk validation. Tests also verify redaction of credentials/contact details, six review dimensions, caveats and tamper rejection. Exact-head Actions, browser, Android and CircleCI passed; the post-merge main checks for core CI, browser, Android, GitLab mirror and CircleCI passed. Render deployment `dep-dckguj67bikc7385ro50` is confirmed live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
 
 ## Current scheduler engineering state
 
