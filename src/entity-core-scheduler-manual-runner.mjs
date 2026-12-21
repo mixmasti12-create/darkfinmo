@@ -135,11 +135,12 @@ function createEvent(record, eventType, occurredAt, payloadDigest) {
   });
 }
 
-function assertMutationRecord(result, expectedState, taskId) {
+async function readMutationRecord(transaction, result, expectedState, ownerId, taskId) {
   if (!result || result.outcome !== "applied") return null;
-  const record = result.record;
-  if (!record || record.taskId !== taskId || record.status !== expectedState) {
-    fail("adapter_contract_violation", "The durable adapter did not return the committed task state.");
+  const record = result.record
+    ?? await transaction.readTask({ ownerId, taskId });
+  if (!record || record.ownerId !== ownerId || record.taskId !== taskId || record.status !== expectedState) {
+    fail("adapter_contract_violation", "The durable adapter did not return the committed owner-scoped task state.");
   }
   return assertRecord(record, "committed task record");
 }
@@ -153,13 +154,19 @@ async function updateState(adapter, record, lease, nextState, eventType, now, pa
       patch: Object.freeze({ ...patch }),
       event,
     });
-    return assertMutationRecord(mutation, nextState, record.taskId);
+    return readMutationRecord(transaction, mutation, nextState, record.ownerId, record.taskId);
   });
 }
 
 function validateAuthorization(decision, envelope) {
   plainObject(decision, "permission decision");
   if (decision.allowed !== true) return null;
+  if (decision.ownerId !== envelope.ownerId || decision.taskId !== envelope.taskId) {
+    fail("invalid_authorization", "The permission decision is not bound to the exact owner and task.");
+  }
+  const decisionId = requiredText(decision.decisionId, "permission decision ID", 180);
+  const evidenceRef = requiredText(decision.evidenceRef, "permission evidence reference", 180);
+  const checkedAt = canonicalUtc(decision.checkedAt, "permission checkedAt");
   if (!Array.isArray(decision.grantedPermissions) || !Array.isArray(decision.grantedTools)) {
     fail("invalid_authorization", "The permission decision must list the permissions and tools actually granted.");
   }
@@ -173,7 +180,13 @@ function validateAuthorization(decision, envelope) {
     || grantedTools.some((value) => !toolAllowlist.has(value))) {
     fail("permission_ceiling_violation", "The permission service attempted to exceed the task's permission or tool ceiling.");
   }
-  return Object.freeze({ grantedPermissions, grantedTools });
+  return Object.freeze({
+    decisionId,
+    evidenceRef,
+    checkedAt,
+    grantedPermissions,
+    grantedTools,
+  });
 }
 
 function validatePayload(loaded, record) {
@@ -357,7 +370,9 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
   const lease = claim.claim.lease;
   let phase = "permission";
   try {
-    const permissionDecision = await authorize(Object.freeze({
+    const runStartedAt = monotonicNow();
+    const signal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
+    const permissionDecision = await awaitWithAbort(authorize(Object.freeze({
       ownerId: record.ownerId,
       taskId: record.taskId,
       agentId: record.agentId,
@@ -366,8 +381,8 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       toolAllowlist: record.toolAllowlist,
       executionSurface: record.executionSurface,
       privacyClass: record.privacyClass,
-      signal: createExecutionSignal(record, canonicalUtc(now(), "runner time")),
-    }));
+      signal,
+    })), signal);
     if (!permissionDecision || permissionDecision.allowed !== true) {
       return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
     }
@@ -377,7 +392,6 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     }
 
     phase = "payload";
-    const signal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
     const loadedPayload = await awaitWithAbort(loadPayload(Object.freeze({
       ownerId: record.ownerId,
       taskId: record.taskId,
@@ -386,16 +400,16 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     })), signal);
     const payload = validatePayload(loadedPayload, record);
 
-    const startedAt = monotonicNow();
     phase = "start";
+    const startedAt = canonicalUtc(now(), "runner time");
     const runningRecord = await updateState(
       input.adapter,
       record,
       lease,
       "running",
       "task_started",
-      canonicalUtc(now(), "runner time"),
-      { startedAt: canonicalUtc(now(), "runner time"), lease },
+      startedAt,
+      { startedAt, lease },
     );
     if (!runningRecord) {
       return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
@@ -403,18 +417,16 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     record = runningRecord;
 
     phase = "execute";
-    const executionSignal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
     const execution = await awaitWithAbort(execute(Object.freeze({
       record,
       payload,
       authority,
       budget: record.budget,
-      signal: executionSignal,
-    })), executionSignal);
-    if (executionSignal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
-    const elapsedMs = Math.max(0, monotonicNow() - startedAt);
-    const normalizedUsage = validateUsage(execution?.usage, record.budget, elapsedMs);
+      signal,
+    })), signal);
+    if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
     const output = validateExecutionResult(execution);
+    const completionEvidenceRefs = [...new Set([...output.evidenceRefs, authority.evidenceRef])];
 
     let reviewReceipt;
     if (record.requiresRiskReview) {
@@ -427,11 +439,14 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
         traceId: record.traceId,
         agentId: record.agentId,
         deliverableDigest: output.deliverableDigest,
-        evidenceRefs: output.evidenceRefs,
-        signal: executionSignal,
-      })), executionSignal);
+        evidenceRefs: completionEvidenceRefs,
+        signal,
+      })), signal);
       reviewReceipt = validateRiskReceipt(reviewed, record, output.deliverableDigest);
     }
+    if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
+    const elapsedMs = Math.max(0, monotonicNow() - runStartedAt);
+    const normalizedUsage = validateUsage(execution?.usage, record.budget, elapsedMs);
 
     phase = "complete";
     const completionEvent = createEvent(
@@ -444,12 +459,12 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       const result = await transaction.completeTaskAndAppendEvidence({
         fence: createFence(record, lease),
         deliverableDigest: output.deliverableDigest,
-        evidenceRefs: output.evidenceRefs,
+        evidenceRefs: completionEvidenceRefs,
         requiresRiskReview: record.requiresRiskReview,
         ...(reviewReceipt ? { riskReviewReceipt: reviewReceipt } : {}),
         event: completionEvent,
       });
-      return assertMutationRecord(result, "completed", record.taskId);
+      return readMutationRecord(transaction, result, "completed", record.ownerId, record.taskId);
     });
     if (!completed) {
       return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
