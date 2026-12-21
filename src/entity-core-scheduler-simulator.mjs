@@ -403,8 +403,15 @@ export function createEntityCoreSchedulerSimulator(options = {}) {
       || extensionMs > ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs) {
       fail("invalid_lease_duration", "Heartbeat extension must be between 1 second and 5 minutes.");
     }
-    current.expiresAtMs = Math.min(nowMs + extensionMs, Date.parse(record.deadlineAt));
-    if (current.expiresAtMs <= nowMs) fail("deadline_elapsed", "The task deadline has elapsed; the lease cannot be renewed.");
+    const maximumLeaseExpiryMs = current.issuedAtMs + ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs;
+    current.expiresAtMs = Math.min(
+      nowMs + extensionMs,
+      Date.parse(record.deadlineAt),
+      maximumLeaseExpiryMs,
+    );
+    if (current.expiresAtMs <= nowMs) {
+      fail("lease_duration_exceeded", "The lease cannot be renewed beyond five minutes from its issue time or the task deadline.");
+    }
     return freeze(clone(current));
   }
   function checkpoint(taskId, lease, input, options = {}) {
