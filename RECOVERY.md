@@ -8,7 +8,7 @@ The authoritative production service is **darkfinmo-production**:
 - Render service: `srv-dc4l60e1egvs738s0r2g`
 - Source repository and branch: `https://github.com/mixmasti12-create/darkfinmo`, `main`
 - Application-source main at this checkpoint: `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).
-- Render deployment `dep-dckhiau7bikc7386nns0` targets this exact SHA and was `update_in_progress`; the last confirmed live deployment was `dep-dckh6ign74is73a4uj50` on `eec42e9`. Verify Render before treating `0af11b6` as live.
+- Render deployment `dep-dckhiau7bikc7386nns0` is confirmed `live` on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 The current production source implements `GET /api/v1/recovery/source.tar.gz` at:
 
