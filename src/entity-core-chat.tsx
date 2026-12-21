@@ -657,6 +657,7 @@ async function retrievePublicResearchPages(
       source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
     } catch (caught) {
+      if (parentSignal?.aborted) throw caught;
       pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
     } finally {
       linkedAbort.cleanup();
@@ -731,21 +732,27 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
   };
 }
 
-async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
-  const controller = new AbortController();
-  const { response, body } = await runWithTimeout(async () => {
-    const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: controller.signal,
+async function runStockIntelligenceResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 45_000,
+      errorMessage: "Entity Core financial research timed out after 45 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
     });
-    const body: unknown = await response.json().catch(() => null);
-    return { response, body };
-  }, {
-    timeoutMs: 45_000,
-    errorMessage: "Entity Core financial research timed out after 45 seconds.",
-    onTimeout: () => controller.abort(),
-  });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
   }
@@ -790,7 +797,7 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
       pageStatus: "search-snippet-only",
     }];
   });
-  const pageResult = await retrievePublicResearchPages(sources);
+  const pageResult = await retrievePublicResearchPages(sources, parentSignal);
   const searchError = recordForResearch(research.error);
   const warningParts = [
     pageResult.warning,
@@ -804,9 +811,9 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
     quantitativeReviewMaterial: await (async () => {
-        const { createEntityCoreQuantitativeReviewMaterial } = await import("./entity-core-quantitative-review.mjs");
-        return createEntityCoreQuantitativeReviewMaterial(data, sources.length);
-      })(),
+      const { createEntityCoreQuantitativeReviewMaterial } = await import("./entity-core-quantitative-review.mjs");
+      return createEntityCoreQuantitativeReviewMaterial(data, sources.length);
+    })(),
   };
 }
 
@@ -4579,7 +4586,7 @@ export function EntityCoreChat() {
                 "Data Scout is searching public finance and news sources.",
               );
               try {
-                research = await runPublicResearch(userText);
+                research = await runPublicResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "public-search",
                   "data-scout",
@@ -4590,6 +4597,7 @@ export function EntityCoreChat() {
                   research,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = caught instanceof Error ? caught.message : "The public finance/news research adapter is unavailable.";
                 await recordCapabilityProgress(
                   "public-search",
@@ -4632,7 +4640,7 @@ export function EntityCoreChat() {
                 "Data Scout is collecting instrument, issuer and structured quantitative source material.",
               );
               try {
-                instrument = await runStockIntelligenceResearch(userText);
+                instrument = await runStockIntelligenceResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "instrument-research",
                   "data-scout",
@@ -4643,6 +4651,7 @@ export function EntityCoreChat() {
                   instrument,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 instrument = {
                   sources: [],
                   warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
@@ -5687,7 +5696,7 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeCodingAssistanceCapability = async () => {
+      const executeCodingAssistanceCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
           if (taskCapability !== "general.coding-assistance"
@@ -5738,7 +5747,7 @@ export function EntityCoreChat() {
                 "Data Scout is searching the explicitly requested current technical references.",
               );
               try {
-                research = await runPublicResearch(userText);
+                research = await runPublicResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "public-search",
                   "data-scout",
@@ -5749,6 +5758,7 @@ export function EntityCoreChat() {
                   research,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = caught instanceof Error ? caught.message : "Public technical documentation search is unavailable.";
                 await recordCapabilityProgress(
                   "public-search",
@@ -5968,7 +5978,7 @@ export function EntityCoreChat() {
         } else {
           await recordCapabilityProgress("public-search", "data-scout", "public-search", "Data Scout is searching public sources.");
           try {
-            research = await runPublicResearch(userText);
+            research = await runPublicResearch(userText, input.signal);
             await recordCapabilityProgress(
               "public-search", "data-scout", "public-search",
               "Data Scout collected " + research.sources.length + " public source lead(s).",
@@ -6753,7 +6763,7 @@ export function EntityCoreChat() {
               "Data Scout is searching public sources.",
             );
             try {
-              research = await runPublicResearch(userText);
+              research = await runPublicResearch(userText, input.signal);
               await recordCapabilityProgress(
                 "public-search",
                 "data-scout",
@@ -6764,6 +6774,7 @@ export function EntityCoreChat() {
                 research,
               );
             } catch (caught) {
+              if (input.signal?.aborted) throw caught;
               research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
               await recordCapabilityProgress(
                 "public-search",
@@ -7588,7 +7599,10 @@ export function EntityCoreChat() {
               return executeLocalDocumentPublishCapability(input.priorOutputs);
             },
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
-            "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
+            "entity-core-coding-assistance": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeCodingAssistanceCapability(input);
+            },
             "entity-core-public-research": (input) => {
               setActiveCapabilityIdentity(input);
               return executePublicResearchCapability(input);
