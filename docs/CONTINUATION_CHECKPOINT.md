@@ -12,7 +12,7 @@ PR #770 merged as current main `b671deddb0f9a9b725284583206250f062776cf8`. Post-
 ## Current pull request and scheduler status
 
 - PR #769, S4 recovery/observability primitives, is open at latest head `43474a29348637e2bfeb558313c7d8a020c28029`, based directly on current main with zero commits behind.
-- On this exact head, Android Companion run [50788017399](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017399) passed and CircleCI passed. DarkFinMo CI [50788017367](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017367) and browser smoke [50788017238](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017238) were still running at the time of this checkpoint.
+- On this exact head, DarkFinMo CI [50788017367](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017367), browser smoke [50788017238](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017238), Android Companion [50788017399](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50788017399), and CircleCI passed. No independent review submission or inline review thread is recorded.
 - The previously failed CI attempt belonged to the superseded head `a606a6f`; its single regression assertion was corrected on the newer head. Do not report that old run as current-head validation.
 - No independent review submission or inline review thread is recorded. Keep PR #769 open until an independent reviewer completes the review and all exact-head checks pass. Do not self-approve.
 - S3 remains partially accepted only: the runner is manual and in-process; disposable workspace/process isolation, verified secret denial, artifact redaction/integrity and isolated fault tests remain open.
