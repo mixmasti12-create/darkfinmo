@@ -2,14 +2,15 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation reconciliation).  
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
 **Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 
 ## Latest verified source work
 
 PR #775 merged research cancellation propagation as `0af11b6`. Public research, Finance & News, instrument search, World Bank retrieval and subsequent page reads receive the task cancellation signal; cancellation is no longer translated into an ordinary provider warning. Post-merge main CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed.
 
-PR #769 is the S4 recovery/observability assessment at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on current GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351` and zero commits behind. It remains open. A restored queued record at its attempt ceiling now fails closed as `attempt_limit_reached`, covered by a regression test. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion and CircleCI all passed, including the isolated Agent OS Function bundle/publication job. No independent review or inline review thread is recorded.
+PR #769 is the S4 recovery/observability assessment at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on current GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351` and zero commits behind. It remains open. A restored queued record at its attempt ceiling now fails closed as `attempt_limit_reached`, covered by a regression test. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and isolated Agent OS Function bundle/publication all passed. No independent review or inline review thread is recorded.
 
 ## Scheduler work-unit state
 
@@ -18,7 +19,7 @@ PR #769 is the S4 recovery/observability assessment at exact head `cf1811dbee985
 | S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. | Not durable or cross-process. |
 | S2 durable transaction contract | In main; database-agnostic serializable transaction interface and invariants. | No real scheduler DB adapter, migration, database conformance, idempotency race test or durability proof. |
 | S3 single-shot runner | In main; manual one-task orchestration over injected in-process executor. | Disposable process/workspace, OS-level secret/filesystem/network isolation, hard budgets and forceful cancellation, artifact redaction/integrity and isolated fault injection. |
-| S4 recovery/observability | PR #769 open at `cf1811d`; read-only recovery classification and allowlisted aggregate summaries; exhausted queued records are not claimable. | Independent review before merge. Exact-head core CI, browser, Android, CircleCI and isolated Agent OS bundle publication pass. No durable telemetry or actual recovery. |
+PR #769 is the S4 recovery/observability assessment at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on current GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351` and zero commits behind. It remains open. A restored queued record at its attempt ceiling now fails closed as `attempt_limit_reached`, covered by a regression test. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and isolated Agent OS Function bundle/publication all passed. No independent review or inline review thread is recorded.
 | S5 security/governance | Not accepted. | Independent security review, enforced branch protection and documented steward approval. |
 | S6 commissioning | Not started. | Separate explicit commissioning after all prior gates. |
 
