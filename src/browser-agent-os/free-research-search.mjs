@@ -1,6 +1,8 @@
 const SEARCH_ENDPOINT = "/api/v1/research/search";
 const MAX_QUERY_LENGTH = 220;
 const MAX_RESULTS = 3;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_REQUEST_TIMEOUT_MS = 60_000;
 
 function cleanText(value, maximum) {
   if (typeof value !== "string") return "";
@@ -45,7 +47,7 @@ function normalizePublicationDate(value, status) {
  * Search responses are unverified leads: this helper does not fetch original
  * pages, authenticate publishers, infer event dates or create evidence records.
  */
-export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch) {
+export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch, requestOptions = {}) {
   if (typeof rawQuery !== "string") throw new TypeError("Targeted research query must be text.");
   const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   if (query.length < 2 || query.length > MAX_QUERY_LENGTH) {
@@ -53,31 +55,66 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch)
   }
   if (typeof fetchImpl !== "function") throw new Error("The same-origin free public research service is unavailable in this runtime.");
 
-  const url = SEARCH_ENDPOINT + "?q=" + encodeURIComponent(query);
-  let response;
-  try {
-    response = await fetchImpl(url, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { accept: "application/json" },
-    });
-  } catch {
-    throw new Error("DarkFinMo's free public search endpoint could not be reached. No source was recorded.");
+  const timeoutMs = requestOptions?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_REQUEST_TIMEOUT_MS) {
+    throw new Error("Public research request timeout must be an integer from 1 to " + MAX_REQUEST_TIMEOUT_MS + " milliseconds.");
   }
-  if (!response || response.ok !== true) {
-    let message = "";
-    try {
-      const payload = await response.json();
-      message = cleanText(payload?.message, 220);
-    } catch { /* A non-JSON error is reported as a generic unavailable response. */ }
-    throw new Error(message || "DarkFinMo's free public search service returned an unavailable response.");
+  if (typeof AbortController !== "function") {
+    throw new Error("DarkFinMo's free public search service cannot enforce a request deadline in this runtime.");
   }
 
+  const url = SEARCH_ENDPOINT + "?q=" + encodeURIComponent(query);
+  const controller = new AbortController();
+  let timeoutId;
+  let timedOut = false;
+  const request = (async () => {
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error("DarkFinMo's free public search endpoint could not be reached. No source was recorded.");
+    }
+    if (!response || response.ok !== true) {
+      let message = "";
+      try {
+        const errorPayload = await response.json();
+        message = cleanText(errorPayload?.message, 220);
+      } catch { /* A non-JSON error is reported as a generic unavailable response. */ }
+      throw new Error(message || "DarkFinMo's free public search service returned an unavailable response.");
+    }
+
+    try {
+      return await response.json();
+    } catch {
+      throw new Error("DarkFinMo's free public search service returned invalid JSON.");
+    }
+  })();
+  const deadline = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(new Error("DarkFinMo's free public search request exceeded its " + timeoutMs + " ms deadline. No source was recorded."));
+    }, timeoutMs);
+  });
+
   let payload;
-  try { payload = await response.json(); } catch {
-    throw new Error("DarkFinMo's free public search service returned invalid JSON.");
+  try {
+    payload = await Promise.race([request, deadline]);
+  } catch (error) {
+    if (timedOut) {
+      throw new Error("DarkFinMo's free public search request exceeded its " + timeoutMs + " ms deadline. No source was recorded.");
+    }
+    throw error;
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
+
   if (!payload || typeof payload !== "object" || payload.status !== "ok"
     || typeof payload.query !== "string" || payload.query.trim() !== query
     || !Array.isArray(payload.results)) {
