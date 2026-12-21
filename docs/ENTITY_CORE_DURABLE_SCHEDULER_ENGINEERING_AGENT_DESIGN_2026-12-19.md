@@ -175,7 +175,7 @@ The scheduler remains a control-plane capability of the existing Entity Core / U
 - **S0/S1:** in-memory simulator and deterministic lifecycle tests are in main.
 - **S2:** serializable durable-adapter contract is in main; no real DB adapter, migration or database conformance proof.
 - **S3:** manual one-task runner is in main but remains an injected in-process executor. Disposable isolation, secret denial, filesystem/network/resource controls, forceful cancellation, artifact protections and isolated fault injection are not accepted.
-- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, zero commits behind current application-source main. It provides read-only recovery assessment and allowlisted aggregate observations. Its exact-head core CI and browser smoke were still running at this observation; Android and CircleCI passed. No independent review is recorded.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, zero commits behind current application-source main. It provides read-only recovery assessment and allowlisted aggregate observations. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI all passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and a separate commissioning decision remain mandatory.
 - **Repository governance:** main branch metadata reports `protected=false` and required status-check enforcement off.
 
