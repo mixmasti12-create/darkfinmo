@@ -18,13 +18,13 @@ PR #769 remains open as the S4 recovery/observability assessment at head `14eadd
 | S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. | Not durable or cross-process. |
 | S2 durable transaction contract | In main; database-agnostic serializable transaction interface and invariants. | No real scheduler DB adapter, migration, database conformance, idempotency race test or durability proof. |
 | S3 single-shot runner | In main; manual one-task orchestration over injected in-process executor. | Disposable process/workspace, OS-level secret/filesystem/network isolation, hard budgets/cancellation, artifact redaction/integrity and isolated fault injection. |
-| S4 recovery/observability | PR #769 open at `14eadd0`; read-only classification and allowlisted aggregate summaries. | Finish all exact-head workflows and obtain independent review. No durable telemetry or actual recovery. |
+| S4 recovery/observability | PR #769 open at `14eadd0`; read-only classification and allowlisted aggregate summaries. Exact-head DarkFinMo CI (including isolated Agent OS Function package publish), browser smoke, Android Companion and CircleCI passed. | Obtain independent review before merge. No durable telemetry or actual recovery. |
 | S5 security/governance | Not accepted. | Independent security review and documented steward approval. |
 | S6 commissioning | Not started. | Separate explicit commissioning after all prior gates. |
 
 ## Production/source truth
 
-Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys when checks pass. Last confirmed live deployment is `dep-dckgp6gn74is73a4atdg` on `d4c64b6`. Deployment `dep-dckguj67bikc7385ro50` for current main `27ed910` is confirmed live on the exact main SHA.
+Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys when checks pass. The prior deployment `dep-dckgp6gn74is73a4atdg` on `d4c64b6` was superseded. Current deployment `dep-dckguj67bikc7385ro50` is confirmed `live` on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
 
 No scheduler worker, production database binding, recurring schedule, queue poller, timer, paid service, hidden provider fallback, brokerage, real-money trading or paper-trading path is added or enabled. Owner sign-in remains final verification, not a prerequisite for independent source-side work.
 
