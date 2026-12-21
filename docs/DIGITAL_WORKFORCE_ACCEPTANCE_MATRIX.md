@@ -2,7 +2,6 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation reconciliation).  
-**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
 **Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
 **Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 **Product:** Entity Core is the single intelligence and owner command surface inside the existing DarkFinMo website.
