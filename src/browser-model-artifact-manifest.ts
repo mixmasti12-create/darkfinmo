@@ -18,6 +18,7 @@ export interface BrowserModelArtifactPin {
   readonly webLlmPackageVersion: "0.2.89";
   readonly modelLibraryRepositoryRevision: string;
   readonly modelLibraryPath: string;
+  readonly modelLibrarySizeBytes: number;
   readonly modelLibraryUrl: string;
   readonly modelLibrarySha256: string;
   readonly modelLibrarySri: string;
@@ -40,6 +41,7 @@ function createPin(input: {
   modelRepository: string;
   modelRevision: string;
   modelLibraryPath: string;
+  modelLibrarySizeBytes: number;
   modelLibrarySha256: string;
   modelLibrarySri: string;
 }): BrowserModelArtifactPin {
@@ -55,6 +57,7 @@ function createPin(input: {
     webLlmPackageVersion: "0.2.89" as const,
     modelLibraryRepositoryRevision: MODEL_LIBRARY_REPOSITORY_REVISION,
     modelLibraryPath: input.modelLibraryPath,
+    modelLibrarySizeBytes: input.modelLibrarySizeBytes,
     modelLibraryUrl,
     modelLibrarySha256: input.modelLibrarySha256,
     modelLibrarySri: input.modelLibrarySri,
@@ -79,6 +82,7 @@ export const BROWSER_MODEL_ARTIFACT_PINS: Readonly<Record<string, BrowserModelAr
       modelRepository: "mlc-ai/Llama-3.2-1B-Instruct-q4f16_1-MLC",
       modelRevision: "2a37b0a5ecb622d51ddc2fac74de0b95872affd7",
       modelLibraryPath: "Llama-3.2-1B-Instruct-q4f16_1_cs1k-webgpu.wasm",
+      modelLibrarySizeBytes: 6295402,
       modelLibrarySha256: "8dbd7e81d39291f2666176b846f36d924a603e9480bac739ee5fc0d22f74b1fd",
       modelLibrarySri: "sha256-jb1+gdOSkfJmYXa4RvNtkkpgPpSAusc57l/A0i90sf0=",
     }),
@@ -87,6 +91,7 @@ export const BROWSER_MODEL_ARTIFACT_PINS: Readonly<Record<string, BrowserModelAr
       modelRepository: "mlc-ai/Llama-3.2-1B-Instruct-q4f32_1-MLC",
       modelRevision: "a949835e0f9a65335bd834db02a44cf8fae34020",
       modelLibraryPath: "Llama-3.2-1B-Instruct-q4f32_1_cs1k-webgpu.wasm",
+      modelLibrarySizeBytes: 6181403,
       modelLibrarySha256: "d42643deeb496d4a3486ddf066fe34efec32a4a51b14443301f8212a5f015642",
       modelLibrarySri: "sha256-1CZD3utJbUo0ht3wZv407+wypKUbFEQzAfghKl8BVkI=",
     }),
@@ -95,6 +100,7 @@ export const BROWSER_MODEL_ARTIFACT_PINS: Readonly<Record<string, BrowserModelAr
       modelRepository: "mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC",
       modelRevision: "3a622fd89e0216e8bb10c410c007c786baa8a033",
       modelLibraryPath: "SmolLM2-360M-Instruct-q4f16_1_cs1k-webgpu.wasm",
+      modelLibrarySizeBytes: 6612452,
       modelLibrarySha256: "bdb36e6719d7c22b086360456651233afe35c494407ccf1b52450a6ad07b6d45",
       modelLibrarySri: "sha256-vbNuZxnXwisIY2BFZlEjOv41xJRAfM8bUkUKatB7bUU=",
     }),
@@ -103,6 +109,7 @@ export const BROWSER_MODEL_ARTIFACT_PINS: Readonly<Record<string, BrowserModelAr
       modelRepository: "mlc-ai/SmolLM2-360M-Instruct-q4f32_1-MLC",
       modelRevision: "1e6b2ca3684e2bc8a6d39eb36e8d6cd51eb12bda",
       modelLibraryPath: "SmolLM2-360M-Instruct-q4f32_1_cs1k-webgpu.wasm",
+      modelLibrarySizeBytes: 6581364,
       modelLibrarySha256: "f7a7faecbf17327e66d5cef5a013eaec6ba667de929280078c87beed1a4eb868",
       modelLibrarySri: "sha256-96f67L8XMn5m1c71oBPq7GumZ96SkoAHjIe+7RpOuGg=",
     }),
@@ -279,7 +286,7 @@ export function getBrowserModelIntegrityFiles(modelId: string): readonly Browser
       cacheName: "webllm/wasm" as const,
       algorithm: "sha256" as const,
       expected: pin.modelLibrarySha256,
-      size: null,
+      size: pin.modelLibrarySizeBytes,
     }),
   ]);
 }
