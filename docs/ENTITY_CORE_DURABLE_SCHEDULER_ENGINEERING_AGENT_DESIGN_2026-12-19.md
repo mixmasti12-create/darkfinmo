@@ -169,7 +169,7 @@ The scheduler remains a control-plane capability of the existing Entity Core / U
 
 **Repository:** `mixmasti12-create/darkfinmo`.  
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Production:** Render deployment `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`; previous confirmed live deployment `dep-dckh6ign74is73a4uj50` was on `eec42e9`.
+**Verified live production:** Render deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 - **PR #775:** merged cancellation propagation through public research, Finance & News, instrument search, World Bank retrieval and page capture. Exact-head CI, browser smoke, signed-in owner-review, real-source/Evolution qualification and CircleCI passed. Post-merge main CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed.
 - **S0/S1:** in-memory simulator and deterministic lifecycle tests are in main.
