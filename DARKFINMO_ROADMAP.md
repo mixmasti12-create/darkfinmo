@@ -13,7 +13,7 @@
 - **PR #771 — recovery/continuation documentation:** merged as `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`; documentation only. Render deployment `dep-dckgp6gn74is73a4atdg` is confirmed live on this exact SHA.
 - **PR #773 — UX Intelligence/Risk handoff validation fix:** merged as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. It aligns both components on one 20–5,000 character observation normalizer and adds tests. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. Render deployment `dep-dckguj67bikc7385ro50` was still building at checkpoint time.
 - Current main post-merge checks: DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser smoke [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android Companion [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
-- The production service tracks GitHub `main` and deploys after checks pass. The last known live deployment is still the PR #771 commit; a successful GitHub merge does not prove the newest Render deployment has completed.
+- The production service tracks GitHub `main` and deploys after checks pass. The PR #773 deployment was still building at the earlier checkpoint observation; subsequent Render verification confirmed deployment `dep-dckguj67bikc7385ro50` live on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
 
 ## Current scheduler acceptance
 
@@ -34,7 +34,7 @@ Entity Core remains one adaptive organization inside the existing website. The s
 
 ## Next execution order
 
-1. Complete exact-head S4 CI, including Agent OS package workflow, and obtain an independent reviewer. Do not self-approve or merge on superseded checks.
+1. Obtain an independent reviewer for PR #769. Exact-head DarkFinMo CI (including the isolated Agent OS Function package publish job), browser smoke, Android Companion and CircleCI pass on `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`; rerun all required checks if the head changes. Do not self-approve.
 2. Complete S3 disposable process/workspace, secret-denial, filesystem/network/resource isolation, hard cancellation and artifact-redaction/integrity gates.
 3. Build a real S2-compatible durable adapter only with owner isolation, serializability, idempotency, fencing, migration and database conformance/fault-injection evidence.
 4. Continue real-work acceptance across all six employees and the website's end-to-end task/tool/evidence path.
