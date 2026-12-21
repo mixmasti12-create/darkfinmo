@@ -10,8 +10,9 @@
 
 ## 0. Verified implementation snapshot — 21 December 2026 (post-PR #775)
 
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Verified live Render:** `darkfinmo-production` deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 **Post-merge checks:** DarkFinMo CI [50798430857](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430857), browser smoke [50798430854](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430854), real-source/Evolution qualification [50798430858](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430858), GitLab mirror [50798430933](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430933) and CircleCI passed.
 
 ### Implementation and scheduler status
@@ -21,7 +22,7 @@
 - **S2:** database-agnostic serializable transaction contract in main; no real scheduler database adapter, schema/migration, durable binding or database conformance proof.
 - **S3:** manually invoked one-task runner exists; executor remains injected and in-process. No runtime registration or production worker.
 - **S3 acceptance open:** disposable process/workspace, OS-level network/filesystem/secret/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes application-source main `0af11b6` and is zero commits behind. It implements read-only recovery classification and allowlisted aggregate summaries. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. Independent review is outstanding.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, is based on GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It implements read-only recovery classification and allowlisted aggregate summaries; restored queued records at `maxAttempts` fail closed as `attempt_limit_reached`, with regression coverage. Exact-head core CI, browser/workspace, Android, CircleCI and isolated Agent OS Function package publication passed. Independent review is outstanding.
 - **S5/S6:** independent security/governance review and separate commissioning remain open.
 - **Branch governance:** main reports `protected=false` and required status enforcement off. Address before increasing autonomy.
 
