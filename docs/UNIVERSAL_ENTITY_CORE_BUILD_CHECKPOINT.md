@@ -1468,3 +1468,18 @@ This update supersedes the preceding “validation pending” feature-branch not
 ### Production release boundary
 
 The inspected Render Free production service is manually pinned to a GitLab snapshot branch from 2026-11-11, has automatic deployment disabled, and is not linked to this active GitHub repository. No production source switch, deployment, worker activation, database mutation, paid service, credential/permission change or trading action was made. A release requires a separately validated and explicitly approved source/release alignment plan.
+
+
+---
+
+## Historical Render candidate release-readiness audit — 6 December 2026 (superseded evidence)
+
+This section preserves the read-only Render candidate audit originally proposed in superseded PR #208. It is included for historical context only. It is **not** current Render service/deployment evidence and must not be used to infer which commit is deployed today.
+
+- On 6 December 2026, a read-only audit of Render workspace `My Workspace` recorded candidate service `darkfinmo-entity-core-release-candidate` (`srv-dc9c3grm8hqs738uid6g`) on the Free plan in Singapore, with auto-deploy disabled. The latest live deployment observed at that time was `dep-dcaivu3rjlhs73a647k0`, built from GitLab release branch commit `70586097f286bbab4d778465666eeb2c9a05c265`.
+- That deployed GitLab branch contained migrations only through `0017_entity_core_canonical_task_ledger.sql`; later migrations 0018–0022 and several Entity Core, worker, Android and package changes differed from GitHub main at the time of that audit.
+- The recorded GitLab pipeline `3160194113` was marked failed, but its start time and job list were unavailable in that audit; no cause was established.
+- Render exposed only environment-variable names during that inspection, not values. No managed Postgres instance was listed in that workspace then, so the external Neon project/branch bound to the candidate was not established.
+- The audit's release gate was to identify the exact candidate Neon branch, reconcile the GitLab release branch with reviewed GitHub main, and validate code/schema together before candidate deployment. No production or candidate changes were made by that read-only audit.
+
+**Current boundary:** this 6 December snapshot does not establish that the candidate service still exists, that the service ID is unchanged, that auto-deploy remains disabled, or that the recorded deployment is still live. Re-inspect the explicitly confirmed Render workspace and exact service/deploy commit before any current deployment statement. Do not apply migrations, trigger deploys, or change settings as part of a read-only verification.
