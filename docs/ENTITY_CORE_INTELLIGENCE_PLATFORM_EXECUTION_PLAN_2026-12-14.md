@@ -8,40 +8,40 @@
 
 
 
-## 0. Verified implementation snapshot — 21 December 2026 (post-PRs #767 and #770)
+## 0. Verified implementation snapshot — 21 December 2026 (post-PR #773)
 
-**Verified source baseline:** GitHub `main` at `b671deddb0f9a9b725284583206250f062776cf8`, merge commit for PR #770.
-**Verified production baseline:** Render `darkfinmo-production` is live on that same SHA through deployment `dep-dckgiau0tbcc739n4kb0`, finished at 11:12:11 UTC on 21 December 2026. PR #770 was documentation-only; application code remains the verified PR #767 release `512f594…`.
-**Latest exact-main verification:** DarkFinMo CI (run 50786881324), GitLab mirror (run 50786881989) and CircleCI passed on `b671ded…`. The application release `512f594…` separately passed core/browser/account-isolation, Android, GitLab mirror and CircleCI (runs 50783140048, 50783139867, 50783139999 and 50783139921).
+**Verified GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, PR #773 merge.  
+**Last verified production:** Render `dep-dckgp6gn74is73a4atdg` is live on `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`. Render deployment `dep-dckguj67bikc7385ro50` for current main `27ed910` was still building.  
+**Exact-main checks:** DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
 
-### Implementation progress and architectural status
+### Implementation and scheduler status
 
-- PRs #751–#755 added six-role assignment coverage, privacy-minimal browser capability profiling, bounded research timeouts, AI acronym routing correction and browser-local model progress/resource preflight. These are not proof of every employee's real-world quality or physical Android/GPU qualification.
-- PR #770 re-aligned the roadmap, build checkpoint, work-unit status, acceptance matrix and scheduler design against verified S3/S4/Render evidence.
-- PR #757 added source identity summaries without claiming publisher authentication, document authenticity, truth or independence. PR #758 added strict timezone-explicit publication/retrieval timestamps. PR #759 fixed stock-catalogue browser readiness. PR #760 completed the isolated S0/S1 in-memory scheduler simulator. PR #761 documented durable scheduling/recovery/governance design. PR #762 recorded the open-source, owner-independent operating model. PR #763 preserved a historical-only Render candidate audit. PR #764 completed the S2 database-agnostic scheduler transaction contract. PR #766 reconciled current checkpoints. PR #767 merged the first S3 manual single-shot runner orchestration slice.
-- **S0/S1:** simulator and lifecycle tests exist; no durable execution.
-- **S2:** database-agnostic transaction interface and invariants exist; no database adapter, schema/migration or database durability proof.
-- **S3 initial implementation slice:** a one-task manual runner module exists. It verifies pause/stop state, lease ownership/bounds, current fencing epochs, owner/task/stage-bound permissions before payload read and again before execution, payload digest, reported budget usage, evidence and the required Risk receipt. Tests use an in-memory adapter fixture.
-- **S3 full acceptance remains open:** the design's S3 gate still requires a disposable isolated execution workspace, secret-denial proof, artifact redaction/integrity, executor-side hard resource ceilings/cancellation and fault-injection evidence. The module does not provision a disposable workspace, authenticate injected adapters/services, cryptographically authenticate the Risk service, forcibly terminate an uncooperative executor or redact artifacts. It is not registered or called by application runtime and is not production-enabled.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), latest head `43474a29348637e2bfeb558313c7d8a020c28029`, proposes pure owner-scoped recovery assessment and allowlisted aggregate observations. It does not write task state, persist telemetry or run recovery. The final-attempt regression was corrected; fresh exact-head GitHub Actions and CircleCI are not yet confirmed, and independent review remains mandatory.
-- **S5/S6:** adapter-backed recovery execution, durable telemetry/restore, independent security/governance review and commissioning remain open. No queue poller, worker, timer, recurring schedule or production scheduler activation is enabled.
+- PR #773 fixed the shared UX Intelligence/Risk Auditor source-observation length contract and passed its exact-head core/browser/Android/CircleCI checks.
+- **S0/S1:** isolated in-memory scheduler simulator and lifecycle tests in main; not durable or cross-process.
+- **S2:** database-agnostic serializable transaction contract in main; no real scheduler database adapter, schema/migration, durable binding or database conformance proof.
+- **S3 initial implementation:** PR #767 added the manually invoked one-task runner. The executor remains injected/in-process; no runtime registration, production store binding or worker.
+- **S3 acceptance open:** disposable process/workspace, OS-level network/filesystem/secret/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, zero commits behind current main. It provides read-only recovery classification and allowlisted aggregate summaries. Core tests/build/server smoke, browser, Android and CircleCI passed; isolated package publication was still running. Independent review is outstanding.
+- **S5/S6:** independent security/governance review and separate commissioning remain open.
 
-### Current stage status
+### Current product stages
 
 | Stage | Status |
 |---|---|
-| P0 — answer-first chat and bounded search | Code and browser acceptance checks pass; real owner-task usefulness still requires owner acceptance. |
-| P1 — free-first research and evidence | Source provenance/identity/timestamps are implemented; source authenticity and claim truth remain independent-review questions. |
-| P2 — governed intelligence/runtime | Shared Entity Core, Universal Agent Runtime and Business Capability Layer remain the single website-native architecture. |
-| P3 — bounded dynamic specialists | Lifecycle cancellation, expiry, Risk veto, executor fencing and account-switch cleanup have automated coverage; creation remains bounded. |
-| P4 — six permanent employees | Cross-runtime identity/assignment tests pass; real employee deliverable-quality acceptance is outstanding. |
-| P5 — local-first models | Browser model progress and resource preflight are implemented; physical device/GPU qualification is outstanding. |
-| P6 — Evolution | Advisory and owner-triggered only; no measured learning improvement or self-authorized changes are claimed. |
-| P7 — persistence/security/recovery | S0/S1, S2 and first S3 orchestration slice are in main; full S3 isolation/resource acceptance and real adapter remain open. S4 read-only recovery/observability proposal is in PR #769, not accepted; persisted telemetry, adapter-backed recovery, security/governance and commissioning remain outstanding. |
-| P8 — finance-first proving with real-world adaptation | Finance is the first proving domain, not the permanent scope boundary. |
-| P9 — final owner verification | Deliberately last. |
+| P0 — answer-first chat/search | Implementation and automated coverage exist; real owner-task usefulness still needs owner acceptance. |
+| P1 — free-first research/evidence | Provenance and timestamp handling exist; publisher authenticity and claim truth remain evidence-review tasks. |
+| P2 — governed intelligence/runtime | Entity Core, Universal Agent Runtime, Model Centre and Business Capability Layer remain one website-native architecture. |
+| P3 — bounded dynamic specialists | Lifecycle and permission controls have automated coverage; creation remains bounded. |
+| P4 — six permanent employees | Identities/assignment tests exist; real work quality for every role remains open. |
+| P5 — local-first models | Browser-local loading/resource preflight exists; physical Android/GPU qualification remains open. |
+| P6 — Evolution | Advisory, owner-triggered and independently reviewed; no measured improvement or self-authorized change claimed. |
+| P7 — persistence/security/recovery | S0/S1, S2 contract and first S3 runner slice are in main; S3 isolation and real adapter are open; S4 is under review. |
+| P8 — finance-first proving and real-world adaptation | Finance is the initial proving domain, not the permanent capability boundary. |
+| P9 — final owner verification | Remains last, after source-side engineering and automated acceptance. |
 
-**Next engineering gates:** complete independent review and exact-head CI for PR #769; implement and verify an actual durable adapter with concurrency, idempotency, fencing and fault-injection conformance; complete full S3 isolated-workspace, secret/artifact and executor-budget acceptance; bind only independently authenticated permission/execution/Risk services. Neither the module merge nor live deployment commissions background execution. Preserve free/open-source/local-first design, kindness/fairness, explicit permissions and evidence-led verification. No trading, brokerage, paid fallback, hidden background worker or uncommissioned autonomy.
+**Operating boundary:** existing DarkFinMo website only; kindness/equal dignity; free/open-source/local-first; explicit permissions and independently verified evidence. No paid fallback, brokerage, trading, paper-trading paths, self-granted permissions, hidden recurring workers or autonomous production changes.
+
+## 1. Product decision and north star
 
 ## 1. Product decision and north star
 
