@@ -1046,21 +1046,27 @@ async function buildFinanceResearchAnswer(
   );
   return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
-async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
-  const controller = new AbortController();
-  const { response, body } = await runWithTimeout(async () => {
-    const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: controller.signal,
+async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 25_000,
+      errorMessage: "World Bank research timed out after 25 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
     });
-    const body: unknown = await response.json().catch(() => null);
-    return { response, body };
-  }, {
-    timeoutMs: 25_000,
-    errorMessage: "World Bank research timed out after 25 seconds.",
-    onTimeout: () => controller.abort(),
-  });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("World Bank macro data returned HTTP " + response.status + ".");
   }
@@ -4702,7 +4708,7 @@ export function EntityCoreChat() {
                 "Data Scout is retrieving the relevant public macroeconomic series.",
               );
               try {
-                const structured = await runWorldBankResearch(userText);
+                const structured = await runWorldBankResearch(userText, input.signal);
                 research = {
                   sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                   warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
@@ -4719,6 +4725,7 @@ export function EntityCoreChat() {
                   structured,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
                   .filter(Boolean).join(" ");
                 await recordCapabilityProgress(
