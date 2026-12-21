@@ -1,48 +1,48 @@
 # DarkFinMo roadmap — verified current checkpoint — 21 December 2026
 
+## Verified checkpoint — 21 December 2026
+
 **Repository:** `mixmasti12-create/darkfinmo`  
-**GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).  
-**Verified live production:** Render deployment `dep-dckguj67bikc7385ro50`, exact commit `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, status `live`.  
-**Current main deployment:** `dep-dckguj67bikc7385ro50` for `27ed910` is confirmed `live` on the exact main SHA.  
-**Product:** Entity Core remains the intelligence platform and owner command surface inside the one existing DarkFinMo website.
+**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).  
+**Production service:** `darkfinmo-production`, Render service `srv-dc4l60e1egvs738s0r2g`, `main`, auto-deploy after checks pass.  
+**Verified live production:** Render deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`, confirmed 21 December 2026.
 
-## Verified mainline and release
+### Verified merged change
 
-- **PR #767 — first S3 single-shot runner:** merged as `512f5944f657b8abc06fe44445b8d047659e30cf`. It adds an explicitly invoked, at-most-one-task in-process orchestrator over injected services. It is not registered with the application runtime and is not a production worker.
-- **PR #770 — roadmap and workforce checkpoint:** merged as `b671deddb0f9a9b725284583206250f062776cf8`; documentation only.
-- **PR #771 — recovery/continuation documentation:** merged as `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`; documentation only. Render deployment `dep-dckgp6gn74is73a4atdg` is confirmed live on this exact SHA.
-- **PR #773 — UX Intelligence/Risk handoff validation fix:** merged as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. It aligns both components on one 20–5,000 character observation normalizer and adds tests. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. Render deployment `dep-dckguj67bikc7385ro50` was still building at checkpoint time.
-- Current main post-merge checks: DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser smoke [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android Companion [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
-- The production service tracks GitHub `main` and deploys after checks pass. The PR #773 deployment was still building at the earlier checkpoint observation; subsequent Render verification confirmed deployment `dep-dckguj67bikc7385ro50` live on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
+- **PR #775 — research cancellation propagation:** merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. Entity Core now forwards the parent AbortSignal through public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Abort errors are rethrown instead of being treated as normal provider failures.
+- **Post-merge checks on `0af11b6`:** DarkFinMo CI [50798430857](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430857), browser smoke [50798430854](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430854), real-source/Evolution qualification [50798430858](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430858), GitLab mirror [50798430933](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50798430933) and CircleCI all passed.
+- PR #775 exact head also passed its PR CI, browser smoke, signed-in owner-review acceptance, real-source/Evolution qualification and CircleCI. Android was not triggered because the PR changed no Android-workflow paths.
 
-## Current scheduler acceptance
+### Scheduler S0–S6 acceptance
 
 | Stage | Verified state |
 |---|---|
-| S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. Not durable or cross-process. |
-| S2 transaction contract | In main; database-agnostic serializable transaction interface, type contract and atomicity invariants. No real scheduler database adapter, schema or database conformance proof. |
-| S3 first runner slice | In main; manual single-shot, one task per call, injected in-process executor. No disposable sandbox, OS-level secret/filesystem/network/resource isolation or hard cancellation proof. |
-| S4 recovery/observability | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on main `27ed910`. It is read-only assessment and caller-supplied aggregate summarization only. Core tests/build/server smoke, browser smoke, Android and CircleCI passed on this head; isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded. |
-| S5 security/governance | Not accepted. Independent security/governance review is still required. |
-| S6 commissioning | Not started. A separate commissioning decision remains mandatory after all preceding gates. |
+| S0/S1 | Deterministic in-memory simulator and lifecycle tests are in main; not durable or cross-process. |
+| S2 | Database-agnostic serializable transaction contract is in main; no real scheduler DB adapter, schema/migration or database conformance proof. |
+| S3 | Manual single-shot runner is in main and invokes an injected in-process executor. It is not runtime-registered or production-enabled. Disposable process/workspace isolation, independent secret denial, OS-level filesystem/network/resource controls, forceful cancellation, artifact redaction/integrity and isolated fault injection remain open. |
+| S4 | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes current main `0af11b6` and is zero commits behind. It adds read-only recovery assessment and privacy-allowlisted observation aggregation only; no state mutation, durable telemetry, recovery executor or worker. Exact-head DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review or review thread is recorded. |
+| S5 | Independent security/governance review not accepted. |
+| S6 | Not started; separate commissioning decision remains mandatory. |
 
-S4 has been hardened with regressions for attempt-ceiling bypass across stale control epochs, checkpointed records without a versioned digest-bound pointer, and deadline/lease boundary validation. It does not mutate scheduler state, persist telemetry, perform recovery, register a worker, create timers, poll a queue or activate production scheduling.
+### Other open PR and governance findings
+
+- PR [#476](https://github.com/mixmasti12-create/darkfinmo/pull/476) is a stale branding proposal from 9 December. Its web/Android image blobs differ from the newer byte-identical artwork already in main; merging it unchanged would roll back those assets. Do not merge as-is. Restage any desired CSS-only treatment from current main and preserve the current artwork.
+- GitHub branch metadata reports `main` as `protected=false` with required status-check enforcement off. The successful checks above are verified evidence, but branch protection is not enforcing them. Treat this as a governance hardening item before increasing autonomy.
+
+### Execution order
+
+1. Obtain an independent review of PR #769; rerun its required checks on the final head. Do not self-approve or merge without the review gate.
+2. Complete S3 disposable execution isolation, secret denial, hard resource controls, forceful cancellation, artifact integrity/redaction and fault injection.
+3. Implement a real S2-compatible durable adapter with owner isolation, serializability, idempotency, fencing, migration and database-conformance evidence.
+4. Continue evidence-backed real-work acceptance for Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent.
+5. Establish enforced branch protection and required status checks.
+6. Keep final owner sign-in/verification as P9, after source-side engineering and automated acceptance.
+
+**Non-negotiable boundaries:** one existing DarkFinMo website; Entity Core remains the owner command surface; free/open-source/local-first; explicit permissions and independent Risk review; kindness and equal dignity; no paid fallback, brokerage, real-money or paper trading, self-granted permissions, unbounded specialist creation or uncommissioned background execution.
 
 ## Workforce priorities
 
-Entity Core remains one adaptive organization inside the existing website. The six canonical employees remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. Role identity and automated assignment coverage are not proof of real-work quality. Continue task-level acceptance with actual permitted work, evidence provenance, capability receipts, independent Risk findings, user-facing deliverables and failure/recovery cases. Evolution remains advisory and owner-triggered.
-
-## Next execution order
-
-1. Obtain an independent reviewer for PR #769. Exact-head DarkFinMo CI (including the isolated Agent OS Function package publish job), browser smoke, Android Companion and CircleCI pass on `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`; rerun all required checks if the head changes. Do not self-approve.
-2. Complete S3 disposable process/workspace, secret-denial, filesystem/network/resource isolation, hard cancellation and artifact-redaction/integrity gates.
-3. Build a real S2-compatible durable adapter only with owner isolation, serializability, idempotency, fencing, migration and database conformance/fault-injection evidence.
-4. Continue real-work acceptance across all six employees and the website's end-to-end task/tool/evidence path.
-5. Verify Render live on exact main before stating a release is deployed.
-6. Keep final owner sign-in/verification as P9, after source-side engineering and automated gates.
-
-**Hard boundaries:** one existing DarkFinMo website; Entity Core remains the command surface; free-first/open-source/local-first; kindness and equal dignity; explicit permissions and independent Risk review; no paid fallback, brokerage, real-money or paper trading, unbounded specialist creation, self-granted permissions, hosted workers or recurring jobs before qualification and commissioning.
-
+Entity Core remains one adaptive organization inside the existing website. The six permanent roles remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. Role identity and automated assignment coverage do not prove real-work quality. Continue task-level acceptance with permitted work, evidence provenance, capability receipts, independent Risk findings, useful owner-facing deliverables and failure/recovery cases. Evolution remains advisory and owner-triggered.
 
 ---
 

@@ -1,15 +1,14 @@
 # Digital Workforce work-unit status — verified current checkpoint — 21 December 2026
 
 **Repository:** `mixmasti12-create/darkfinmo`  
-**GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Verified live Render release:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` via `dep-dckguj67bikc7385ro50`.  
-**Latest main deployment:** `dep-dckguj67bikc7385ro50` is `live` for exact main `27ed910`.
+**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 ## Latest verified source work
 
-PR #773 merged the UX Intelligence/Risk Auditor shared-observation-normalizer fix as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. It resolves the mismatch where UX intake accepted 20–5,000 characters while the independent Risk audit rejected valid short observations. Its exact-head core, browser/workspace, Android and CircleCI checks passed; current-main core, browser, Android, mirror and CircleCI checks also passed.
+PR #775 merged research cancellation propagation as `0af11b6`. Public research, Finance & News, instrument search, World Bank retrieval and subsequent page reads receive the task cancellation signal; cancellation is no longer translated into an ordinary provider warning. Post-merge main CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed.
 
-PR #769 remains open as the S4 recovery/observability assessment at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main. Core test/build/server smoke, browser, Android and CircleCI passed on this head; the isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded.
+PR #769 is the S4 recovery/observability assessment at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current application-source main `0af11b6` and zero commits behind. It remains open. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI have all passed. No independent review or inline review thread is recorded.
 
 ## Scheduler work-unit state
 
@@ -17,14 +16,14 @@ PR #769 remains open as the S4 recovery/observability assessment at head `14eadd
 |---|---|---|
 | S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. | Not durable or cross-process. |
 | S2 durable transaction contract | In main; database-agnostic serializable transaction interface and invariants. | No real scheduler DB adapter, migration, database conformance, idempotency race test or durability proof. |
-| S3 single-shot runner | In main; manual one-task orchestration over injected in-process executor. | Disposable process/workspace, OS-level secret/filesystem/network isolation, hard budgets/cancellation, artifact redaction/integrity and isolated fault injection. |
-| S4 recovery/observability | PR #769 open at `14eadd0`; read-only classification and allowlisted aggregate summaries. Exact-head DarkFinMo CI (including isolated Agent OS Function package publish), browser smoke, Android Companion and CircleCI passed. | Obtain independent review before merge. No durable telemetry or actual recovery. |
-| S5 security/governance | Not accepted. | Independent security review and documented steward approval. |
+| S3 single-shot runner | In main; manual one-task orchestration over injected in-process executor. | Disposable process/workspace, OS-level secret/filesystem/network isolation, hard budgets and forceful cancellation, artifact redaction/integrity and isolated fault injection. |
+| S4 recovery/observability | PR #769 open at `0b9921d`; read-only recovery classification and allowlisted aggregate summaries. | Independent review before merge. Exact-head core CI, browser, Android and CircleCI pass. No durable telemetry or actual recovery. |
+| S5 security/governance | Not accepted. | Independent security review, enforced branch protection and documented steward approval. |
 | S6 commissioning | Not started. | Separate explicit commissioning after all prior gates. |
 
 ## Production/source truth
 
-Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys when checks pass. The prior deployment `dep-dckgp6gn74is73a4atdg` on `d4c64b6` was superseded. Current deployment `dep-dckguj67bikc7385ro50` is confirmed `live` on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
+Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys after checks pass. Deployment `dep-dckhiau7bikc7386nns0` is confirmed live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 No scheduler worker, production database binding, recurring schedule, queue poller, timer, paid service, hidden provider fallback, brokerage, real-money trading or paper-trading path is added or enabled. Owner sign-in remains final verification, not a prerequisite for independent source-side work.
 
