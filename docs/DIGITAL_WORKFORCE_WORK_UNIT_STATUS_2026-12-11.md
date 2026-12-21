@@ -2,14 +2,14 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Last verified live Render release:** `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d` via `dep-dckgp6gn74is73a4atdg`.  
-**Latest main deployment:** `dep-dckguj67bikc7385ro50` was `build_in_progress` for `27ed910` at checkpoint time.
+**Verified live Render release:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` via `dep-dckguj67bikc7385ro50`.  
+**Latest main deployment:** `dep-dckguj67bikc7385ro50` is `live` for exact main `27ed910`.
 
 ## Latest verified source work
 
 PR #773 merged the UX Intelligence/Risk Auditor shared-observation-normalizer fix as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. It resolves the mismatch where UX intake accepted 20–5,000 characters while the independent Risk audit rejected valid short observations. Its exact-head core, browser/workspace, Android and CircleCI checks passed; current-main core, browser, Android, mirror and CircleCI checks also passed.
 
-PR #769 remains open as the S4 recovery/observability assessment at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main. Core test/build/server smoke, browser, Android and CircleCI passed on this head; the isolated Agent OS package publication check was still running. No independent review submission or inline review thread is recorded.
+PR #769 remains open as the S4 recovery/observability assessment at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on current main. Core test/build/server smoke, browser, Android and CircleCI passed on this head; the isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded.
 
 ## Scheduler work-unit state
 
@@ -24,7 +24,7 @@ PR #769 remains open as the S4 recovery/observability assessment at head `14eadd
 
 ## Production/source truth
 
-Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys when checks pass. Last confirmed live deployment is `dep-dckgp6gn74is73a4atdg` on `d4c64b6`. Deployment `dep-dckguj67bikc7385ro50` for current main `27ed910` was still building at checkpoint time. Do not report the UX fix as deployed until that exact deployment is live.
+Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys when checks pass. Last confirmed live deployment is `dep-dckgp6gn74is73a4atdg` on `d4c64b6`. Deployment `dep-dckguj67bikc7385ro50` for current main `27ed910` is confirmed live on the exact main SHA.
 
 No scheduler worker, production database binding, recurring schedule, queue poller, timer, paid service, hidden provider fallback, brokerage, real-money trading or paper-trading path is added or enabled. Owner sign-in remains final verification, not a prerequisite for independent source-side work.
 
