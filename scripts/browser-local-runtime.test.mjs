@@ -47,9 +47,9 @@ test("Finance & News browser runtime uses Data Scout → source Risk → Quant �
   const risk = chat.slice(sourceRiskStart, quantRiskStart);
   const quantRisk = chat.slice(quantRiskStart, commanderStart);
   const commander = chat.slice(commanderStart, pipelineStart);
-  assert.ok(dataScout.includes("runPublicResearch(userText)"));
-  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
-  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes("runPublicResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText, input.signal)"));
   assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes('getSavedCheckpoint("public-search")'));
   assert.ok(dataScout.includes('getSavedCheckpoint("macro-data")'));
