@@ -19,15 +19,16 @@
 - **PR #763:** preserved the 6 December Render candidate audit as historical-only evidence.
 - **PR #764:** merged S2 database-agnostic durable scheduler transaction contract and type declarations. No real database adapter, schema/migration or worker.
 - **PR #766:** reconciled roadmap/checkpoints against verified main and the production deployment at that point.
-- **PR #767:** merged the isolated S3 single-shot scheduler runner, declarations and in-memory adapter tests as `512f5944f657b8abc06fe44445b8d047659e30cf`.
+- **PR #767:** merged the first S3 manual single-shot runner orchestration slice, declarations and in-memory adapter tests as `512f5944f657b8abc06fe44445b8d047659e30cf`.
 
 ### S0–S3 scheduler status and integration boundary
 
 - **S0/S1:** isolated in-memory lifecycle simulator and tests are in main.
 - **S2:** database-agnostic serializable transaction interface, method contracts and invariants are in main. There is no actual database adapter or proof of database durability/serializability.
-- **S3:** an exported, explicitly invoked runner processes at most one eligible task per call through injected ports. It checks pause/stop state, lease owner/expiry bounds, current task/control/cancellation fences, permission before private payload access and again before capability execution, task-envelope payload digest, execution budget, evidence references and the required digest-bound Risk Auditor receipt.
-- **S3 is not activated:** the runner is not registered in an application route/runtime and has no database binding, production store, real permission/review service binding, background worker, queue poller, timer loop, recurring schedule or automatic retry. Its tests use a small in-memory fixture. Receipt fields are validated, not cryptographically authenticated by this module; trusted identity, permission, Risk review and hard resource enforcement must come from separately verified services when integrated.
-- **S4–S6:** actual adapter/recovery and metrics, independent security/governance review, and commissioning remain outstanding. Do not describe this milestone as a durable or autonomous production scheduler.
+- **S3 initial implementation slice:** PR #767 added an exported, explicitly invoked runner that claims at most one eligible task per call. It checks pause/stop state, lease owner/expiry bounds, task/control/cancellation fences, owner/task/stage-bound permission decisions before private payload access and again before capability execution, payload digest, reported budget usage, evidence references and the required task/deliverable-bound Risk Auditor receipt. Its test adapter is in-memory only.
+- **S3 full acceptance remains open:** the design's complete S3 gate also requires a disposable isolated execution workspace, secret-denial proof, artifact redaction/integrity, executor-side hard resource ceilings and cancellation, and fault-injection evidence. The current module does not create or supervise a disposable workspace, authenticate injected adapters/services, cryptographically authenticate Risk receipts, enforce hard limits against an uncooperative executor, or provide artifact redaction. These are not proven by the in-memory tests or CI.
+- **S3 is not activated:** the runner is not registered in an application route/runtime, has no database binding or production store, no real permission/review service composition, and no worker, queue poller, timer loop, recurring schedule or automatic retry. It remains an isolated module only.
+- **S4–S6:** real adapter-backed recovery/metrics and restore testing, independent security/governance review, and commissioning remain outstanding. Do not describe the scheduler as durable or autonomous in production.
 
 The S3 module merge does not enable unrestricted specialist creation, hosted background execution or L3/L4 autonomy.
 
@@ -54,7 +55,7 @@ These automated checks do not prove database durability, hard cancellation of ar
 | P4 — six permanent employees | Canonical identities, ownership and cross-runtime role assignment are tested. Real owner-work quality for all six employees is not yet accepted. |
 | P5 — local-first model operation | Browser-local model progress and resource preflight are implemented. No physical Android/GPU qualification is claimed. |
 | P6 — Evolution | Remains owner-triggered, advisory and independently reviewed; synthetic checks do not prove measured learning improvement. |
-| P7 — persistence/security/recovery | S0/S1 simulator, S2 transaction contract and S3 isolated single-shot runner are in main. A real adapter, adapter conformance/fault-injection, recovery/metrics, authenticated service binding, independent security/governance and commissioning remain open. |
+| P7 — persistence/security/recovery | S0/S1 simulator, S2 transaction contract and the first S3 one-shot orchestration module are in main. Full S3 disposable-workspace/secret/artifact/resource-enforcement acceptance, a real DB adapter, adapter conformance/fault-injection, recovery/metrics, authenticated services, independent security/governance and commissioning remain open. |
 | P8 — finance-first proving domain and real-world adaptation | Finance remains the first proving domain, not the permanent capability boundary. |
 | P9 — final owner verification | Remains last, after independent implementation and automated gates. |
 
