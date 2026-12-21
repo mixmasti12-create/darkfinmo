@@ -184,8 +184,8 @@ function validateAuthorization(decision, envelope) {
     decisionId,
     evidenceRef,
     checkedAt,
-    grantedPermissions,
-    grantedTools,
+    grantedPermissions: Object.freeze(grantedPermissions),
+    grantedTools: Object.freeze(grantedTools),
   });
 }
 
@@ -263,7 +263,7 @@ function validateExecutionResult(result) {
   }
   const evidenceRefs = [...new Set(result.evidenceRefs.map((value) => requiredText(value, "evidence reference", 180)))];
   if (!evidenceRefs.length) fail("missing_evidence", "Execution must return at least one durable evidence reference.");
-  return Object.freeze({ deliverableDigest, evidenceRefs });
+  return Object.freeze({ deliverableDigest, evidenceRefs: Object.freeze(evidenceRefs) });
 }
 
 function validateRiskReceipt(receipt, record, deliverableDigest) {
@@ -353,7 +353,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       return Object.freeze({ controlState: Object.freeze({ ...control }), claim: null, idleReason: "no_eligible_task" });
     }
     const record = assertRecord(selected.record, "claimed task record");
-    const lease = assertLease(record, selected.lease);
+    const lease = Object.freeze({ ...assertLease(record, selected.lease) });
     if (lease.controlEpoch !== control.controlEpoch) {
       fail("adapter_contract_violation", "Claim lease does not carry the transaction's current control epoch.");
     }
@@ -422,16 +422,25 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     record = runningRecord;
 
     phase = "execute";
+    const executionRecord = Object.freeze({
+      ...record,
+      capabilityIds: Object.freeze([...record.capabilityIds]),
+      permissionCeiling: Object.freeze([...record.permissionCeiling]),
+      toolAllowlist: Object.freeze([...record.toolAllowlist]),
+      evidenceRequirementIds: Object.freeze([...record.evidenceRequirementIds]),
+      budget: Object.freeze({ ...record.budget }),
+      lease: record.lease ? Object.freeze({ ...record.lease }) : null,
+    });
     const execution = await awaitWithAbort(execute(Object.freeze({
-      record,
+      record: executionRecord,
       payload,
       authority,
-      budget: record.budget,
+      budget: executionRecord.budget,
       signal,
     })), signal);
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
     const output = validateExecutionResult(execution);
-    const completionEvidenceRefs = [...new Set([...output.evidenceRefs, authority.evidenceRef])];
+    const completionEvidenceRefs = Object.freeze([...new Set([...output.evidenceRefs, authority.evidenceRef])]);
 
     let reviewReceipt;
     if (record.requiresRiskReview) {
