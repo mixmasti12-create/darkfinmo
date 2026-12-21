@@ -2,7 +2,7 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Render deployment:** `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`; previous confirmed live SHA: `eec42e99ab43a634b07b556f1e9566938a3ba9da`.
+**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 ## Latest verified source work
 
@@ -23,7 +23,7 @@ PR #769 is the S4 recovery/observability assessment at exact head `0b9921d8dab80
 
 ## Production/source truth
 
-Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys after checks pass. Current deployment `dep-dckhiau7bikc7386nns0` is still updating the application-source SHA `0af11b6`; previous confirmed live deployment is `dep-dckh6ign74is73a4uj50` on `eec42e9`. Recheck exact deployment status before claiming the new release live.
+Render production service `darkfinmo-production` tracks GitHub `main` and auto-deploys after checks pass. Deployment `dep-dckhiau7bikc7386nns0` is confirmed live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
 
 No scheduler worker, production database binding, recurring schedule, queue poller, timer, paid service, hidden provider fallback, brokerage, real-money trading or paper-trading path is added or enabled. Owner sign-in remains final verification, not a prerequisite for independent source-side work.
 
