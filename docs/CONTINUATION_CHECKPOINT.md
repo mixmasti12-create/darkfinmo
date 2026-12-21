@@ -612,3 +612,24 @@ Older `UNIVERSAL_ENTITY_CORE_BUILD_CHECKPOINT.md` and `RECOVERY.md` remain histo
 - **Owner gate:** P9 remains last. No production sign-in or owner-operated acceptance has been performed as part of this checkpoint.
 
 This update records verified engineering state at the stated observation time. Re-query GitHub and Render before the next merge or any deployment claim.
+
+## Current verified continuation update — 22 December 2026 (scheduler S2/S3/S4)
+
+This update supersedes older continuation snapshots below for the repository, open scheduler PR and production deployment state. Re-query live sources before the next merge or deployment.
+
+- **GitHub main:** `126db62409ba90addc6384f72e9b0ad66e7a2453`.
+- **Production:** Render service `darkfinmo-production` is live on that exact main SHA, deployment `dep-dckpe57b9u1s73fcuie0`. The existing free Singapore web service remains on its existing configuration; no Render settings or manual deployment were changed in this work.
+- **Main checks:** DarkFinMo CI run `50900167324`, GitLab backup mirror run `50900167323`, and CircleCI `ci/circleci: verify` passed on the current main commit.
+- **S3 — PR #780:** [Linux scheduler OS sandbox](https://github.com/mixmasti12-create/darkfinmo/pull/780) is open and remains a draft. Actual current head `ed4fb1786d976488c02aaf7caf480309662d5bdf`, based on current main. Exact-head PR qualification passed: Linux sandbox `50900443076`, DarkFinMo CI `50900442896`, browser/workspace smoke `50900442885`, Android Companion `50900442932`, and CircleCI. The isolated Linux test job completed all steps successfully. The current implementation covers per-task cgroup v2 memory/swap/PID/CPU limits, OOM/PID/CPU fault tests, namespace isolation, seccomp denylist hardening, deadline/cancellation termination, and structured artifact receipts. It is still not production-host qualified; it has no real durable artifact backend/atomic evidence writer and is not integrated with a durable scheduler adapter or production worker. Seccomp remains a denylist, not a VM or complete syscall allowlist.
+- **S4 — PR #769:** [recovery and observability primitives](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open and not a draft. Actual current head `eae16b378704dbbba1890b52ef4a6e1b2493046d`, based on current main. Exact-head DarkFinMo CI `50900420177`, browser/workspace smoke `50900419705`, Android Companion `50900420153`, push CI `50900407485`, and CircleCI passed. It remains a pure read-only recovery assessment and aggregate projection: no durable telemetry, queue mutation, recovery execution, worker, timer or queue poller is added.
+- **Review gate:** neither PR has a submitted review, inline review thread or requested reviewer. Do not self-approve or merge them. GitHub rulesets query returned an empty list; branch-protection inspection was denied by the active integration, so required branch-protection settings could not be independently verified.
+- **S2 — durable database adapter:** the current production Neon branch `br-withered-dust-big1cizz` contains the existing canonical Entity Core task/event/checkpoint/execution-claim primitives, but no scheduler-specific durable control/event/checkpoint schema or scheduler transaction adapter. S2 remains contract-only; no scheduler migration or real database conformance proof is present.
+- **Validation environment blocker:** creating a fresh Neon clone from current main was rejected with `branches limit exceeded`. The existing migration rehearsal branch `br-mute-cake-bibenjqk` derives from the production branch at 10 December 2026 18:21 UTC and is not a current-main validation clone. No branch was created, no SQL/DDL was applied, and production data/schema were not changed. S2 database conformance must resume only in a genuinely isolated current-schema validation environment.
+- **Autonomy boundary:** no production scheduler, queue poller, background worker, recurring task, or L3/L4 autonomy was activated. S5 independent security/governance review and S6 explicit commissioning remain separate gates. Final owner sign-in/verification remains P9.
+
+## Next dependency-ready work
+
+1. Obtain an isolated validation database derived from current production schema without deleting or repurposing existing Neon branches; implement and test the real S2 transactional adapter, migrations, owner isolation, serializable transactions, idempotency, fencing and crash/concurrency conformance there.
+2. Complete the S3 real artifact/evidence backend and production-host qualification, then independent security review.
+3. Bind S4 recovery/observability to the durable adapter and fault-inject restart, stale lease, cancellation, duplicate delivery, stop/pause and restore paths.
+4. Keep PR #780 and PR #769 unmerged until independent review and their remaining acceptance evidence are complete.
