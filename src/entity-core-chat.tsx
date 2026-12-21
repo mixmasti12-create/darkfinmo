@@ -5985,7 +5985,7 @@ export function EntityCoreChat() {
         } else {
           await recordCapabilityProgress("public-search", "data-scout", "public-search", "Data Scout is searching public sources.");
           try {
-            research = await runPublicResearch(userText, input.signal);
+            research = await runPublicResearch(userText);
             await recordCapabilityProgress(
               "public-search", "data-scout", "public-search",
               "Data Scout collected " + research.sources.length + " public source lead(s).",
