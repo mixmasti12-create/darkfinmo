@@ -1,6 +1,5 @@
 import {
-  ENTITY_EXPERIENCE_REVIEW_MAX_CHARS,
-  ENTITY_EXPERIENCE_REVIEW_MIN_CHARS,
+  normalizeEntityExperienceObservation,
   reviewFirstPartyExperience,
 } from "./entity-core-experience-review.ts";
 
@@ -25,9 +24,13 @@ function sameJson(left, right) {
 export function verifyEntityCoreExperienceReview(observation, report) {
   const checks = [];
   const add = (checkId, passed) => checks.push({ checkId, status: passed ? "passed" : "failed" });
-  const observationValid = typeof observation === "string"
-    && observation.trim().length >= ENTITY_EXPERIENCE_REVIEW_MIN_CHARS
-    && observation.length <= ENTITY_EXPERIENCE_REVIEW_MAX_CHARS;
+  let normalizedObservation = null;
+  try {
+    normalizedObservation = normalizeEntityExperienceObservation(observation);
+  } catch {
+    normalizedObservation = null;
+  }
+  const observationValid = normalizedObservation !== null;
   add("source_observation_valid", observationValid);
 
   const reportObject = report && typeof report === "object" && !Array.isArray(report);
@@ -39,7 +42,7 @@ export function verifyEntityCoreExperienceReview(observation, report) {
 
   let expected = null;
   if (observationValid && timestampValid) {
-    try { expected = reviewFirstPartyExperience(observation, timestamp); } catch { expected = null; }
+    try { expected = reviewFirstPartyExperience(normalizedObservation, timestamp); } catch { expected = null; }
   }
   const metadataMatches = Boolean(expected && reportObject
     && report.reviewType === expected.reviewType
