@@ -137,6 +137,36 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /Risk Auditor provenance review \(metadata checks only; source claims remain unverified\)/);
 });
 
+test("Entity Core forwards task cancellation through public, finance and technical research", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const publicStart = chat.indexOf("const executePublicResearchCapability = async");
+  const publicEnd = chat.indexOf("const executePublicResearchRiskAuditCapability = async", publicStart);
+  const financeStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
+  const financeEnd = chat.indexOf("const executeFinanceNewsQuantCapability = async", financeStart);
+  const codingStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const codingEnd = chat.indexOf("const executePublicResearchCapability = async", codingStart);
+  assert.ok(publicStart >= 0 && publicEnd > publicStart, "public research must remain a distinct executor");
+  assert.ok(financeStart >= 0 && financeEnd > financeStart, "Finance & News Data Scout must remain a distinct executor");
+  assert.ok(codingStart >= 0 && codingEnd > codingStart, "technical research must remain inside Commander coding assistance");
+  const publicHandler = chat.slice(publicStart, publicEnd);
+  const financeHandler = chat.slice(financeStart, financeEnd);
+  const codingHandler = chat.slice(codingStart, codingEnd);
+
+  assert.match(publicHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runStockIntelligenceResearch\(userText, input\.signal\)/);
+  assert.match(codingHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(publicHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+  assert.match(financeHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+  assert.match(codingHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+
+  assert.match(chat, /async function runPublicResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
+  assert.match(chat, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
+});
+
 test("coding assistance owns code generation and optional public technical research", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
