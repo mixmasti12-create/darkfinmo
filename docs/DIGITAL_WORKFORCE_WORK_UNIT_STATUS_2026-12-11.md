@@ -1,47 +1,70 @@
-# Digital Workforce work-unit status — verified mainline checkpoint — 16 December 2026
+# Digital Workforce work-unit status — verified current checkpoint — 21 December 2026
 
 **Document:** `docs/DIGITAL_WORKFORCE_WORK_UNIT_STATUS_2026-12-11.md`
 **Repository:** `mixmasti12-create/darkfinmo`
-**Verified GitHub main at this checkpoint:** `2610b0f97b13ba8fefa96247b95876be3a7b008e`
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint updates the 16 December status; earlier dated sections below are retained as history.
+**Verified GitHub main:** `8bbb2d9e974acf801d293c0813701d84305c3c69` (merge commit for PR #755, 21 December 2026).
+**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint supersedes the former 16 December status above the historical separator; older dated records remain below.
 
-## Merged implementation since the 15 December checkpoint
+## Mainline changes since the 16 December checkpoint
 
-- **PR #697 — task-scoped specialist persistence:** merged as `33c961b03d11075076934ce850f99f5c0561a31a`. Adds the bounded owner-bound specialist registry, task/trace/run lineage, durable invocation reservations and tool receipts, and task-ephemeral private memory/workspace with retirement and purge.
-- **PR #700 — Universal Agent owner identity:** merged as `e596042a6a5f2c4560102df1553bee382f9af3fe`. Propagates the authenticated canonical owner account into root and child Universal Agent task envelopes.
-- **PR #701 — specialist host-adapter exposure:** merged as `ee1c8f7d2d29a18153abea90e03ea963d38a8d55`. Exposes owner-bound specialist persistence through the existing Universal Agent capability dispatcher.
-- **PR #702 — durable specialist Risk review receipts:** merged as `8f84b1058c9cfd1a2255f45d0b82680d2353aa7b`. Adds persisted pass/fail reviews bound to the specialist, task/run, exact deliverable digest and successful tool receipts.
-- **PR #704 — bounded dynamic researcher dispatch from Entity Core chat:** merged as `2610b0f97b13ba8fefa96247b95876be3a7b008e`. Connects the reviewed specialist factory and runtime bridge to Commander in the existing Entity Core chat. A signed-in, non-finance deep-research request creates one temporary researcher from the reviewed template, uses one permitted read-only public-search invocation, receives a persisted Risk integrity review, participates in Commander synthesis and report review, then has its runtime binding revoked and both private stores purged. The six permanent employees remain unchanged.
+- **PR #705 — dynamic-specialist owner cancellation acceptance:** merged 16 December. Browser acceptance covers owner cancellation during a specialist invocation, task closeout, runtime revocation, private-store cleanup and reload recovery.
+- **PR #734 — expired specialist result fencing:** merged 20 December. Late tool results are rejected after specialist expiry.
+- **PR #742 — specialist-expiry Chromium acceptance:** merged 20 December.
+- **PR #744 — independent specialist Risk-veto Chromium acceptance:** merged 20 December.
+- **PR #746 — retired executor fencing:** merged 20 December. Stale runtime executors are fenced after specialist retirement.
+- **PR #747 — retired executor revocation and repeat-closeout acceptance:** merged 20 December.
+- **PR #748 — account-switch cleanup:** merged 20 December. Temporary specialists are purged when the active owner account changes.
+- **PR #751 — six-role runtime assignment coverage:** merged as `18079a4f0f828735a7904b1d6ca03437c1db0a28`. Adds explicit role-owned runtime-path coverage across Node, Browser and Entity Core; this is assignment acceptance, not full real-work acceptance for every role.
+- **PR #752 — privacy-minimal device capability profiling:** merged as `f756b06cb61645f0e8b822a9e2ca93b24967f01f`. Adds typed privacy-minimal browser capability observations and Chromium qualification; it does not establish physical device or GPU readiness.
+- **PR #753 — bounded targeted research requests:** merged as `75933241414cf6a3a6eaa97a06c305ac012f87a6`. Adds a 15-second default request deadline, a 60-second maximum and aborts stalled same-origin fetches.
+- **PR #754 — AI acronym intent routing:** merged as `bed2da259b3e32deb0b25afa06593856bcec0889`. Prevents common AI/cloud/platform acronyms from being treated as issuer tickers while preserving explicit research intent.
+- **PR #755 — browser-local model progress and resource preflight:** merged as `8bbb2d9e974acf801d293c0813701d84305c3c69`. Shows model-load progress/error, uses pinned artifact sizes and origin-storage preflight, gates large downloads on consent and keeps GPU headroom/runtime overhead explicitly unknown.
 
-## Current verification state
+These changes extend the bounded website-native organization. They do not enable unrestricted specialist creation, hosted recurring workers or L3/L4 autonomy.
 
-Verified GitHub `main` is `2610b0f97b13ba8fefa96247b95876be3a7b008e` (PR #704 merge commit). The post-merge workflows on this exact SHA all passed:
+## Verification on the exact current main SHA
 
-- DarkFinMo CI run [49863507425](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49863507425): TypeScript, repository tests, production build, built-server/API smoke, full browser regression and isolated Agent OS Function bundle validation.
-- Entity Core real-source mission and Evolution qualification run [49863507458](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49863507458).
-- Data Studio / ML Workbench / Scientist Lab / Forecast Intelligence browser smoke run [49863507390].
-- Android companion build run [49863507515].
-- GitLab backup mirror run [49863507507] and CircleCI `ci/circleci: verify` both passed.
+Each implementation PR #751–#755 passed its exact-head GitHub Actions checks and CircleCI before merge. The combined post-merge verification for `8bbb2d9e974acf801d293c0813701d84305c3c69` is **still running** at this checkpoint:
 
-The real-source workflow includes a successful signed-in temporary-specialist browser mission, but the public-search and Evolution inference content in that acceptance is synthetic. It is not evidence of claim truth, publisher authenticity, source independence or real model quality.
+- DarkFinMo CI — run [50770428784](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428784): in progress.
+- Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence browser smoke — run [50770428753](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428753): in progress.
+- Entity Core real-source mission and Evolution review qualification — run [50770428633](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428633): in progress.
+- GitLab backup mirror — run [50770428764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50770428764): pending.
+- CircleCI `ci/circleci: verify`: pending on this exact main SHA.
+
+Pre-merge green checks do not substitute for these post-merge results. Synthetic local-model or Evolution outputs remain synthetic; tests do not prove factual truth, publisher authenticity, source independence, live model quality, physical-device compatibility or human owner acceptance.
+
+## Current acceptance state and next work
+
+| Stage | State at this checkpoint |
+|---|---|
+| P0 — useful chat results and bounded search | The request deadline and AI-acronym routing fixes are now in main. Search results remain unverified leads until original-source checks. |
+| P1 — free-first research | Public-source discovery/provenance path exists. No paid search provider or mandatory API key is introduced. |
+| P2 — governed intelligence/runtime | Entity Core and Universal Agent Runtime remain the shared command/execution path; continue role/task-specific acceptance and recovery. |
+| P3 — dynamic specialists | Website-native bounded researcher dispatch is merged. Owner cancellation, expiry, Risk veto, retired-executor fencing/revocation and account-switch cleanup have automated coverage. |
+| P4 — six permanent employees | Canonical roles and capability assignments exist. PR #751's cross-runtime assignment test is in main; real owner-work quality for every role is not yet accepted. |
+| P5 — local-first model operation | Shared browser-model progress and resource preflight are in main. Storage estimates are not GPU-memory or physical-device guarantees. |
+| P6 — Evolution | Remains owner-triggered, advisory and independently reviewed. Synthetic tests are not measured learning improvement. |
+| P7 — persistence/security/recovery | Specialist lifecycle and account-isolation checks have expanded. Physical power-loss and second-device recovery remain unverified. |
+| P8 — finance-first proving domain plus real-world adaptation | Finance & News and a non-finance dynamic-research path exist; final real owner-operated end-to-end proof remains pending. |
+| P9 — final owner verification | Deliberately deferred until source-side work and automated checks are complete. |
 
 ## Production deployment evidence
 
-The existing Free Singapore Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) remains on `main`, one instance, `autoDeploy=yes`, and `autoDeployTrigger=checksPass`. Render deployment [`dep-dchcuuu8bjmc7381op6g`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dchcuuu8bjmc7381op6g) is confirmed **live** on exact commit `2610b0f97b13ba8fefa96247b95876be3a7b008e`. Its build succeeded and the Render deployment API reports `status: live`.
+**Current production deployment is not verified in this checkpoint.** The Render connector has no selected workspace. This run did not select a workspace or query a deployment from an assumed one. The 16 December deployment record retained below is historical and does not prove production serves `8bbb2d9e974acf801d293c0813701d84305c3c69`. Do not claim this main SHA is live until the correct Render workspace is selected and the exact deployment commit/status is checked.
 
-Production website: https://darkfinmo-production.onrender.com
+Production settings, secrets, database state, permissions, paid services, workers and manual deployments were not changed.
 
-## Acceptance state and next implementation
+## Next execution
 
-P0 answer-first chat and bounded free/public search remain in place. P3 dynamic specialist creation now has its first accepted website-native Commander/chat path: one reviewed temporary researcher can be created for an explicitly requested non-finance deep-research mission, run inside the Universal Agent Runtime with exact owner/task/trace/run binding, receive a persisted Risk review, and be revoked/retired with both ephemeral stores purged.
+1. Complete post-merge GitHub Actions, GitLab mirror and CircleCI checks on `8bbb2d9e974acf801d293c0813701d84305c3c69`.
+2. Continue P4 real task/tool/evidence/review acceptance for all six employees, keeping synthetic and human-run evidence separate.
+3. Continue local model physical-device validation without paid fallback or automatic model assignment.
+4. Recheck Render only after the correct workspace is explicitly selected.
+5. Keep owner sign-in and owner-operated P9 acceptance last.
 
-**P3 remains incomplete.** Existing unit coverage exercises owner changes, expiry/wall-time limits, Risk veto, in-flight fencing, exact purge receipts and idempotent retirement. Live chat-level negative-path acceptance is still needed for owner cancellation during an in-flight specialist invocation, account switching, expiry/timeout, failed Risk review, reload/recovery and duplicate closeout.
+**Hard boundaries:** one existing DarkFinMo website; preserve Entity Core, Universal Agent Runtime, Business Capability Layer and runtime-owned stores; no paid fallback, broker/trading or paper trading; no unbounded specialist creation; no self-granted permissions; no hosted workers or recurring jobs until separately qualified and commissioned.
 
-- **PR #705 — owner cancellation of a dynamic specialist:** open on branch `test/entity-core-specialist-cancellation-acceptance-20261216`. It adds a signed-in browser mission that cancels the task while the specialist's single supplementary search is in flight, then verifies terminal cancellation, specialist retirement, runtime revocation, private-store purge and same-profile reload recovery. Exact-head GitHub Actions and CircleCI are pending.
-- After the negative-path acceptance, continue P4: make the six permanent employees operational as a coordinated team, using real task/tool/evidence/review receipts and role × task × runtime acceptance rather than profiles or synthetic demos alone.
-- Keep Evolution owner-triggered and advisory. The signed-in owner production session remains a final acceptance gate. L3/L4 autonomy, hosted workers and recurring schedules remain uncommissioned.
-
-No separate Entity Core application, paid fallback, unlimited agent spawning, real-money trading or paper-trading workflow is introduced.
 
 ---
 

@@ -1,12 +1,25 @@
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
-**Checkpoint:** 11 December 2026  
-**Product identity:** Finance-first, governed AI-operated digital organization
+**Original charter baseline:** 11 December 2026  
+**Latest strategic direction update:** 21 December 2026
+**Product identity:** Adaptive governed AI organization; Finance is the first proving domain, not an exclusive product boundary.
+
+## Strategic direction update — 21 December 2026
+
+This update supersedes conflicting older finance-only or finance-first scope language below. DarkFinMo remains one existing website and one governed AI organization; it does not become a set of separate apps or independent employee chatbots.
+
+The strategic progression is **Digital Workforce → Autonomous Departments → Governed AI Organization**. Entity Core is the central intelligence and command surface through which the owner and the organization communicate, plan, assign work, compose capabilities, inspect evidence, monitor progress and govern employees. The Universal Agent Runtime remains the governed execution/coordination layer; Node Agent OS, Browser Agent OS and Entity Core retain distinct identities, stores, permissions and private-memory boundaries.
+
+Finance is the initial proving domain, not the permanent limit of the organization. Entity Core must adapt to real-world tasks by selecting existing capabilities and, where there is a genuine skill gap, creating a bounded temporary specialist from a reviewed role template. A specialist must have a scoped mandate, permitted tools, its own execution identity and task/run lineage, an isolated task-scoped workspace/memory, a supervisor, independent reviewer, resource/time limits and expiry. The six canonical employees remain permanent; temporary specialists cannot impersonate them, self-expand permissions or spawn unbounded descendants.
+
+**Kindness is foundational to the operating ethic, not a cosmetic tone.** Treat people, cultures and future forms of intelligence with dignity. Do not discriminate or stereotype. Apply consistent standards fairly while accounting for relevant individual circumstances. Evaluate this through policy review, representative tests and bias evaluations; no model output or synthetic test alone proves fairness. Kindness does not remove the need for evidence, boundaries, honest uncertainty or accountability.
+
+The owner remains the final governance authority for high-impact actions, production changes, external side effects and commissioning. Owner sign-in and real owner-operated acceptance are deliberately the final acceptance phase; they must not block independent implementation, source inspection, unit tests, mocked-auth browser tests or offline verification.
 
 ## 1. Strategic principle
 
-DarkFinMo is to evolve from an AI-powered finance application into an AI-operated digital organization: a coordinated Digital Workforce whose agents take bounded responsibility for real jobs, operate permitted systems, collaborate, produce verifiable deliverables and improve through evaluated evidence.
+DarkFinMo is an adaptive, AI-operated digital organization: a coordinated Digital Workforce whose agents take bounded responsibility for real jobs, compose permitted capabilities, collaborate across task domains, produce verifiable deliverables and improve through evaluated evidence. Finance remains the first proving domain; the shared organization and governance model is designed to support other real-world domains.
 
 An agent is not operational merely because it can describe a job, has a persona, exposes a tool manifest or completes a synthetic demonstration. It is operational only when it:
 
@@ -76,7 +89,7 @@ For each business workflow, the acceptance test must prove the actual task-to-to
 
 ## 6. Business Capability Layer
 
-DarkFinMo remains finance-first. The initial capability portfolio is:
+Finance is the first proving domain, not the permanent product boundary. The Business Capability Layer must support additional real-world task domains through reviewed, least-privilege capabilities while preserving the same task, evidence, permission and independent-review contracts. The initial capability portfolio is:
 
 | Capability area | Initial operational scope |
 |---|---|
@@ -89,7 +102,7 @@ DarkFinMo remains finance-first. The initial capability portfolio is:
 | Operations and monitoring | Service health inspection, bounded incident diagnosis, audit trails and owner-facing status reports |
 | Customer operations | A future capability only; no customer-facing action authority is implied by this roadmap |
 
-Non-finance capabilities may be added as governed adapters once the finance-first foundation is reliable. They must not silently broaden the platform's product identity, data access or permissions.
+Non-finance capabilities should be added or composed when real-world task needs justify them, using reviewed adapters and the same least-privilege, evidence, independent-review and approval standards. A new domain must not silently broaden data access or permissions.
 
 Each capability must declare inputs, tools, output schema, evidence requirements, independent verifier, execution budget, retry policy, approval tier, failure states and measurable success criteria.
 
