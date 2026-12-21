@@ -4,7 +4,6 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation reconciliation).  
-**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
 **Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).  
 **Production service:** `darkfinmo-production`, Render service `srv-dc4l60e1egvs738s0r2g`, `main`, auto-deploy after checks pass.  
 **Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
