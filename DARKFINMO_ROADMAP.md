@@ -1,78 +1,47 @@
 # DarkFinMo roadmap — verified current checkpoint — 21 December 2026
 
 **Repository:** `mixmasti12-create/darkfinmo`  
-**Verified GitHub main:** `512f5944f657b8abc06fe44445b8d047659e30cf` (PR #767 merge commit, 21 December 2026).  
-**Product:** Entity Core inside the existing DarkFinMo website. This checkpoint supersedes the previous current-status block; dated records below remain preserved as history.
+**GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).  
+**Verified live production:** Render deployment `dep-dckguj67bikc7385ro50`, exact commit `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, status `live`.  
+**Current main deployment:** `dep-dckguj67bikc7385ro50` for `27ed910` is confirmed `live` on the exact main SHA.  
+**Product:** Entity Core remains the intelligence platform and owner command surface inside the one existing DarkFinMo website.
 
-## Verified mainline since the previous checkpoint
+## Verified mainline and release
 
-- **PR #766 — roadmap and checkpoint reconciliation:** merged as `698160f6300831a181652f1012e8526c818d4e27`.
-- **PR #767 — S3 single-shot scheduler runner:** merged as `512f5944f657b8abc06fe44445b8d047659e30cf`. It adds a manually invoked, at-most-one-task orchestration function over injected adapter, authorization, payload, executor and optional Risk-review services. It does not bind a durable adapter or activate a worker.
-- The prior S2 durable transaction contract remains in main. No database driver, schema migration, real persistence adapter or production scheduler registration has been added.
+- **PR #767 — first S3 single-shot runner:** merged as `512f5944f657b8abc06fe44445b8d047659e30cf`. It adds an explicitly invoked, at-most-one-task in-process orchestrator over injected services. It is not registered with the application runtime and is not a production worker.
+- **PR #770 — roadmap and workforce checkpoint:** merged as `b671deddb0f9a9b725284583206250f062776cf8`; documentation only.
+- **PR #771 — recovery/continuation documentation:** merged as `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`; documentation only. Render deployment `dep-dckgp6gn74is73a4atdg` is confirmed live on this exact SHA.
+- **PR #773 — UX Intelligence/Risk handoff validation fix:** merged as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. It aligns both components on one 20–5,000 character observation normalizer and adds tests. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. Render deployment `dep-dckguj67bikc7385ro50` was still building at checkpoint time.
+- Current main post-merge checks: DarkFinMo CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser smoke [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android Companion [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368), and CircleCI passed.
+- The production service tracks GitHub `main` and deploys after checks pass. The PR #773 deployment was still building at the earlier checkpoint observation; subsequent Render verification confirmed deployment `dep-dckguj67bikc7385ro50` live on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
 
-These changes extend the website-native Entity Core / Universal Agent Runtime control plane. They do not enable unattended departments or L3/L4 autonomy.
-
-## Exact-head and post-merge verification
-
-PR #767 exact head `38c3badb4dbab368faed54ffc874b5a5236111fc` passed:
-- DarkFinMo CI run [50782395102](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50782395102).
-- Browser smoke run [50782395149](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50782395149).
-- Android Companion run [50782395165](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50782395165).
-- CircleCI `ci/circleci: verify`.
-
-Post-merge main `512f5944f657b8abc06fe44445b8d047659e30cf` passed:
-- DarkFinMo CI run [50783140048](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783140048), including typecheck, repository tests, production build, built-server/API smoke and full browser regression.
-- Browser smoke run [50783139867](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139867).
-- Android Companion run [50783139999](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139999).
-- GitLab backup mirror run [50783139921](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139921).
-- CircleCI `ci/circleci: verify`.
-
-These are automated software checks. They do not prove physical-device compatibility, database durability, isolated process execution, model factual quality, production data recovery or owner acceptance.
-
-## Current acceptance state
+## Current scheduler acceptance
 
 | Stage | Verified state |
 |---|---|
-| P0 — useful chat results and bounded search | Bounded research timeouts and intent routing are in main. Real owner-task usefulness acceptance remains open. |
-| P1 — free-first research | Public-source discovery, source identity summaries and strict timestamp handling are in main. Identity labels do not prove publisher authenticity, truth or independence. |
-| P2 — governed intelligence/runtime | Entity Core, Universal Agent Runtime and Business Capability Layer remain the shared website-native path. Task/tool/evidence quality and recovery acceptance continue. |
-| P3 — dynamic specialists | Scoped specialist creation, cancellation/expiry, Risk veto, executor fencing and account isolation have automated coverage. Real task quality and complete operational acceptance remain open. |
-| P4 — six permanent employees | Canonical roles and cross-runtime assignment coverage are in main. Role assignment is not proof that all six independently deliver high-quality real work. |
-| P5 — local-first model operation | Browser-local model integration and resource preflight are in main. Browser profiling is not physical Android/GPU qualification. |
-| P6 — Evolution | Remains advisory, owner-triggered and independently reviewed. Synthetic tests do not prove measured improvement or self-authorized changes. |
-| P7 — persistence/security/recovery | S0/S1 simulator and S2 contract are in main; S3 orchestration module is merged. Actual durable adapter, disposable isolation, adapter conformance/fault injection, measured recovery/observability, independent security/governance and commissioning remain open. |
-| P8 — finance-first proving domain plus real-world adaptation | Finance remains the initial proving domain, not the permanent scope. Full owner-operated end-to-end acceptance remains open. |
-| P9 — final owner verification | Deliberately last. Do not make final owner sign-in a blocker for independent source-side engineering and automated validation. |
+| S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. Not durable or cross-process. |
+| S2 transaction contract | In main; database-agnostic serializable transaction interface, type contract and atomicity invariants. No real scheduler database adapter, schema or database conformance proof. |
+| S3 first runner slice | In main; manual single-shot, one task per call, injected in-process executor. No disposable sandbox, OS-level secret/filesystem/network/resource isolation or hard cancellation proof. |
+| S4 recovery/observability | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based directly on main `27ed910`. It is read-only assessment and caller-supplied aggregate summarization only. Core tests/build/server smoke, browser smoke, Android and CircleCI passed on this head; isolated Agent OS package publication passed. No independent review submission or inline review thread is recorded. |
+| S5 security/governance | Not accepted. Independent security/governance review is still required. |
+| S6 commissioning | Not started. A separate commissioning decision remains mandatory after all preceding gates. |
 
-## Scheduler implementation boundary
+S4 has been hardened with regressions for attempt-ceiling bypass across stale control epochs, checkpointed records without a versioned digest-bound pointer, and deadline/lease boundary validation. It does not mutate scheduler state, persist telemetry, perform recovery, register a worker, create timers, poll a queue or activate production scheduling.
 
-- **S0/S1 — complete as an isolated simulator:** the deterministic in-memory state machine covers owner-scoped idempotency, lease/fencing, checkpoint references, cancellation, pause/stop, expiry, priority aging and Risk-bound completion. It is not durable or cross-process.
-- **S2 — contract complete:** the database-agnostic transaction interface defines serializable atomic operations and invariants. The interface validates shape only; it does not prove that a database implements those guarantees.
-- **S3 — orchestration module merged, isolation gate still open:** PR [#767](https://github.com/mixmasti12-create/darkfinmo/pull/767) adds the single-shot runner, permission rechecks, pointer digest verification, usage checks, evidence/Risk receipt checks and fenced completion. It has no production adapter or runtime binding. The injected executor runs in-process; a disposable process/workspace, verified secret denial, artifact redaction and isolated-runner fault tests from the design specification are not yet accepted. Do not describe the full S3 isolation gate as complete.
-- **S4 — recovery/observability primitives under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `487493feaa498c0ca11525dd39fa4619571c66df`, adds a read-only owner-scoped recovery assessment and allowlisted aggregate metrics. It classifies expired running work as requiring side-effect reconciliation instead of automatic retry. It does not mutate or recover records, persist telemetry, measure live operations, or activate a worker. It is not merged or accepted at this checkpoint.
-- **S5/S6 — not started:** independent security/governance review and a separate commissioning decision remain mandatory.
+## Workforce priorities
 
-No scheduler worker, timer, queue poller, recurring schedule, automatic retry loop, durable store binding, production migration or hosted execution is enabled.
+Entity Core remains one adaptive organization inside the existing website. The six canonical employees remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. Role identity and automated assignment coverage are not proof of real-work quality. Continue task-level acceptance with actual permitted work, evidence provenance, capability receipts, independent Risk findings, user-facing deliverables and failure/recovery cases. Evolution remains advisory and owner-triggered.
 
-## Verified production deployment
+## Next execution order
 
-**Production is live on the exact current GitHub main SHA.** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) tracks `https://github.com/mixmasti12-create/darkfinmo`, branch `main`, with `autoDeploy=yes` and `autoDeployTrigger=checksPass`. Deployment `dep-dckg7s0n74is73a3j4u0` is `live` for commit `512f5944f657b8abc06fe44445b8d047659e30cf`; it started at 10:48:16 UTC and finished at 10:49:49 UTC on 21 December 2026.
+1. Obtain an independent reviewer for PR #769. Exact-head DarkFinMo CI (including the isolated Agent OS Function package publish job), browser smoke, Android Companion and CircleCI pass on `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`; rerun all required checks if the head changes. Do not self-approve.
+2. Complete S3 disposable process/workspace, secret-denial, filesystem/network/resource isolation, hard cancellation and artifact-redaction/integrity gates.
+3. Build a real S2-compatible durable adapter only with owner isolation, serializability, idempotency, fencing, migration and database conformance/fault-injection evidence.
+4. Continue real-work acceptance across all six employees and the website's end-to-end task/tool/evidence path.
+5. Verify Render live on exact main before stating a release is deployed.
+6. Keep final owner sign-in/verification as P9, after source-side engineering and automated gates.
 
-Production URL: https://darkfinmo-production.onrender.com
-
-The separate `darkfinmo-entity-core-release-candidate` service remains GitLab-backed on `release/entity-core-main-2026-12-04`, with auto-deploy disabled. It is not the production service and its deployment must not be used as evidence for current GitHub main.
-
-The production service remains on its existing Free Singapore configuration. No service settings, secrets, database state, permissions, paid services, workers or manual deployment controls were changed in this work.
-
-## Next execution
-
-1. Complete exact-head review and checks for PR #769; rerun validation against any changed head before merge.
-2. Close the remaining S3 disposable-runner, secret-isolation, artifact-redaction and isolated fault-test gates.
-3. Build and prove a real durable adapter only after adapter-specific serializability, owner isolation, idempotency, fencing and fault-injection tests are implementable; keep migrations and activation separate.
-4. Continue measured real-task/tool/evidence/review acceptance for every canonical employee and keep Evolution advisory.
-5. Preserve final owner-operated verification as P9.
-
-**Hard boundaries:** one existing DarkFinMo website; Entity Core remains the command surface; preserve Universal Agent Runtime, Model Centre, Business Capability Layer and distinct runtime-owned stores/private-memory boundaries; free-first; no paid fallback, broker/trading or paper trading; no unbounded specialist creation; no self-granted permissions; no hosted workers or recurring jobs before independent qualification and commissioning.
+**Hard boundaries:** one existing DarkFinMo website; Entity Core remains the command surface; free-first/open-source/local-first; kindness and equal dignity; explicit permissions and independent Risk review; no paid fallback, brokerage, real-money or paper trading, unbounded specialist creation, self-granted permissions, hosted workers or recurring jobs before qualification and commissioning.
 
 
 ---
