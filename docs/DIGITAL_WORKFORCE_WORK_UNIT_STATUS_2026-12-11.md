@@ -8,7 +8,7 @@
 
 PR #775 merged research cancellation propagation as `0af11b6`. Public research, Finance & News, instrument search, World Bank retrieval and subsequent page reads receive the task cancellation signal; cancellation is no longer translated into an ordinary provider warning. Post-merge main CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed.
 
-PR #769 is the S4 recovery/observability assessment at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current application-source main `0af11b6` and zero commits behind. It remains open. At this checkpoint core CI and browser smoke are in progress, Android and CircleCI passed, and no independent review or inline thread is recorded.
+PR #769 is the S4 recovery/observability assessment at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current application-source main `0af11b6` and zero commits behind. It remains open. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI have all passed. No independent review or inline review thread is recorded.
 
 ## Scheduler work-unit state
 
@@ -17,7 +17,7 @@ PR #769 is the S4 recovery/observability assessment at exact head `0b9921d8dab80
 | S0/S1 simulator | In main; deterministic in-memory lifecycle/state tests. | Not durable or cross-process. |
 | S2 durable transaction contract | In main; database-agnostic serializable transaction interface and invariants. | No real scheduler DB adapter, migration, database conformance, idempotency race test or durability proof. |
 | S3 single-shot runner | In main; manual one-task orchestration over injected in-process executor. | Disposable process/workspace, OS-level secret/filesystem/network isolation, hard budgets and forceful cancellation, artifact redaction/integrity and isolated fault injection. |
-| S4 recovery/observability | PR #769 open at `0b9921d`; read-only recovery classification and allowlisted aggregate summaries. | Final exact-head checks and independent review. No durable telemetry or actual recovery. |
+| S4 recovery/observability | PR #769 open at `0b9921d`; read-only recovery classification and allowlisted aggregate summaries. | Independent review before merge. Exact-head core CI, browser, Android and CircleCI pass. No durable telemetry or actual recovery. |
 | S5 security/governance | Not accepted. | Independent security review, enforced branch protection and documented steward approval. |
 | S6 commissioning | Not started. | Separate explicit commissioning after all prior gates. |
 
