@@ -1347,8 +1347,25 @@ try {
   // without downloading weights or representing the fixture as real inference.
   const loadModel = page.getByRole("button", { name: "Load local model", exact: true });
   await loadModel.waitFor({ state: "visible" });
+  const modelDownloadDialogs = [];
+  const acceptExplicitModelDownloadConsent = async (dialog) => {
+    modelDownloadDialogs.push({ type: dialog.type(), message: dialog.message() });
+    if (dialog.message().includes("Approve this browser-local model download?")) {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  };
+  page.on("dialog", acceptExplicitModelDownloadConsent);
   await loadModel.click();
   await page.getByText("Browser-local model ready", { exact: true }).waitFor({ state: "visible" });
+  page.off("dialog", acceptExplicitModelDownloadConsent);
+  assert.equal(modelDownloadDialogs.length, 1,
+    "The owner must see one explicit consent prompt before this large browser-local model download.");
+  assert.equal(modelDownloadDialogs[0].type, "confirm");
+  assert.match(modelDownloadDialogs[0].message, /Exact fresh-download estimate:/);
+  assert.match(modelDownloadDialogs[0].message, /Available GPU memory, GPU headroom and runtime overhead are not exposed/);
+  assert.match(modelDownloadDialogs[0].message, /Approve this browser-local model download\\?/);
 
   const readyEvolutionAction = parentTaskCard.getByRole("button", { name: "Review with Evolution Agent", exact: true });
   await readyEvolutionAction.waitFor({ state: "visible" });

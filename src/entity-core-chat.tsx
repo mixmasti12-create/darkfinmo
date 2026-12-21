@@ -26,6 +26,7 @@ import {
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
+import { createBrowserModelPreflight } from "./browser-model-preflight.mjs";
 import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
@@ -3280,6 +3281,44 @@ export function EntityCoreChat() {
       const runtime = await inspectBrowserRuntime();
       if (!runtime.supported) {
         throw new Error(runtime.reason ?? "This browser or device does not support the local model runtime. Open DarkFinMo in a secure browser with WebGPU enabled.");
+      }
+      const modelId = runtime.recommendedModelId;
+      let preflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: runtime.quotaBytes,
+        storageUsageBytes: runtime.usageBytes,
+        ownerConsent: false,
+      });
+      if (preflight.download.prerequisite === "owner_consent_required") {
+        const consentMessage = [
+          "DarkFinMo needs to download the complete pinned model artifact set before loading the local model.",
+          "",
+          "Model: " + modelId,
+          "Exact fresh-download estimate: " + (preflight.artifacts.exactByteCount === null
+            ? "unknown" : (preflight.artifacts.exactByteCount / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Current site storage available: " + (preflight.storage.availableBytes === null
+            ? "unknown" : (preflight.storage.availableBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Required including safety reserve: " + (preflight.storage.requiredBytes === null
+            ? "unknown" : (preflight.storage.requiredBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "WebLLM VRAM requirement is an estimate: about " + preflight.runtimeMemory.estimatedModelVramRequiredMb + " MB.",
+          "Available GPU memory, GPU headroom and runtime overhead are not exposed by this browser and remain unknown.",
+          "",
+          "Approve this browser-local model download? No model will be assigned and no paid/cloud fallback will be used.",
+        ].join("\n");
+        if (typeof window.confirm !== "function" || window.confirm(consentMessage) !== true) {
+          throw new Error("The model download was not approved. No model was loaded.");
+        }
+        preflight = createBrowserModelPreflight({
+          modelId,
+          storageQuotaBytes: runtime.quotaBytes,
+          storageUsageBytes: runtime.usageBytes,
+          ownerConsent: true,
+        });
+      }
+      if (preflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        throw new Error("Model download preflight blocked loading: "
+          + preflight.download.prerequisite.replaceAll("_", " ")
+          + ". Check the browser's available site storage and retry. GPU headroom remains unknown.");
       }
       const kernel = await loadEntityBrowserModelKernel();
       await kernel.load(runtime.recommendedModelId);
@@ -10401,6 +10440,30 @@ export function EntityCoreChat() {
               ) : null}
           </div>
         </header>
+
+        {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.loading ? (
+          <section className="entity-chat-model-loading" role="status" aria-label="Browser model loading status">
+            <div className="entity-chat-model-loading-head">
+              <strong>{getBrowserModelCatalogEntry(modelStatus.modelId ?? "")?.label ?? "Browser-local model"}</strong>
+              <span>{typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.round(Math.max(0, Math.min(1, modelStatus.progress)) * 100) + "%"
+                : "Preparing"}</span>
+            </div>
+            <progress
+              aria-label="Browser model loading progress"
+              max={1}
+              value={typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.max(0, Math.min(1, modelStatus.progress))
+                : undefined}
+            />
+            <small>{modelStatus.message || "Preparing the browser-local model…"}</small>
+          </section>
+        ) : activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.lastError ? (
+          <section className="entity-chat-model-loading is-error" role="status" aria-label="Browser model loading error">
+            <strong>Browser model unavailable</strong>
+            <small>{modelStatus.lastError}</small>
+          </section>
+        ) : null}
 
         {(activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID || activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID) && (
           <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">

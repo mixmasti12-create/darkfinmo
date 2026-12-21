@@ -558,3 +558,21 @@ test("browser-local model inference and unload have hard time limits that termin
   assert.match(mission, /isBrowserModelWithinDeviceRecommendation/);
   assert.match(mission, /selected model exceeds this device's conservative memory recommendation/);
 });
+
+test("Entity Core exposes live browser-model loading progress and the worker error", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /subscribeBrowserModelKernelStatus\(setModelStatus\)/,
+    "The chat must subscribe to the shared model kernel's live status.");
+  assert.match(chat, /className="entity-chat-model-loading"/,
+    "The chat must render a dedicated model-loading status region.");
+  assert.match(chat, /aria-label="Browser model loading status"/);
+  assert.match(chat, /aria-label="Browser model loading progress"/);
+  assert.match(chat, /modelStatus\.progress/,
+    "The progress element and percentage must use the worker's live progress value.");
+  assert.match(chat, /modelStatus\.message/,
+    "The current worker stage must be visible while loading.");
+  assert.match(chat, /modelStatus\.lastError/,
+    "A worker loading failure must remain visible after loading stops.");
+  assert.match(chat, /getBrowserModelCatalogEntry\(modelStatus\.modelId \?\? ""\)/,
+    "The loading panel must name the model currently being loaded.");
+});
