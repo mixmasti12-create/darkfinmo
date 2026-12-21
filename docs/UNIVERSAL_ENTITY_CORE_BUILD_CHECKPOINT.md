@@ -1,13 +1,37 @@
 # Universal Entity Core build checkpoint — verified current checkpoint — 21 December 2026
 
+## Verified continuation update — 21 December 2026 (post-PR #778)
+
+**Current GitHub main:** `8df4bc8bb86d183b9f6aca62be652356122d5c7c` (PR #778 merge).
+**Current-main verification:** DarkFinMo CI [50804281679](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281679), browser smoke [50804281670](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281670), GitLab mirror [50804281725](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281725), and CircleCI all passed.
+**Production deployment:** Render deployment `dep-dcki2g8473hc73e5c620` is confirmed `live` on exact current main `8df4bc8bb86d183b9f6aca62be652356122d5c7c`.
+
+### Latest merged application/runtime change
+
+- **PR #775:** cancellation now propagates through public, Finance & News, instrument, World Bank, source-page and technical research paths. Merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+- **PR #778:** simulator heartbeat renewal now caps expiry at the earlier of the task deadline and `issuedAtMs + maxLeaseDurationMs` (five minutes). Repeated heartbeats cannot extend a lease beyond its original five-minute tenure; the regression tests cover near-cap renewal and rejection at expiry. Merged as `8df4bc8bb86d183b9f6aca62be652356122d5c7c`.
+- PR #778 exact-head push/PR core checks passed (typecheck, 2,204 tests, production build, built-server/API smoke); PR browser/account-isolation, isolated Agent OS Function package publication, Android Companion and CircleCI passed.
+
+### Scheduler gates
+
+- **S0/S1:** in-memory simulator and heartbeat lease tenure now use the same five-minute absolute lease ceiling enforced by S4 recovery validation.
+- **S2:** transaction contract only; no production durable scheduler adapter or migration.
+- **S3:** manual single-shot in-process runner only; disposable OS isolation, secret denial, hard resource controls and artifact redaction remain open.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) remains open and unmerged. Its last verified head was `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8` on base `be33315…`; that head had passed core, browser, Android and CircleCI checks, but `main` has since advanced to `8df4bc8…`. Rebase and rerun exact-head checks before merge. Independent review remains outstanding (zero review submissions and no inline review threads at the last check); do not self-approve or merge.
+- **S5/S6:** independent security/governance review and a separate commissioning decision remain mandatory. No DB binding, scheduler worker, queue poller, timer, recovery executor or recurring schedule is enabled.
+
+Older checkpoint text below this update is retained as dated history and must not override the verified current state above.
+
+
 **Repository:** `mixmasti12-create/darkfinmo`  
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 **Product:** Entity Core remains inside the existing DarkFinMo website; no separate app or chatbot product.
 
 ## Latest merged application change
 
-PR #775 merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates cancellation through Entity Core public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Post-merge DarkFinMo CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed. Render deployment of this SHA was still in progress at the checkpoint observation.
+PR #775 merged as application-source change `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates cancellation through Entity Core public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Post-merge DarkFinMo CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed. Documentation-only PR #776 then advanced GitHub main to `be33315f36ffe712001334cd3e158f1d7d53d351`; Render deployment `dep-dckhp0c9v7es73bmupa0` is live on that exact main SHA.
 
 ## Current scheduler engineering state
 
@@ -15,7 +39,7 @@ PR #775 merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates canc
 - **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
 - **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
 - **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
-- **S4:** PR #769 is open at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current main `0af11b6` and zero commits behind. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. On exact head, DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review is recorded.
+- **S4:** PR #769 is open at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries; exhausted queued attempts fail closed as `attempt_limit_reached`. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and Agent OS Function bundle/publication all passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 - **Governance:** GitHub main metadata reports `protected=false` and required status-check enforcement off; this remains a hardening gap.
 
