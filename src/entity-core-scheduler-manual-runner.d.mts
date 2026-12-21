@@ -15,6 +15,7 @@ export interface EntityCoreSchedulerManualPermissionDecision {
   allowed: true;
   ownerId: string;
   taskId: string;
+  purpose: "read_task_payload" | "execute_task";
   decisionId: string;
   evidenceRef: string;
   checkedAt: string;
@@ -53,6 +54,7 @@ export interface EntityCoreSchedulerManualRunnerInput {
   authorize: (request: {
     ownerId: string;
     taskId: string;
+    purpose: "read_task_payload" | "execute_task";
     agentId: string;
     capabilityIds: readonly string[];
     permissionCeiling: readonly string[];
