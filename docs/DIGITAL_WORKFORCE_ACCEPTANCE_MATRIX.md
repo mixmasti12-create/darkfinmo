@@ -2,8 +2,8 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Last verified live production:** Render `dep-dckgp6gn74is73a4atdg`, live on `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`.  
-**Latest main deployment:** Render `dep-dckguj67bikc7385ro50` for `27ed910` was building at checkpoint time.  
+**Verified live production:** Render `dep-dckguj67bikc7385ro50`, live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
+**Latest main deployment:** Render `dep-dckguj67bikc7385ro50` for `27ed910` is confirmed live.  
 **Product:** Entity Core is the single intelligence and owner command surface inside the existing DarkFinMo website.
 
 ## Current stage matrix
@@ -34,7 +34,7 @@ No worker, database binding, production migration, timer, queue poller, automati
 
 PR #773 merged as main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. Its UX Intelligence/Risk Auditor observation-length inconsistency fix passed exact-head core, browser, Android and CircleCI checks. Current main post-merge CI [50791345346](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345346), browser [50791345211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345211), Android [50791345300](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345300), GitLab mirror [50791345368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50791345368) and CircleCI passed.
 
-Render deployment `dep-dckguj67bikc7385ro50` was building from that main SHA at the checkpoint. Last confirmed live production remains `dep-dckgp6gn74is73a4atdg` on `d4c64b6`. Automated checks do not substitute for deployment completion, owner acceptance, physical-device testing, database durability or real-work quality.
+Render deployment `dep-dckguj67bikc7385ro50` is confirmed live on exact main `27ed910`. Automated checks do not substitute for owner acceptance, physical-device testing, database durability or real-work quality.
 
 ---
 
