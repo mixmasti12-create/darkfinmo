@@ -1,25 +1,26 @@
 # Universal Entity Core build checkpoint — verified current checkpoint — 21 December 2026
 
-**Repository:** `mixmasti12-create/darkfinmo`  
-**GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Verified live Render deployment:** `dep-dckguj67bikc7385ro50` on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Latest main deployment:** `dep-dckguj67bikc7385ro50`, commit `27ed910`, is confirmed live.  
+**Repository:** `mixmasti12-create/darkfinmo`
+**GitHub main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` on exact current main `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+**Production URL:** https://darkfinmo-production.onrender.com
 **Product:** Entity Core inside the existing DarkFinMo website; no separate app or chatbot product.
 
 ## Latest merged application change
 
-PR #773 merged the shared UX Intelligence/Risk Auditor observation-normalizer fix as `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`. The 20-character minimum and 5,000-character maximum are now shared by intake and independent Risk validation. Tests also verify redaction of credentials/contact details, six review dimensions, caveats and tamper rejection. Exact-head Actions, browser, Android and CircleCI passed; the post-merge main checks for core CI, browser, Android, GitLab mirror and CircleCI passed. Render deployment `dep-dckguj67bikc7385ro50` is confirmed live on exact main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.
+PR #775 merged the research-cancellation propagation fix as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. Public research, Finance & News instrument/World Bank retrieval, source-page fetching and technical research now propagate the owning task's `AbortSignal`; cancellation is not treated as an ordinary provider outage. Exact PR-head typecheck/tests/build/server smoke, full browser regression, signed-in owner review, real-source SEC five-specialist/Evolution qualification, isolated Function package publication and CircleCI passed. Post-merge current-main core/browser/mission/mirror/CircleCI checks also passed. Render deployment `dep-dckhiau7bikc7386nns0` is confirmed live on exact main.
 
 ## Current scheduler engineering state
 
 - **S0/S1:** deterministic in-memory simulator and lifecycle tests; not durable or cross-process.
 - **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
-- **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
-- **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
-- **S4:** PR #769 is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based on current main. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. Tests/build/server smoke, browser smoke, Android and CircleCI passed; isolated Agent OS package publication passed. No independent review is recorded.
+- **S3:** manual single-shot orchestration module in main; executor remains injected and in-process, with no production runtime registration.
+- **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, hard resource/cancellation controls, artifact redaction/integrity and isolated fault-injection tests.
+- **S4:** PR #769 is open at head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current main `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. Full exact-head core/tests/build/server smoke, isolated Function package publication, browser, Android and CircleCI checks passed. Independent review is still outstanding.
+- The S4 lease validator enforces the maximum duration from issue time, including the historical overlong-lease regression. The PR does not perform recovery or mutate scheduler state.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 
-S4 is not recovery execution, durable telemetry, runtime registration or scheduler activation. No worker, queue poller, timer, retry loop, production migration or recurring schedule is enabled.
+No worker, queue poller, timer, retry loop, production migration, database binding, telemetry persistence or recurring schedule is enabled.
 
 ## Architecture and operating constraints
 
