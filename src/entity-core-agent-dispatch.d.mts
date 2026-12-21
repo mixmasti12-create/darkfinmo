@@ -1,3 +1,4 @@
+import type { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import type { EntityState } from "./autonomous-entity-core.ts";
 import type { EntityCoreAgentRuntimeOptions } from "./entity-core-agent-runtime.mjs";
 import type {
@@ -21,6 +22,8 @@ export interface EntityCoreAgentCapabilityDispatchOptions {
 
 export interface EntityCoreAgentCapabilityDispatchResult {
   executors: Record<string, UniversalEntityExecutor>;
+  /** Owner-bound durable adapters for the task-scoped specialist runtime bridge. */
+  specialistRuntime: ReturnType<typeof createEntityCoreAgentStateAdapters>["specialistRuntime"];
   claimDispositions: {
     project(input: { accountId: string; taskId: string; traceId: string; executionRunId: string; verificationId: string; reviewedOutput: Record<string, unknown> }): Promise<Record<string, unknown>>;
     list(input: { accountId: string; taskId?: string; verificationId?: string; candidateId?: string; limit?: number }): Promise<Array<Record<string, unknown>>>;

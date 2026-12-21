@@ -19,6 +19,12 @@ import { createNodeAgentOSHandoffProjection } from "../agent-os/handoff-projecti
 import { createBrowserAgentOSHandoffProjection } from "../src/browser-agent-os/handoff-projections.mjs";
 import { createEntityCoreHandoffProjection } from "../src/entity-core-handoff-projections.mjs";
 import { validateTaskHandoffEnvelope } from "../shared/agent-handoff-contract.mjs";
+import { listBusinessCapabilityAssignments } from "../shared/business-capability-contract.mjs";
+import {
+  ENTITY_CORE_APPLICATION_EXECUTOR_IDS,
+  getEntityCoreSkills,
+} from "../src/entity-core-skills.ts";
+import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
 
 const ROLE_IDS = Object.freeze([
   "commander",
@@ -196,7 +202,7 @@ test("UX Intelligence capabilities are runtime-specific and legacy telemetry too
 
   assert.deepEqual(
     nodeTools.filter((tool) => tool.enabled).map((tool) => tool.toolId),
-    ["agent.task.children.inspect", "agent.task.request", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write", "news.source.triage", "ux.observation.review"],
+    ["agent.task.children.inspect", "agent.task.request", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write", "news.source.triage", "ux.news.consume_verified_scout", "ux.observation.review"],
   );
   assert.deepEqual(browserTools, ["news-source-triage", "ux-experience-review"]);
   assert.ok(ENTITY_CORE_AGENT_PROFILES["ux-intelligence"].permissions.includes("entity.experience.review"));
@@ -255,6 +261,125 @@ test("browser tool ownership is single-agent and every executable contract carri
   assert.throws(() => getBrowserAgentToolContracts(""), /registered Browser Agent OS identity/);
 });
 
+
+test("every Business Capability assignment resolves to a concrete role-owned runtime path", (t) => {
+  const nodeCore = withNodeAgentOS(t);
+  const assignmentKey = (row) => row.agentId + ":" + row.workUnitType;
+  const nodePaths = new Map([
+    ["data-scout:finance_research", ["finance.public_search", "finance.source_fetch", "finance.evidence.record"]],
+    ["ux-intelligence:news_research", ["news.source.triage", "ux.news.consume_verified_scout"]],
+    ["quant-strategist:finance_calculation", ["quant.decimal.calculate"]],
+    ["quant-strategist:scenario_analysis", ["quant.scenario.create"]],
+    ["quant-strategist:quantitative_review", ["quant.decimal.calculate"]],
+    ["risk-auditor:risk_review", ["risk.artifact.verify"]],
+    ["ux-intelligence:ux_audit", ["ux.observation.review"]],
+    ["ux-intelligence:ux_observation_review", ["ux.observation.review"]],
+    ["ux-intelligence:first_party_experience_review", ["ux.observation.review"]],
+    ["commander:mission_planning", ["commander.mission.create", "commander.assign.specialist", "commander.mission.inspect"]],
+    ["commander:mission_closeout_review", ["commander.mission.inspect"]],
+    ["evolution-agent:learning-review", []],
+  ]);
+  const nodeAssignments = listBusinessCapabilityAssignments({ runtime: "node-agent-os" });
+  assert.deepEqual(
+    nodeAssignments.map(assignmentKey).sort(),
+    [...nodePaths.keys()].sort(),
+    "Every Node work unit must declare one explicitly tested role path.",
+  );
+  const nodeTools = new Map(ROLE_IDS.map((agentId) => [
+    agentId,
+    new Set(nodeCore.listTools(agentId).filter((tool) => tool.enabled).map((tool) => tool.toolId)),
+  ]));
+  for (const row of nodeAssignments) {
+    const key = assignmentKey(row);
+    const expectedTools = nodePaths.get(key);
+    assert.ok(expectedTools, "Missing Node execution path for " + key);
+    if (row.agentId === "evolution-agent") {
+      const profile = nodeCore.listAgents().find((agent) => agent.agentId === row.agentId);
+      assert.equal(row.executionMode, "advisory");
+      assert.equal(row.approvalGate, "commander-human-review");
+      assert.ok(profile.permissions.includes("learning.review"));
+      assert.ok(profile.permissions.includes("learning.model.invoke"));
+      assert.ok(!profile.permissions.includes("tasks.execute"));
+      assert.deepEqual(expectedTools, []);
+      assert.ok(![...nodeTools.get(row.agentId)].some((toolId) => toolId.startsWith("agent.task.")));
+      continue;
+    }
+    for (const toolId of expectedTools) {
+      assert.ok(nodeTools.get(row.agentId)?.has(toolId), key + " must resolve to enabled Node tool " + toolId);
+    }
+  }
+
+  const browserPaths = new Map([
+    ["data-scout:finance_research", "public-web-search"],
+    ["ux-intelligence:news_research", "news-source-triage"],
+    ["quant-strategist:finance_calculation", "finance-calculator"],
+    ["risk-auditor:risk_review", "evidence-validator"],
+    ["ux-intelligence:ux_audit", "ux-experience-review"],
+    ["commander:mission-planning", "mission-router"],
+    ["evolution-agent:learning-review", null],
+  ]);
+  const browserAssignments = listBusinessCapabilityAssignments({ runtime: "browser-agent-os" });
+  assert.deepEqual(
+    browserAssignments.map(assignmentKey).sort(),
+    [...browserPaths.keys()].sort(),
+    "Every Browser work unit must declare one explicitly tested role path.",
+  );
+  for (const row of browserAssignments) {
+    const key = assignmentKey(row);
+    const expectedToolId = browserPaths.get(key);
+    if (expectedToolId === null) {
+      const evolutionWorkspace = BROWSER_AGENT_WORKSPACES.find((workspace) => workspace.agentId === "evolution-agent");
+      assert.equal(row.executionMode, "advisory");
+      assert.equal(row.approvalGate, "commander-human-review");
+      assert.deepEqual(getBrowserAgentToolContracts("evolution-agent"), []);
+      assert.equal(evolutionWorkspace.executionEnabled, false);
+      assert.equal(evolutionWorkspace.automaticExecutionEnabled, false);
+      assert.equal(evolutionWorkspace.executionMode, "governed-review-only");
+      continue;
+    }
+    const contract = getBrowserAgentToolContracts(row.agentId).find((tool) => tool.toolId === expectedToolId);
+    assert.ok(contract, key + " must resolve to the owned Browser tool " + expectedToolId);
+    assert.deepEqual(contract.ownerAgentIds, [row.agentId]);
+    assert.deepEqual(contract.executableAgentIds, [row.agentId]);
+    assert.equal(contract.executable, true);
+    if (row.agentId === "commander") {
+      assert.equal(row.executionMode, "coordination");
+      assert.throws(() => resolveBrowserAgentTool("commander"), /Commander coordinates missions/);
+    }
+  }
+
+  const entityAssignments = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  const registeredEntityExecutors = new Set(ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
+  assert.ok(entityAssignments.length > 0);
+  for (const row of entityAssignments) {
+    assert.ok(
+      registeredEntityExecutors.has(row.workUnitType),
+      assignmentKey(row) + " must resolve to the exact registered Entity Core executor " + row.workUnitType,
+    );
+    if (row.agentId === "evolution-agent") {
+      assert.equal(row.executionMode, "advisory");
+      assert.equal(row.approvalGate, "commander-human-review");
+    }
+  }
+
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  const skills = getEntityCoreSkills(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
+  for (const skill of skills) {
+    const completeRegistration = skill.requiredExecutorIds.every((executorId) => registeredEntityExecutors.has(executorId));
+    assert.equal(skill.registered, completeRegistration, skill.skillId + " registration must match its concrete executor set");
+  }
+  const evolutionSkill = skills.find((skill) => skill.skillId === "general.evolution-review");
+  assert.ok(evolutionSkill?.registered);
+  assert.equal(evolutionSkill.approvalGate, "commander-human-review");
+  assert.match(evolutionSkill.dataBoundary, /no follow-up task creation/i);
+});
 
 test("Node, Browser and Entity Core task projections interoperate through the shared handoff contract without sharing task authority or private inputs", async (t) => {
   const generatedAt = "2026-12-07T00:00:00.000Z";

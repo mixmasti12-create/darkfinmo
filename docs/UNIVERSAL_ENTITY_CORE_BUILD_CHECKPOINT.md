@@ -1,24 +1,293 @@
-# DarkFinMo Universal Entity Core — Temporary Build Checkpoint
+## Verified continuation update — 22 December 2026 (current GitHub main and production)
 
-> This is the canonical resume record for the approved Universal Entity Core implementation. Read it before continuing any work after an interruption. Update it after each durable implementation or verification unit. This file is temporary: delete it only when every phase is complete, the live website and APK are on the same verified release, and the final acceptance checklist passes.
+**Current GitHub main:** `a22e8911627057935dd21edda6ed9556fef1dbbc` (PR #779 documentation reconciliation). This supersedes the older `8df4bc8...` checkpoint below.
 
-## Current resume checkpoint — 9 December 2026
+**Current-main verification:** DarkFinMo CI [50808867465](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867465) — passed; GitLab backup mirror [50808867556](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50808867556) — passed; CircleCI `ci/circleci: verify` — passed.
 
-**Verified repository baseline:** `main` is `23bf21121c4a7347c39c7dff40431753cd3467b5`; PR #409 and PR #410 are merged alongside PRs #404, #405 and #407. PR #410 exact-head DarkFinMo CI [48192963332](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192963332), browser smoke [48192963323](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192963323), and CircleCI passed before merge. Post-merge checks for the new main commit should be tracked separately. The synthetic Finance & News workflow survives same-profile Entity Core IndexedDB reload with exact task/trace/run identity, captured source hash, Risk-reviewed candidate, deterministic Quant sensitivity, separate quantitative Risk receipt and Commander/report Risk publication gates.
+**Production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured for GitHub `main`. Deployment `dep-dckiepgu01pc73fd1n30` is `live` on the exact current-main SHA `a22e8911627057935dd21edda6ed9556fef1dbbc`. Production URL: https://darkfinmo-production.onrender.com.
 
-**Node Agent OS process-kill recovery — PR #407 [MERGED]:** exact head `7e71d1031d2a7b63f488838834661b711c2e65a7` passed GitHub CI [48189217481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48189217481) and CircleCI. A synthetic Data Scout task with a completed search checkpoint and an unfinished invocation is persisted, the Node process is killed with SIGKILL, and a fresh process reopens the same SQLite file after lease expiry. Task/checkpoint identity is retained; the prior run is recovered, the unfinished invocation interrupted and a new run created. This does not prove host power-loss, cross-device or hosted-worker recovery.
+### Current open scheduler work
 
-**PR #409 — source chronology and rights boundary [MERGED]:** Entity Core Risk receipts keep search-provider publication metadata, publisher-page publication metadata and page retrieval timestamp distinct. Reporting periods are distinct from event dates; the candidate workflow does not infer event dates and does not claim a source reuse licence. The chronology record is hash-bound and independently re-extracted by Risk. Publisher-claim truth and source independence remain `not_assessed`.
+- **PR #769 — S4 recovery and observability:** current head `babdbe9e985827ef8709f3c6f55f3f0a476b9358`, based on current main `a22e891...`, zero commits behind; diff is limited to four files (package test registration, recovery/observation module, declarations and tests). Exact-head push and PR DarkFinMo CI, browser smoke, Android Companion and CircleCI all passed (push runs [50809185698](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185698), [50809185764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809185764); PR runs [50809195583](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195583), [50809195708](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195708), [50809195533](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50809195533)). No review submissions, inline review comments or requested reviewers are recorded. **Do not self-approve or merge; independent review remains a merge gate.** The module is read-only and does not persist telemetry or execute recovery.
+- **PR #780 — S3 Linux OS sandbox:** current head `26cfd8e66e055a45b874bf4cc0a6cf4671c6dbda`, based on current main, remains a draft. Its exact-head sandbox qualification, DarkFinMo CI, browser smoke, Android Companion and CircleCI checks passed (push runs [50818860573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860573), [50818860607](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818860607); PR runs [50818872479](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872479), [50818872615](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872615), [50818872692](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872692), [50818872488](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50818872488)). It remains a sandbox primitive, not a production worker or scheduler integration. Acceptance still open: hard cgroup memory/PID enforcement and fault injection, seccomp syscall filtering, artifact-export integrity, deadline-to-wall-time coupling, production-host qualification and runtime/evidence-store integration. Do not commission or enable it in production.
 
-**PR #410 — source-value comparison [MERGED]:** Entity Core compares up to three hash-matched numeric candidates by exact entity, metric, reporting period and normalized unit; reports value agreement, cross-URL disagreement and within-source conflict; and deduplicates repeated candidate IDs. The bounded comparison receipt is persisted and independently re-extracted by Risk. Multiple candidates remain ambiguous and no Quant base is automatically selected. Claim truth and source independence remain `not_assessed`.
+### Execution gates that remain open
 
-**Entity Core process-kill recovery — PR #405 [MERGED as `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3`]:** exact head `33443fb81d1d478104b7a1387f16254964140ad5` implements a document-scoped execution identity and startup interruption of prior-document tasks after the exclusive profile lock is acquired. The persistent-profile Chromium acceptance SIGKILLs the Node worker and its Chromium descendants, restarts against the same browser profile, and explicitly resumes the original task. It verifies unchanged task/trace identity, a new execution-run ID, reuse of the completed public-search checkpoint (including a legitimate empty `sources: []` result without repeating the request), and completion of the existing Risk-reviewed report. Test inputs are synthetic and the proof is Linux/Chromium-specific; host power-loss and cross-device recovery remain unproven.
+- S2 still lacks a production durable scheduler database adapter, migration and database-conformance proof.
+- S3 remains incomplete until the OS isolation, resource, artifact-integrity and runtime-integration requirements above are independently verified.
+- S4 remains unmerged pending independent review, even though current exact-head automation is green.
+- S5 independent security/governance review and S6 separate owner commissioning remain mandatory. No scheduler worker, queue poller, timer, durable recovery executor or recurring schedule is enabled by these PRs.
+- The GitHub branch-protection endpoint returned HTTP 403 to the available GitHub connection during this verification. Current protection settings therefore remain unverified; do not repeat older branch-protection claims as current evidence.
 
-**PR #405 validation:** exact-head GitHub CI [48189579992](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48189579992), browser smoke [48189579947](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48189579947), and CircleCI all passed before merge. The full CI included typecheck, repository tests, production build, built-server smoke, the complete browser regression and the isolated Function bundle/import/unauthenticated-trigger check. The bundle was published to the dedicated GitHub build-artifact branch only; it was not deployed to Neon. The post-merge main CI [48190103692](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48190103692) and browser smoke [48190103758](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48190103758) were pending/queued at this documentation checkpoint; CircleCI was pending.
+This update records source-verified state as of 22 December 2026. Older dated checkpoints below are retained as history and must not override this block.
 
-**Current maturity:** L1 assisted workflows are substantially present; selected L2 role/runtime/task lanes are accepted; all-six-role L2 is still open. L3 autonomous departments and L4 governed organization management are not released. Node, Browser Agent OS and Entity Core task/evidence ledgers and private memories remain separate. No hosted worker or recurring schedule is commissioned, and autonomous real-money trading remains prohibited.
+---
 
-**Next work after PR #409:** complete physical paired-Android UX/Risk execution; prove source-linked tool-to-deliverable-to-independent-review work for all six roles across supported runtimes; validate permitted live sources, source rights and true independent corroboration (PR #410's captured-value comparison alone does not do this); build qualifying real Model Centre v4 task cohorts; and test free-tier worker resilience only on an isolated branch with explicit approval before any commissioning.
+# Universal Entity Core build checkpoint — verified current checkpoint — 21 December 2026
+
+## Verified continuation update — 21 December 2026 (post-PR #778)
+
+**Current GitHub main:** `8df4bc8bb86d183b9f6aca62be652356122d5c7c` (PR #778 merge).
+**Current-main verification:** DarkFinMo CI [50804281679](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281679), browser smoke [50804281670](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281670), GitLab mirror [50804281725](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50804281725), and CircleCI all passed.
+**Production deployment:** Render deployment `dep-dcki2g8473hc73e5c620` is confirmed `live` on exact current main `8df4bc8bb86d183b9f6aca62be652356122d5c7c`.
+
+### Latest merged application/runtime change
+
+- **PR #775:** cancellation now propagates through public, Finance & News, instrument, World Bank, source-page and technical research paths. Merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+- **PR #778:** simulator heartbeat renewal now caps expiry at the earlier of the task deadline and `issuedAtMs + maxLeaseDurationMs` (five minutes). Repeated heartbeats cannot extend a lease beyond its original five-minute tenure; the regression tests cover near-cap renewal and rejection at expiry. Merged as `8df4bc8bb86d183b9f6aca62be652356122d5c7c`.
+- PR #778 exact-head push/PR core checks passed (typecheck, 2,204 tests, production build, built-server/API smoke); PR browser/account-isolation, isolated Agent OS Function package publication, Android Companion and CircleCI passed.
+
+### Scheduler gates
+
+- **S0/S1:** in-memory simulator and heartbeat lease tenure now use the same five-minute absolute lease ceiling enforced by S4 recovery validation.
+- **S2:** transaction contract only; no production durable scheduler adapter or migration.
+- **S3:** manual single-shot in-process runner only; disposable OS isolation, secret denial, hard resource controls and artifact redaction remain open.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) remains open and unmerged. Its last verified head was `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8` on base `be33315…`; that head had passed core, browser, Android and CircleCI checks, but `main` has since advanced to `8df4bc8…`. Rebase and rerun exact-head checks before merge. Independent review remains outstanding (zero review submissions and no inline review threads at the last check); do not self-approve or merge.
+- **S5/S6:** independent security/governance review and a separate commissioning decision remain mandatory. No DB binding, scheduler worker, queue poller, timer, recovery executor or recurring schedule is enabled.
+
+Older checkpoint text below this update is retained as dated history and must not override the verified current state above.
+
+
+**Repository:** `mixmasti12-create/darkfinmo`  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
+**Product:** Entity Core remains inside the existing DarkFinMo website; no separate app or chatbot product.
+
+## Latest merged application change
+
+PR #775 merged as application-source change `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates cancellation through Entity Core public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Post-merge DarkFinMo CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed. Documentation-only PR #776 then advanced GitHub main to `be33315f36ffe712001334cd3e158f1d7d53d351`; Render deployment `dep-dckhp0c9v7es73bmupa0` is live on that exact main SHA.
+
+## Current scheduler engineering state
+
+- **S0/S1:** deterministic in-memory simulator and lifecycle tests; not durable or cross-process.
+- **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
+- **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
+- **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
+- **S4:** PR #769 is open at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries; exhausted queued attempts fail closed as `attempt_limit_reached`. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and Agent OS Function bundle/publication all passed. No independent review is recorded.
+- **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
+- **Governance:** GitHub main metadata reports `protected=false` and required status-check enforcement off; this remains a hardening gap.
+
+S4 is not recovery execution, durable telemetry, runtime registration or scheduler activation. No worker, queue poller, timer, retry loop, production migration or recurring schedule is enabled.
+
+## Architecture and operating constraints
+
+Keep Entity Core, Universal Agent Runtime, Model Centre, Business Capability Layer and the distinct Node Agent OS, Browser Agent OS and Entity Core stores/workspaces. Owner authority and permissions remain explicit; no agent grants itself permission or bypasses Risk veto. Evolution remains advisory and owner-triggered. No paid fallback, brokerage, real-money trading, paper trading, unbounded specialists or uncommissioned background execution. Final owner verification remains P9.
+
+---
+
+
+---
+
+## Verified production release and Entity Core chat-result update — 14 December 2026
+
+**Verified application-source release:** `2abad9b6c4c9abc0077e350c2e6d1626329a64cf` (PR #691).
+**Production release evidence:** Render deployment [`dep-dcfo70afngtc73fmhdbg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfo70afngtc73fmhdbg) successfully served that application-source SHA and recorded `deploy_ended: succeeded` at 05:51:35 UTC on 14 December 2026. The existing Free Singapore service remains on `main`, one instance, `autoDeploy=yes`, `autoDeployTrigger=checksPass`.
+**Documentation checkpoint commit:** PR #693 merged as `3d31159637755cf1e7b6a6b1d5430e60b4f09688`. It changes only the five checkpoint documents; the application-source release above is unchanged. Render auto-deploys every qualifying `main` commit, so the deployment record for this documentation-only commit must be checked separately rather than assuming it is the same deployment.
+
+### Newly merged work
+
+- **PR #691 — answer-first Entity Core chat:** merged as `2abad9b6c4c9abc0077e350c2e6d1626329a64cf`. Removed the full execution-plan/resume boilerplate from permanent assistant messages and removed repeated internal task IDs/status labels from answer headers. Source metadata and the complete task execution trace are now compact disclosures that owners can open when needed. Task identity, plans, events, checkpoints, evidence, Risk review and the task ledger remain persisted and unchanged.
+- **PR #692 — bounded public-search response:** merged immediately before #691 as `f6d72ef5fc05a2f0bb62fff01c3aae20fca6996a`. The DuckDuckGo HTML fallback now uses the shared 1 MB upstream response reader and cancels declared oversized bodies before buffering. This did not add a provider, API key, paid dependency or alter the existing SearXNG/DuckDuckGo/Google News RSS fallback policy.
+
+### Verification evidence
+
+PR #691 exact head `afa0ed6a6f27a17edfe9b6c39a1aef8f76ca80b6` passed DarkFinMo CI, full browser/workspace/account checks, answer-first chat/public-research/recovery browser acceptance, real-source five-specialist/Evolution qualification, signed-in owner-review acceptance and CircleCI. Post-merge checks on main `2abad9b` also passed: DarkFinMo CI including typecheck, repository tests, build, built-server smoke and full Chromium regression; the complete browser/workspace/account suite; real SEC-source five-specialist/Evolution qualification; GitLab backup mirror; and CircleCI. The answer-first chat browser test passed both on the PR head and after merge on main.
+
+PR #692 exact head `acc3fa4b866a167c97f6248fc01c0cececfd6ff8` passed DarkFinMo CI, the full browser regression, isolated Agent OS Function package validation and CircleCI. The post-merge main workflows passed again after #691.
+
+Render recorded a successful build, the exact checked-out release-manifest SHA `2abad9b`, built-server smoke success, application startup and `deploy_ended: succeeded`. Production is confirmed live; this is not merely a merged-PR or build-success claim.
+
+### Current acceptance state and next work
+
+P0 chat-result presentation is implemented, automated, merged and live. P1 free/public search response bounding is implemented, tested, merged and live. This does **not** establish that all research providers are continuously available or that search-result claims are factually verified; source discovery, page capture, independent claim verification and rights review remain distinct.
+
+Proceed to **P2 — Entity Core as an intelligence and execution engine**, preserving the current Universal Agent Runtime and single website architecture. Open PR #686 (per-task execution budgets) is not merge-ready: it is based on an old mainline snapshot, GitHub reports it non-mergeable, and its earlier exact-head CI exposed an active-time budget test where an executor returned as completed instead of being marked failed after the budget abort. Reconcile its implementation with current main, repair the abort/terminal-state handling, and rerun all exact-head checks before integration. Do not merge the stale branch unchanged.
+
+The remaining major owner-acceptance gates are unchanged: one signed-in human Finance & News session using an actually loaded and attested browser-local model; real owner inspection of specialist task/evidence/Risk/Quant/UX/publication/Evolution lineage; physical host/power-loss and second-device encrypted recovery; settled Quant cohorts; and measured Evolution improvement. L3/L4 autonomy, recurring schedules and hosted workers remain uncommissioned. Evolution remains advisory and owner-triggered. No paid service, real-money trading or paper-trading workflow is introduced.
+
+---
+
+## Verified mainline and Digital Workforce update — 13 December 2026
+
+**Current GitHub main:** `9f78ee26f6d1f63ef36d895d5580261dde5d06e3` (PR #676).
+
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [`dep-dcfae5nlk1mc73afq9sg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcfae5nlk1mc73afq9sg). The existing Free Singapore service has one instance, `autoDeploy=yes` and `autoDeployTrigger=checksPass`. Render reports the deployment as `live` on `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`.
+
+### Merged implementation
+
+### New implementation merged
+
+- **PR #666 — bounded Entity Core parent/child task relationships:** merged into main. The existing task store now records parent and direct-child identities with bounded nesting, account/conversation scope and parent closeout protection.
+- **PR #667 — Risk-reviewed child brief:** merged into main. Child handoffs preserve exact task, trace, execution-run, checkpoint and evidence lineage.
+- **PR #673 — cross-task Risk receipts:** merged into main. Risk Auditor can verify the exact completed Data Scout sibling task and its successful tool invocation within the same running Commander parent and account.
+- **PR #674 — bounded source manifests and checkpoints:** merged into main. Child briefs retain a bounded, validated source manifest with retrieval metadata and fail closed on unsafe or incomplete inputs.
+- **PR #676 — coordinated Finance & News specialist child tasks:** merged as `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`. Commander owns one parent task; Data Scout and Risk Auditor execute in two direct child tasks with separate task IDs, traces, execution runs, invocations, evidence and checkpoints. Commander keeps Quant, UX, report-level Risk and publication work on the parent. Entity Core closes the parent only after the publisher invocation succeeds and verifies both completed child tasks, the exact source Risk receipt, the final report Risk receipt and saved-report checkpoints.
+
+### Exact PR-head verification for #676
+
+Exact PR head `8220a5b73bf37dc9e8b0ba2078bcf2ca725f9ba9` passed:
+- DarkFinMo CI: typecheck, repository tests, production build, built-server smoke and isolated Agent OS Function package validation.
+- Authenticated browser/workspace/account smoke.
+- Entity Core real SEC page-capture, five-specialist Finance & News control-flow and owner-triggered Evolution qualification.
+- Signed-in owner-review click-through and reload recovery.
+- CircleCI.
+
+The real-source qualification used a real SEC source page and verifies workflow, evidence and receipt integrity. Evolution Worker responses are deterministic synthetic fixtures; the test does not establish real local-model reasoning quality, a human owner-operated session or financial predictive performance. Post-merge mainline checks and the Render release still require separate verification.
+
+### Digital Workforce stage assessment
+
+| Stage | Current status |
+|---|---|
+| 1. Entity Core command centre | The website-native Entity Core, six role identities and owner controls are established. Full end-to-end command-centre acceptance across every role and work unit remains open. |
+| 2. Six employees operational | Role-specific tool paths and execution records exist. PR #676 strengthens real task separation for Data Scout and Risk Auditor. All six are not yet accepted as independently operational on real owner work. |
+| 3. Collaborative finance mission | Automated real-source qualification now exercises Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence, with Evolution as a separate owner-triggered terminal review. A real owner-operated, attested-model mission remains unverified. |
+| 4. Persistence and recovery | Browser-profile reload, process-kill and bounded checkpoint recovery have test coverage. Physical host/power-loss and second-device recovery are not proven. |
+| 5. Bounded autonomy | L1 and selected L2 workflows only. Work remains owner-initiated and foreground. No always-on worker or recurring schedule is commissioned. |
+| 6. Measurable improvement | Evolution remains advisory and owner-triggered. Proposal/control-flow persistence is tested; measured improvement against settled outcomes is not established. |
+| 7. Autonomous departments | Not commissioned. |
+| 8. Governed AI organization | Not accepted; remains a future target subject to governance and reliability gates. |
+
+**Definition of success is not yet met.** A six-employee UI, test fixture or role manifest is not proof of six operational digital employees. The remaining critical proof is one human owner-initiated website mission using an actually loaded and attested local model, with all permitted employee work, handoffs, persisted evidence and independent reviews visible and inspectable.
+
+### Remaining acceptance gates
+
+1. Conduct a real signed-in owner session for Finance & News using an already-loaded and attested browser-local model; inspect the parent and both child tasks, exact tool receipts, Risk findings, Quant result, UX report review, publication and the separate Evolution review on the same completed task/trace.
+2. Complete work-unit-specific negative-path acceptance: paused/revoked employee, unavailable tool, malformed or stale evidence, Risk veto, cancellation, interruption, idempotent retry and child recovery.
+3. Prove physical host/power-loss and second-device encrypted recovery. Chromium profile tests are not physical-device proof.
+4. Establish source authenticity, claim-level corroboration, publisher/authorship, editorial independence and content-reuse rights separately from retrieval and hash integrity.
+5. Complete settled Quant benchmark cohorts for each exact runtime/profile before any quality recommendation is qualified.
+6. Measure Evolution proposal impact against a baseline only after a separate owner-approved change path. Evolution cannot apply production changes or grant itself permission.
+7. Keep L3/L4, recurring schedules and hosted workers disabled until all L2, monitoring, stop/pause, rollback, restart and free-tier budget evidence is accepted.
+
+### Non-negotiable boundaries
+
+- Existing DarkFinMo repository and one website only; Entity Core remains the central owner-facing command centre.
+- Preserve Universal Agent Runtime, Model Centre, Business Capability Layer and separate Node Agent OS, Browser Agent OS and Entity Core stores/private-memory boundaries.
+- Free-first. No paid always-on worker, paid API, hosting upgrade or recurring background schedule without explicit approval.
+- No real-money trading and no paper-trading workflow.
+- No Termux, Device Runner or external device setup requirement for the website-native path.
+- High-impact financial actions, external communications, permission/security changes, production deployment and destructive operations remain owner-approval gated.
+- Evolution remains advisory; it cannot grant itself permissions or change production.
+- Do not promote synthetic test outcomes to claims of real inference or real-world capability.
+
+**Last verified source checkpoint:** GitHub main `9f78ee26f6d1f63ef36d895d5580261dde5d06e3`; production remained on `a427ae350d2667be65541c98d4868e904af60989` pending post-merge checks and deployment verification.
+## Previous verified mainline snapshot — 13 December 2026 (superseded by the latest update above)
+
+**Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
+
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dceres59el5s739mmc40](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceres59el5s739mmc40). The existing Free Singapore web service completed its configured typecheck, repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
+
+### Merged implementation
+
+- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads now complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints have retention priority above generic work.
+- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local streaming and non-streaming inference have a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control prevents selecting a model above that recommendation.
+- **PR #657** is closed as superseded by #660; its five-file implementation was carried forward and merged. PR #656 and #658 were similarly superseded by the integrated #659 branch.
+
+### Exact-main verification
+
+The final mainline workflows for `7c7578f` passed:
+- DarkFinMo CI run [49025989195](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989195): typecheck, full repository tests, production build, built-server smoke and full Chromium regression.
+- Browser/workspace/account smoke run [49025989179](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989179).
+- Real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification run [49025989262](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989262).
+- GitLab backup mirror run [49025989224](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989224).
+- CircleCI verification passed.
+
+The real-source qualification retrieves and hash-binds an actual SEC filing page and verifies the tested Finance & News task, persisted evidence and separate Evolution/Risk review flow. Its model Worker responses are deterministic synthetic fixtures; it does **not** prove real local-model reasoning quality or a human owner-operated run.
+
+### Remaining acceptance gates
+
+- Human owner-run, signed-in Entity Core Finance & News using an actually loaded and attested browser-local model, followed by the separate Evolution review on the same task/trace.
+- Physical second-device encrypted recovery and host/power-loss recovery. Separate Chromium profile tests are not physical-device acceptance.
+- Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
+- Settled Quant benchmark cohorts for each exact runtime/profile.
+- Physical Android pairing, model loading, throughput and foreground execution. The Android companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
+- Free-tier stop/pause/resource monitoring and budget evidence.
+- L3 departments and L4 governed organization management remain uncommissioned.
+
+No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
+
+
+## Previous Entity Core build snapshot — recovery, Evolution and Risk source-diversity release (13 December 2026; superseded by the verified update above)
+
+**Current GitHub main:** `b08b0e3797771e8500139220ae7bbdaa033e422a`. PR #653 is a duplicate merge of the same seven-file source-diversity change already merged by PR #652; comparison from `6e3d223e7a754b7a5b32ed4649b2c6c88dc07af5` to `b08b0e3797771e8500139220ae7bbdaa033e422a` reports zero changed files.  
+**Latest confirmed production release:** Render `darkfinmo-production` is live on exact main `b08b0e3797771e8500139220ae7bbdaa033e422a`, deployment [dep-dceq6j4nqljs73a02nj0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceq6j4nqljs73a02nj0). Render reports successful build, exact release-manifest SHA, built-server smoke pass and `deploy_ended` / `live` for the existing Free Singapore service.
+
+- **PR #647 merged:** Browser Agent OS cross-profile snapshot acceptance. The restore transaction now preserves the first account-ownership/validation failure instead of allowing a later IndexedDB abort error to replace it. Chromium coverage uses three isolated profiles and verifies account-mismatch rejection without writes, restore of all six employees' private memory/workspace records, source evidence, Risk verification, Evolution advisory review history and five executable-role model invocation records. Interrupted tasks require manual review, run leases are cleared, schedules are disabled and model weights/caches are not copied. This is browser-context acceptance, not a physical-device restore or shared-ledger merge. Production deployment [dep-dcepqs15efls73958ko0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcepqs15efls73958ko0) ran on exact merge SHA `fd5a1647471e6cbaad9c3813a6781835eef24492`; post-merge GitHub CI, browser/workspace/account smoke, GitLab mirror and CircleCI passed.
+
+- **PR #625 merged:** Entity Core encrypted recovery acceptance across separate Chromium browser profiles. The test uses the production AES-256-GCM/PBKDF2 recovery implementation and a real file input, rejects a wrong passphrase and a different account before import, preserves destination-only work and restores owner-bound task/model-invocation evidence. It is automated browser-profile testing, not a physical second-device transfer or cloud sync. Exact-head CI, browser smoke and CircleCI passed; post-merge CI [49015219725](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015219725), browser smoke [49015219859](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015219859), GitLab mirror [49015219733](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015219733) and CircleCI passed. Render deployment [dep-dceptanb9u1s73cugt40](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceptanb9u1s73cugt40) is live on exact commit `c0d078662b4a6600e21070be1276d36a0bd8d74c`.
+
+- **PR #648 merged:** Entity Core Finance & News browser acceptance now checks that Evolution remains a separate owner-triggered terminal review: no Evolution artifact is created automatically, the action remains disabled before the browser-local model is loaded, and the owner gate persists after page reload. This test is synthetic UI/acceptance evidence; it does not execute Evolution or establish model reasoning quality. Exact PR-head DarkFinMo CI [49015313506](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015313506), browser/workspace/account smoke [49015322723](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015322723) and CircleCI passed. Post-merge browser/workspace/account smoke [49015665183](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015665183), GitLab mirror [49015665144](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015665144) and CircleCI passed; post-merge main CI [49015665087](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49015665087) passed its full Chromium regression.
+
+- **PR #652 merged — Entity Core Risk source-diversity screen:** the existing Finance & News Risk Auditor now computes a six-source-bounded summary of unique accepted URLs, observed hostnames and curated publisher/official-entity labels from the existing finance-source identity registry. The summary is persisted in the Risk review and evidence-ledger checkpoints, sanitized on restore and loaded on demand rather than in the initial Entity Core bundle. Unit and orchestration tests cover URL deduplication, registry aliases, publisher/official categorization, unsafe URLs, the empty state, persistence and the lazy-load boundary. It does not authenticate a publisher, verify document authorship, establish source/editorial independence, prove claims or assess reuse rights; all five evidence dimensions remain explicitly `not_assessed`. It does not upgrade source eligibility or the Risk status. Exact PR-head validation: CI [49016825752](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49016825752), browser/workspace/account smoke [49016825758](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49016825758), signed-in owner-review browser acceptance [49016825769](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49016825769), Android build [49016825736](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49016825736) and CircleCI passed. Post-merge main CI [49017182506](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017182506), browser smoke [49017182512](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017182512), GitLab mirror [49017182492](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017182492), Android [49017182470](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017182470) and CircleCI passed. Render deployment [dep-dceq6a5g1s2s7394f490](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceq6a5g1s2s7394f490) confirmed exact merge SHA `6e3d223e7a754b7a5b32ed4649b2c6c88dc07af5` live; the subsequent duplicate merge commit has the same tree and is now also live on `b08b0e37` via deployment [dep-dceq6j4nqljs73a02nj0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceq6j4nqljs73a02nj0).
+
+- **PR #653 merged:** duplicate merge of the same source-diversity implementation as PR #652, with zero source-tree delta between the two merge commits. Exact PR-head CI [49017104051](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017104051), browser/workspace/account smoke [49017104027](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017104027), signed-in owner-review acceptance [49017104098](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017104098), Android build [49017103983](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017103983) and CircleCI passed. The resulting main commit's GitLab mirror [49017548207](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49017548207) passed. This is not a second implementation or a separate product change.
+
+**Still not accepted:** a human owner-run, signed-in Entity Core Finance & News mission using an actually loaded and attested browser-local model, followed by the separate owner-triggered Evolution review on the same completed task; physical second-device recovery; host/power-loss recovery; claim truth, publisher authenticity, authorship, independent corroboration and reuse-rights assessment; settled complex-Quant cohorts; physical Android use; and free-tier stop/budget/restart controls. L2 remains selective and runtime/work-unit-specific. L3/L4 remain uncommissioned. No hosted worker or recurring schedule was activated; no paid always-on dependency, paper trading or autonomous real-money trading was introduced.
+
+**Next priority:** complete the real owner-initiated Entity Core Finance & News mission and separate Evolution review, then complete real second-device restore and claim-level corroboration. Keep Node Agent OS, Browser Agent OS and Entity Core execution/evidence stores independent.
+
+
+> This is the canonical resume record for the approved Universal Entity Core implementation. Read it before continuing after an interruption. Update it after each durable implementation or verification unit. This file is temporary: delete it only when every phase is complete, the live website and APK are on the same verified release, and the final acceptance checklist passes.
+
+## Current resume checkpoint — 12 December 2026, after PR #619
+
+**Verified repository baseline:** GitHub main is `59653bbc00f01f87c973a689f2dc06ab0eb6260f`. PRs #609 and #613/#614 account-scope Entity Core private records and include task-bound model invocation history and Risk-qualified Quant receipts in the encrypted backup. PR #616 fences backup export, restore and peer-tab refresh with the existing profile-wide execution lock; PR #619 adds actual two-tab Chromium acceptance of lock refusal, atomic IndexedDB restore and peer refresh. Render deployment [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on exact main commit `59653bbc00f01f87c973a689f2dc06ab0eb6260f`.
+
+**Post-merge PR #619 validation:** DarkFinMo CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/workspace/account acceptance [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. PR #619 exact-head CI [48975007900](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007900), browser/workspace/account acceptance [48975007872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007872) and CircleCI passed. The full browser log explicitly records the real two-tab recovery pass. The isolated Function package is a build artifact only; no worker was activated.
+
+**Production:** Render [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on exact main commit `59653bbc00f01f87c973a689f2dc06ab0eb6260f`, completed 12 December 2026 12:47:22 UTC. Render's configured build passed 1,935 tests with zero failures, Vite production build, release-manifest SHA verification and built-server smoke; the existing service started on port 10000. Render remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual and human signed-in owner acceptance remain unverified.
+
+**Architecture and operating constraints:** Entity Core, Browser Agent OS and Node Agent OS continue to own separate runtimes, identities, stores, private memories, permissions and evidence ledgers. PRs #613/#614 add Entity Core sidecar export/restore and PR #616 fences those operations with the existing Entity Core profile lock plus a metadata-only peer-tab invalidation channel. They do not add cloud sync, shared runtime ledgers, permissions, provider, worker, recurring schedule or trading authority. No paper trading or real-money trading capability has been introduced.
+
+**Next resume priority:** (1) human owner-run Entity Core Finance & News L2 mission in the actual browser profile with an attested loaded local model, permitted source capture, Data Scout evidence, Quant artifact, UX exact-report review, independent Risk receipts and a separate Evolution terminal review on the same task lineage; (2) perform and verify the encrypted PR #610/#613 backup/restore on a separate physical device/profile—the same-browser two-tab E2E does not satisfy this gate; (3) demonstrate source truth, publisher authenticity, independent corroboration and source reuse rights separately; (4) complete five distinct settled complex-Quant outcomes per exact runtime/profile; (5) verify free-tier safety/stop/pause budgets and physical Android use. Entity Core task-bound model invocations and qualified Quant receipts are included in the encrypted file; export/restore is serialized by the shared browser-profile lock and peer tabs reload after a committed restore. Node/Browser Agent OS stores, global readiness benchmarks without owner/task scope, model weights and provider credentials remain separate/excluded. L3/L4 remain uncommissioned. Do not activate workers/schedules or paid services.
+
+**Latest verified two-tab browser acceptance — PR #619:**
+- Added `.qa/entity-core-cross-tab-recovery-browser.mjs` to the full Chromium regression suite. It opens two same-origin pages in one browser context and exercises actual Web Locks, IndexedDB and BroadcastChannel.
+- The test persists an existing Entity Core task, constructs a valid owner-bound recovery snapshot with an additional terminal task and a separate model-invocation sidecar, and hydrates the peer tab with the old state before restore.
+- While the peer tab owns the profile-wide task lock, restore fails with `already_running`; the existing task snapshot remains unchanged and no invalidation is broadcast. After release, the real storage adapter atomically restores the additional task and model evidence, broadcasts invalidation while holding the lock, and the peer waits for the lock before reloading IndexedDB.
+- The peer verifies the additional task remains terminal (no re-execution) and the separate model-invocation record is present. The CI log explicitly records the test pass.
+- PR #619 exact-head DarkFinMo CI [48975007900](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007900), browser/account smoke [48975007872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007872) and CircleCI passed. Post-merge main CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/account smoke [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. Render [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on exact SHA `59653bbc00f01f87c973a689f2dc06ab0eb6260f`.
+- This is synthetic same-browser-context acceptance, not cloud sync, a physical second-device transfer or a human owner-run Finance & News mission.
+
+**Latest verified recovery-consistency increment — PR #616:**
+- Portable Entity Core export reads primary task state and its model-invocation/Quant-receipt sidecar stores while holding the existing browser-profile execution lock. The snapshot is consistent with respect to foreground task mutations.
+- Restore holds the same lock from preflight validation through its atomic IndexedDB transaction. A task currently executing in another tab prevents restore; the lock is acquired inside the storage adapter to avoid nested UI/store locking.
+- On successful commit and owner revalidation, the store broadcasts a data-free invalidation event before releasing the lock. Other Entity Core tabs queue on the same lock, reload persisted IndexedDB state and reapply their UI projections. No stale payload is copied across tabs.
+- PR #616 exact-head and post-merge CI/browser/account/Android/CircleCI checks passed. Render [dep-dcejjn8jo6nc73c4975g](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcejjn8jo6nc73c4975g) is live on exact main SHA. Production build passed 1,935 tests, release-manifest verification and built-server smoke.
+- This is same-browser-profile consistency, not cloud sync or a real second-device restore. Node Agent OS and Browser Agent OS persistence remains separate; no worker or schedule was activated.
+
+**Latest verified recovery increment — PRs #613 and #614:**
+- PR #613 added two optional arrays to the existing encrypted Entity Core v1 backup: owner/task-bound model invocation rows and account-owned, same-runtime Risk-qualified standard/complex Quant receipts. The six model calls linked from each receipt are restored with the evidence.
+- PR #614 corrected the schema mismatch: stored Risk reviewer lineage is represented by reviewerInvocationId and reviewerOutputHash, not a nested modelInvocation object. Export now selects the Risk invocation using that stored ID; validation checks the exact same task, run, account, model, digest, review scope, verification, check counts and timestamp.
+- Restore revalidates artifact hash/registered Risk qualification and writes Entity Core state plus the two sidecar stores in a single IndexedDB transaction, preserving existing IDs. Legacy v1 files remain importable. Node Agent OS and Browser Agent OS ledgers remain separate; no cloud sync or worker was added.
+- Exact-head and post-merge checks passed for PR #613 and PR #614. PR #614 post-merge main CI [48969356872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356872), browser/workspace/account smoke [48969356805](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356805), GitLab mirror [48969356845](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356845), CircleCI and isolated Function packaging passed. Render [dep-dcej495g1s2s738rd6h0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcej495g1s2s738rd6h0) is live on exact main SHA.
+
+**PR #593 — Entity Core UX checkpoint persistence:** the Finance & News UX review was already produced by UX Intelligence and checked by final Risk, but the Entity Core checkpoint sanitizer discarded the typed `financeReportUxReview` result. The fix adds a bounded, typed sanitizer requiring the expected review type, exact SHA-256 report identity, five allowlisted check IDs, check/status consistency, bounded summary and evidence refs; refs are deduplicated and malformed or contradictory receipts fail closed. A unit regression verifies preservation and rejection behavior.
+
+**PR #593 — real-source browser qualification:** the dedicated SEC filing browser test now asserts Data Scout, source Risk, Quant, Quant Risk, Commander report draft, UX Intelligence exact-report review, final Risk report verification and Commander publication on one task/trace/execution run. It binds exact invocation output hashes, verifies final Risk's `ux_review_bound_to_exact_report` receipt, and verifies checkpoints, UX artifact, verification and invocations survive same-profile reload. It asserts Evolution stays out of ordinary specialist dispatch and remains a disabled owner action until a local model is loaded. Search discovery is fixed test input; the application fetches a real SEC filing page. This does not establish claim truth, publisher authenticity, independent corroboration, reuse rights, financial forecast quality, or that a human owner loaded a model and performed Evolution review.
+
+**Latest verified increment — PR #595 (merged):**
+- **Browser Agent OS BCL negative-path acceptance:** extended the execution-boundary regression to all five executable Browser work units — Data Scout `finance_research`, Quant Strategist `finance_calculation`, Risk Auditor `risk_review`, UX Intelligence `ux_audit`, and UX Intelligence `news_research`. Each lane is exercised with both exact tool-permission revocation and a paused role after initial context load. Tests assert no evidence, calculation, Risk verification, checkpoint, completion or model inference occurs; the failed invocation and terminal failure retain the exact task/run identity.
+- **Exact-head verification:** PR #595 GitHub CI [48834603427](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48834603427) and required CircleCI verification passed. PR #595 merged as `d69a065f55f41d2ff2bcdce683b75dee7b5316ac`. Post-merge GitHub CI [48835235764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48835235764), GitLab backup mirror [48835235793](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48835235793), and CircleCI passed.
+- **Production:** Render deployment [dep-dce33mk9v7es73bvsbb0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce33mk9v7es73bvsbb0) is `live` on the exact main commit. Render build and built-server smoke passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. External retrieval of the public page still fails in this session; public visual and signed-in production acceptance are not claimed.
+- **Scope:** this PR adds regression evidence only. It does not change runtime behavior, BCL assignments, permission scopes, stores, migrations, model routing, worker activation or schedules. Node Agent OS, Browser Agent OS and Entity Core remain separate execution/evidence ledgers.
+
+**Latest verified increment — PR #596 (merged):**
+- **Entity Core cancellation at the inference boundary:** the Universal Orchestrator already passed the owner-controlled AbortSignal into specialist execution, but the scoped Model Centre adapter previously rechecked role status and Core permission without checking whether that signal had been aborted. The Entity Core runtime now rejects both standard and streaming model inference when cancellation has been requested, and rechecks the signal plus active role status after the asynchronous permission check settles.
+- **Six-role negative-path acceptance:** regression coverage exercises Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent across `generate` and `generateStreaming`, with role pause or task cancellation occurring either before inference or during asynchronous authorization (48 combinations). Each case asserts zero provider calls, a failed rather than completed checkpoint, and no model-derived private-memory or workspace write. Evolution remains advisory and owner-controlled.
+- **Exact-head verification:** PR #596 GitHub CI [48838106623](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838106623), browser/account-isolation [48838106703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838106703), branch CI [48838056206](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838056206), and CircleCI passed. PR #596 merged as `c20e16b86ec4a895a3d47acc496c3fdaa2cb621b`. Post-merge GitHub CI [48838840554](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838840554), browser/account-isolation [48838840611](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838840611), GitLab backup mirror [48838840672](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48838840672), and CircleCI passed.
+- **Production:** Render deployment [dep-dce3cku7bikc73dfjs4g](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce3cku7bikc73dfjs4g) is `live` on exact main commit `c20e16b`. Render's Vite production build, app smoke checks, release-manifest identity check, built-server smoke and service restart passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. External public-page retrieval remains unavailable in this session; public visual and signed-in production acceptance are not claimed.
+- **Scope:** Entity Core runtime and tests only. No new permission, tool, schema, provider, store, worker, schedule, hosting or trading capability was added. Node Agent OS, Browser Agent OS and Entity Core retain independent execution/evidence boundaries.
+
+**Current maturity:** L1 assisted workflows are substantially present; selected L2 role/runtime/task lanes are accepted, including this bounded Entity Core capture/report evidence path. The all-six-role operational L2 criterion is still open. The PR #593 browser qualification is not a human owner-run six-employee mission; a real owner session must load and attest the approved browser-local model, run the permitted Finance & News mission, verify persisted source/Quant/UX outputs and exact independent Risk receipts, and trigger Evolution separately on the same terminal task. Evolution remains advisory and owner-controlled. L3 autonomous departments and L4 governed organization management are not released. Node Agent OS, Browser Agent OS and Entity Core task/evidence ledgers and private memories remain separate. No hosted always-on worker or recurring schedule is commissioned, and real-money trading and paper trading remain prohibited.
+
+**Next acceptance gates:**
+1. Complete a human owner-initiated Entity Core Finance & News mission using an attested browser-local model and permitted source capture. Verify Commander planning/publication, Data Scout evidence, Quant output, UX exact-report review, independent Risk receipts, persisted handoffs and a distinct Evolution review on the same terminal task/trace. Owner approval remains required.
+2. Prove source rights and independent corroboration separately from metadata/lineage integrity; do not infer issuer/publisher claim truth from the SEC capture test or Risk hash verification.
+3. Complete exact runtime/role/profile Model Centre v4 qualification using at least five distinct settled task outcomes per cohort; synthetic benchmark cases and receipts do not count.
+4. Continue runtime-specific BCL cancellation, retry, interruption/restart and recovery acceptance. PR #595 verifies Browser Agent OS pause and exact tool-permission revocation for all five executable Browser work units. PR #596 makes Entity Core Model Centre generation/streaming fail closed when its task AbortSignal is set or the role becomes inactive before/during asynchronous authorization, with six-role regression coverage. This is not cancellation/recovery parity across Node, Browser and Entity Core; keep their stores and task ledgers separate.
+5. Prove host/device-loss and cross-device workspace/checkpoint reconstruction and free-tier stop/monitoring budgets before any recurring worker proposal. No L3/L4 commissioning until all applicable gates pass and the owner approves.
 
 ## Product outcome
 
@@ -1210,3 +1479,18 @@ This update supersedes the preceding “validation pending” feature-branch not
 ### Production release boundary
 
 The inspected Render Free production service is manually pinned to a GitLab snapshot branch from 2026-11-11, has automatic deployment disabled, and is not linked to this active GitHub repository. No production source switch, deployment, worker activation, database mutation, paid service, credential/permission change or trading action was made. A release requires a separately validated and explicitly approved source/release alignment plan.
+
+
+---
+
+## Historical Render candidate release-readiness audit — 6 December 2026 (superseded evidence)
+
+This section preserves the read-only Render candidate audit originally proposed in superseded PR #208. It is included for historical context only. It is **not** current Render service/deployment evidence and must not be used to infer which commit is deployed today.
+
+- On 6 December 2026, a read-only audit of Render workspace `My Workspace` recorded candidate service `darkfinmo-entity-core-release-candidate` (`srv-dc9c3grm8hqs738uid6g`) on the Free plan in Singapore, with auto-deploy disabled. The latest live deployment observed at that time was `dep-dcaivu3rjlhs73a647k0`, built from GitLab release branch commit `70586097f286bbab4d778465666eeb2c9a05c265`.
+- That deployed GitLab branch contained migrations only through `0017_entity_core_canonical_task_ledger.sql`; later migrations 0018–0022 and several Entity Core, worker, Android and package changes differed from GitHub main at the time of that audit.
+- The recorded GitLab pipeline `3160194113` was marked failed, but its start time and job list were unavailable in that audit; no cause was established.
+- Render exposed only environment-variable names during that inspection, not values. No managed Postgres instance was listed in that workspace then, so the external Neon project/branch bound to the candidate was not established.
+- The audit's release gate was to identify the exact candidate Neon branch, reconcile the GitLab release branch with reviewed GitHub main, and validate code/schema together before candidate deployment. No production or candidate changes were made by that read-only audit.
+
+**Current boundary:** this 6 December snapshot does not establish that the candidate service still exists, that the service ID is unchanged, that auto-deploy remains disabled, or that the recorded deployment is still live. Re-inspect the explicitly confirmed Render workspace and exact service/deploy commit before any current deployment statement. Do not apply migrations, trigger deploys, or change settings as part of a read-only verification.

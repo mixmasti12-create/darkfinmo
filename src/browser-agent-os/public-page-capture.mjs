@@ -86,6 +86,21 @@ export async function capturePublicResearchPage(rawUrl, fetchImpl = globalThis.f
     }
     const publishedAt = typeof payload.publishedAt === "string" && payload.publishedAt.trim().length <= 80
       ? payload.publishedAt.trim() : null;
+    const publisherDeclaredAuthors = [];
+    const seenAuthors = new Set();
+    const authorCandidates = Array.isArray(payload.publisherDeclaredAuthors)
+      ? payload.publisherDeclaredAuthors.slice(0, 20) : [];
+    for (const candidate of authorCandidates) {
+      const author = cleanText(candidate, 180);
+      const key = author.toLowerCase();
+      if (author && !seenAuthors.has(key) && publisherDeclaredAuthors.length < 5) {
+        seenAuthors.add(key);
+        publisherDeclaredAuthors.push(author);
+      }
+    }
+    const publisherDeclaredName = cleanText(payload.publisherDeclaredName, 180) || null;
+    const publisherAttributionStatus = publisherDeclaredAuthors.length || publisherDeclaredName
+      ? "self_declared_unverified" : "not_reported";
 
     return {
       outcome: "captured",
@@ -96,6 +111,9 @@ export async function capturePublicResearchPage(rawUrl, fetchImpl = globalThis.f
         title,
         description: cleanText(payload.description, MAX_DESCRIPTION_CHARS),
         publishedAt,
+        publisherDeclaredAuthors,
+        publisherDeclaredName,
+        publisherAttributionStatus,
         text,
         wordCount: Number.isFinite(payload.wordCount) ? Math.max(0, Math.floor(payload.wordCount)) : 0,
         contentType: cleanText(payload.contentType, 100) || "text/html",

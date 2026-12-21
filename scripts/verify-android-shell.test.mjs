@@ -87,19 +87,15 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(nativeApi, /pairNativeDeviceRunner/);
   assert.match(nativeApi, /register_device_runner_device/);
   assert.match(nativeApi, /revoke_device_runner_device/);
-  assert.match(home, /Pair this Android device/);
-  assert.match(home, /Revoke device/);
-  assert.match(home, /Background execution is not enabled/);
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.doesNotMatch(home, /NativeCompanionStatus|device-runner-native|Pair this Android device|Revoke device/);
   assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
   assert.match(vault, /deviceId/);
   assert.match(nativeApi, /registrationAttempted/);
   assert.match(nativeApi, /Best-effort cleanup after a failed pairing attempt/);
   assert.match(nativeApi, /No device was paired/);
   assert.doesNotMatch(nativeApi, /localStorage/);
-  assert.match(home, /Account confirmation required/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
-  assert.match(home, /getNativeDeviceRunnerStatus/);
-  assert.match(home, /Background execution is not enabled/);
   assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
   assert.match(vault, /LOCAL_AGENT_USER_ID/);
   assert.match(vault, /LOCAL_AGENT_TOKEN/);
@@ -145,11 +141,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(nativeApi, /getNativeLocalAgentOSStatus/);
   assert.match(nativeApi, /clearNativeLocalAgentOSPairing/);
   assert.doesNotMatch(nativeApi, /localAgentBearerToken|localAgentToken\s*=/);
-  assert.match(home, /Termux Agent OS bearer token/);
-  assert.match(home, /Pair Termux model/);
-  assert.match(home, /Use Termux model/);
-  assert.match(home, /Use browser model/);
-  assert.match(home, /getEntityCoreModelProviderSelection/);
+  assert.doesNotMatch(home, /Termux Agent OS bearer token|Pair Termux model|Use Termux model|Use browser model|getEntityCoreModelProviderSelection/);
   assert.match(chat, /createLocalAgentOSModelProvider/);
   assert.match(chat, /origin: "http:\/\/127\.0\.0\.1:4317"/);
   assert.match(chat, /defaultProviderId: "browser-webgpu"/);
@@ -160,7 +152,7 @@ test("native bridge does not return credentials or enable background execution",
   );
   assert.doesNotMatch(browserProviderSelection, /status\.loaded !== true/);
   assert.match(chat, /sharedEntityCoreModelCentre\.setDefaultProviderId\(providerId\)/);
-  assert.match(home, /Browser-local WebLLM is selected\. Load a model before submitting model-backed requests/);
+  assert.match(chat, /Load local model/);
   assert.match(termuxStart, /agent-os-token/);
   assert.match(termuxStart, /chmod 700 "\$DARKFINMO_HOME"/);
   assert.match(termuxStart, /chmod 600 "\$LOCAL_AGENT_TOKEN_FILE"/);
@@ -219,11 +211,9 @@ test("native runner binds claimed work to the current account and device and kee
   assert.match(activity, /onDestroy\(\)[\s\S]*deviceRunnerLoop\.close\(\)/);
 });
 
-test("Entity Core requires an explicitly loaded local model and user approval for foreground tasks", () => {
-  assert.match(home, /Approve and queue task/);
-  assert.match(home, /Resume paused task/);
-  assert.match(home, /Load an approved local model/);
-  assert.match(home, /listNativeDeviceRunnerTasks/);
+test("Entity Core website uses its own chat and keeps companion runner controls off the home surface", () => {
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.doesNotMatch(home, /Approve and queue task|Resume paused task|listNativeDeviceRunnerTasks|NativeCompanionStatus|device-runner-native/);
   assert.match(nativeApi, /enqueue_device_runner_task/);
   assert.match(nativeApi, /list_device_runner_tasks/);
   assert.match(nativeApi, /resume_device_runner_task/);
@@ -238,8 +228,6 @@ test("Entity Core requires an explicitly loaded local model and user approval fo
   assert.match(chat, /response\.providerKind !== status\.providerKind/);
   assert.match(chat, /normalizeDeviceRunnerResult/);
   assert.match(taskContract, /cloudFallbackUsed: false/);
-  assert.match(home, /Sources must be supplied in the task context/);
-  assert.match(home, /Background execution is not enabled/);
   assert.doesNotMatch(home, /FOREGROUND_SERVICE|WorkManager/);
 });
 

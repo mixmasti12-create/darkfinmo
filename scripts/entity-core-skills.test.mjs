@@ -31,6 +31,7 @@ test("Entity Core skills register only when every required executor is present",
     "general.render-service-diagnostics",
     "general.task-trace-review",
     "general.first-party-experience-review",
+    "general.evolution-review",
     "finance-news.direct-research",
     "finance-news.commander-handoff",
   ]) {
@@ -41,6 +42,12 @@ test("Entity Core skills register only when every required executor is present",
     "A registered conversation handler still requires the user to load a model.");
   assert.equal(skills.get("general.coding-assistance")?.status, "user-opt-in",
     "A registered coding handler still requires the user to load a model.");
+  const evolution = skills.get("general.evolution-review");
+  assert.equal(evolution?.handlerId, "reviewEvolution");
+  assert.equal(evolution?.status, "user-opt-in");
+  assert.equal(evolution?.approvalGate, "commander-human-review");
+  assert.equal(evolution?.registered, true);
+  assert.match(evolution?.dataBoundary ?? "", /owner action only/i);
   assert.equal(skills.get("general.connected-app-review")?.registered, false,
     "Connected-app comparison stays unavailable until its dedicated executor exists.");
   assert.equal(skills.get("general.source-linked-synthesis")?.registered, false,
@@ -68,6 +75,12 @@ test("multi-agent skills fail closed when one required specialist executor is mi
   const financeWithoutPublish = skillIndex(getEntityCoreSkills(capabilities, withoutFinancePublish));
   assert.equal(financeWithoutPublish.get("finance-news.direct-research")?.registered, false,
     "Finance & News stays unavailable until its verified report publication executor is registered.");
+
+  const withoutEvolution = completeExecutors.filter((id) => id !== "entity-core-evolution-review");
+  const evolution = skillIndex(getEntityCoreSkills(capabilities, withoutEvolution));
+  assert.equal(evolution.get("general.evolution-review")?.registered, false);
+  assert.equal(evolution.get("general.evolution-review")?.status, "unavailable",
+    "The owner-only Evolution skill stays unavailable without its registered BCL work unit.");
 
   const withoutUxRiskAudit = completeExecutors.filter((id) => id !== "entity-core-ux-review-risk-audit");
   const uxReview = skillIndex(getEntityCoreSkills(capabilities, withoutUxRiskAudit));

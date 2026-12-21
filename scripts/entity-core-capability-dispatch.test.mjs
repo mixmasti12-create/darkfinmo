@@ -6,6 +6,7 @@ import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-co
 import { listBusinessCapabilityAssignments } from "../shared/business-capability-contract.mjs";
 import {
   createEntityCoreCapabilityDispatchPlan,
+  createEntityCoreFinanceNewsChildDispatchPlans,
   createEntityCoreCapabilityExecutor,
   createEntityCoreCapabilityExecutors,
   getEntityCoreCapabilityExecutorId,
@@ -81,7 +82,24 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.deepEqual(uxRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
+  const financeUx = byExecutor.get("entity-core-finance-news-ux-review");
+  assert.ok(financeUx, "Finance & News must register a distinct UX Intelligence executor.");
+  assert.deepEqual(financeUx.ownerAgentIds, ["ux-intelligence"]);
   assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
+
+  const evolution = byExecutor.get("entity-core-evolution-review");
+  assert.ok(evolution, "The owner-initiated Evolution work unit must be registered.");
+  assert.deepEqual(evolution.ownerAgentIds, ["evolution-agent"]);
+  assert.deepEqual(evolution.executableAgentIds, [],
+    "Evolution review cannot be invoked autonomously as a Model Centre tool.");
+  assert.deepEqual(evolution.permissionKeys, [
+    "entity.improvement.propose", "entity.agent.evaluate", "entity.workspace.read", "entity.workspace.write",
+  ]);
+  assert.equal(evolution.registrationStatus, "user-opt-in");
+  assert.equal(evolution.executable, false);
+  assert.equal(evolution.executionMode, "advisory");
+  assert.equal(evolution.approvalGate, "commander-human-review",
+    "The shared tool contract must retain the stricter BCL owner-approval gate.");
 
   const assistant = byExecutor.get("entity-core-general-assistance");
   assert.equal(assistant.registrationStatus, "user-opt-in");
@@ -112,6 +130,57 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.throws(
     () => getEntityCoreToolContracts(capabilities, ["entity-core-finance-news", "entity-core-finance-news"]),
     /cannot contain duplicates/i,
+  );
+});
+
+test("every executable Entity Core handler has one exact BCL accountable owner", () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  const contracts = getEntityCoreToolContracts(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
+  const assignments = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  const byWorkUnit = new Map(assignments.map((item) => [item.workUnitType, item]));
+  const evolution = contracts.find((item) => item.executorId === "entity-core-evolution-review");
+  assert.ok(evolution);
+  assert.equal(evolution.registrationStatus, "user-opt-in");
+  assert.equal(evolution.executable, false,
+    "Loading the local model must not turn the owner-only review action into an autonomous tool.");
+  assert.deepEqual(evolution.executableAgentIds, []);
+
+  for (const contract of contracts.filter((item) => item.executable)) {
+    const assignment = byWorkUnit.get(contract.executorId);
+    assert.ok(assignment, "Executable Entity Core handler requires BCL ownership: " + contract.executorId);
+    assert.deepEqual(contract.ownerAgentIds, [assignment.agentId], contract.executorId);
+  }
+
+  for (const executorId of [
+    "entity-core-general-assistance",
+    "entity-core-coding-assistance",
+    "entity-core-task-history",
+  ]) {
+    const contract = contracts.find((item) => item.executorId === executorId);
+    assert.ok(contract?.executable, executorId + " is expected to be executable in this fully enabled test profile");
+    assert.equal(byWorkUnit.has(executorId), true);
+  }
+});
+
+test("an executable future Entity Core handler is blocked until BCL ownership is registered", () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  assert.throws(
+    () => getEntityCoreToolContracts(capabilities, ["entity-core-connected-app-review"]),
+    /has no accountable assignment for executable handler/i,
   );
 });
 
@@ -167,7 +236,8 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
         ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
         ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
-        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+        ["review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["review-finance-report-ux"]],
         ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
       ]);
     } else {
@@ -176,8 +246,51 @@ test("every supported chat capability resolves to its own executor and lead spec
       assert.equal(plan.steps[0].agentId, agentId);
       assert.deepEqual(plan.steps[0].dependsOn, []);
     }
-    assert.deepEqual(plan.selectedAgentIds, ["commander", agentId, "risk-auditor"].filter((id, index, all) => all.indexOf(id) === index));
+    const expectedRoles = ["commander", agentId, "risk-auditor", ...(capabilityId === "finance-news.direct-research" ? ["ux-intelligence"] : [])];
+    assert.deepEqual(plan.selectedAgentIds, expectedRoles.filter((id, index, all) => all.indexOf(id) === index));
   }
+});
+
+test("complex Entity Core Quant benchmark is a separate Quant then Risk task graph using existing BCL-owned executors", () => {
+  assert.equal(
+    getEntityCoreCapabilityExecutorId("finance-news.direct-research", "entity-core-quant-complex-benchmark"),
+    "entity-core-finance-news",
+  );
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "entity-core-quant-complex-benchmark",
+    capabilityId: "finance-news.direct-research",
+    query: "Run the Entity Core complex Quant finance benchmark",
+  });
+  assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+    ["run-entity-core-quant-complex-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
+    ["audit-entity-core-quant-complex-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-complex-benchmark"]],
+  ]);
+  assert.deepEqual(plan.selectedAgentIds, ["commander", "quant-strategist", "risk-auditor"]);
+  const assignments = new Map(listBusinessCapabilityAssignments({ runtime: "entity-core" })
+    .map((item) => [item.workUnitType, item.agentId]));
+  assert.equal(assignments.get("entity-core-finance-news-quant"), "quant-strategist");
+  assert.equal(assignments.get("entity-core-finance-news-risk-audit"), "risk-auditor");
+});
+
+test("standard Entity Core Quant benchmark is a separate Quant then Risk task graph with existing BCL-owned executors", () => {
+  assert.equal(
+    getEntityCoreCapabilityExecutorId("finance-news.direct-research", "entity-core-quant-standard-benchmark"),
+    "entity-core-finance-news",
+  );
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "entity-core-quant-standard-benchmark",
+    capabilityId: "finance-news.direct-research",
+    query: "Run the Entity Core standard Quant finance benchmark",
+  });
+  assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+    ["run-entity-core-quant-standard-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
+    ["audit-entity-core-quant-standard-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-standard-benchmark"]],
+  ]);
+  assert.deepEqual(plan.selectedAgentIds, ["commander", "quant-strategist", "risk-auditor"]);
+  const assignments = new Map(listBusinessCapabilityAssignments({ runtime: "entity-core" })
+    .map((item) => [item.workUnitType, item.agentId]));
+  assert.equal(assignments.get("entity-core-finance-news-quant"), "quant-strategist");
+  assert.equal(assignments.get("entity-core-finance-news-risk-audit"), "risk-auditor");
 });
 
 test("instrument-specific Finance & News plans add a real dependent Quant Strategist step", () => {
@@ -192,11 +305,13 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
     ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
     ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
     ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quantitative-output"]],
-    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+    ["review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["review-finance-report-ux"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
   assert.ok(plan.selectedAgentIds.includes("quant-strategist"));
   assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+  assert.ok(plan.selectedAgentIds.includes("ux-intelligence"));
 });
 
 test("instrument classification ignores capitalized country names and standalone macro terms", () => {
@@ -212,6 +327,37 @@ test("instrument classification ignores capitalized country names and standalone
   });
   assert.equal(macroPlan.steps.some((step) => step.agentId === "quant-strategist"), false);
   assert.equal(macroPlan.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
+});
+
+test("explicit Finance & News Commander handoffs stop before UX report review and publication", () => {
+  const macroHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this macro finance request to Commander for review.",
+  });
+  assert.deepEqual(macroHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(macroHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+
+  const instrumentHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this AAPL stock research request to Commander for review.",
+  });
+  assert.deepEqual(instrumentHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "analyze-finance-instrument",
+    "audit-finance-quantitative-output",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("quant-strategist"), true);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+  assert.equal(instrumentHandoff.steps.some((step) =>
+    ["review-finance-report-ux", "audit-finance-report", "publish-finance-report"].includes(step.stepId)), false);
 });
 
 test("unsupported or mismatched capability routes fail closed", () => {
@@ -270,6 +416,14 @@ test("a scoped executor rejects another capability before invoking the shared ha
     () => executor(invocation("general.first-party-experience-review", "entity-core-finance-news")),
     /refused a task or step outside its registered scope/,
   );
+  const evolutionExecutor = createEntityCoreCapabilityExecutors({
+    executeCapability: async () => undefined,
+    readOutcome: () => ({ status: "completed", summary: "Owner review only." }),
+  })["entity-core-evolution-review"];
+  await assert.rejects(
+    () => evolutionExecutor(invocation("general.first-party-experience-review", "entity-core-evolution-review")),
+    /refused a task or step outside its registered scope/,
+  );
   assert.equal(executions, 0);
 });
 
@@ -279,12 +433,13 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 19);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 21);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-ux-review"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-commander-risk-audit"], "function");
@@ -298,6 +453,7 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   assert.equal(typeof registry["entity-core-ux-review-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-evolution-review"], "function");
   const output = await registry["entity-core-public-research"](
     invocation("general.public-web-research", "entity-core-public-research"),
   );
@@ -614,6 +770,58 @@ test("Finance Quant capability output carries a bounded exact commentary record 
   assert.deepEqual(result.quantitativeSynthesis, synthesis);
 });
 
+test("public-research no-source disposition survives the capability output normalization boundary", async () => {
+  const dataScout = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-public-research",
+    capabilityId: "general.public-web-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout searched public sources but returned no usable leads.",
+      sourceDisposition: "no_sources",
+      sourceCount: 0,
+      sources: [],
+      evidenceMemoryIds: [],
+    }),
+  });
+  const scoutOutput = await dataScout(invocation(
+    "general.public-web-research",
+    "entity-core-public-research",
+  ));
+  assert.equal(scoutOutput.taskDisposition, "completed");
+  assert.equal(scoutOutput.sourceDisposition, "no_sources");
+  assert.equal(scoutOutput.sourceCount, 0);
+  assert.deepEqual(scoutOutput.sources, []);
+
+  const risk = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-public-research-risk-audit",
+    capabilityId: "general.public-web-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Risk Auditor confirmed the search contained zero source leads.",
+      sourceDisposition: "no_sources",
+      sources: [],
+      reviewedSourceCount: 0,
+      acceptedSourceCount: 0,
+      rejectedSourceCount: 0,
+      evidenceMemoryIds: [],
+      evidenceRefs: [],
+    }),
+  });
+  const riskOutput = await risk(invocation(
+    "general.public-web-research",
+    "entity-core-public-research-risk-audit",
+  ));
+  assert.equal(riskOutput.taskDisposition, "completed");
+  assert.equal(riskOutput.sourceDisposition, "no_sources");
+  assert.equal(riskOutput.sourceCount, 0);
+  assert.equal(riskOutput.reviewedSourceCount, 0);
+  assert.equal(riskOutput.acceptedSourceCount, 0);
+  assert.equal(riskOutput.rejectedSourceCount, 0);
+  assert.deepEqual(riskOutput.evidenceRefs, []);
+});
+
 test("source-provenance Risk pass marker survives capability output normalization", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news-risk-audit",
@@ -711,4 +919,166 @@ test("Finance Quant capability output blocks a malformed completed commentary ar
   });
   assert.equal(result.taskDisposition, "blocked");
   assert.match(result.summary, /commentary did not satisfy/i);
+});
+
+test("complex Quant capability normalization blocks malformed or mismatched suite artifacts", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Complex benchmark returned.",
+      quantComplexBenchmarkArtifact: {
+        suiteId: "wrong-suite",
+        suiteVersion: 1,
+        sourceRuntime: "entity-core",
+        agentId: "quant-strategist",
+        complexity: "complex",
+        modelPassed: true,
+      },
+      quantComplexBenchmarkArtifactHash: "sha256:" + "a".repeat(64),
+      quantComplexBenchmarkStatus: "passed",
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: {
+      stepId: "run-entity-core-quant-complex-benchmark",
+      executorId: "entity-core-finance-news-quant",
+      agentId: "quant-strategist",
+    },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /complex Quant benchmark artifact failed/i);
+});
+
+
+test("Finance & News capability output preserves bounded source manifests", async () => {
+  const source = {
+    title: "Official filing",
+    url: "https://www.example.gov/filing",
+    snippet: "A bounded source summary.",
+    publishedAt: "2026-12-12",
+    retrievedAt: "2026-12-13T03:00:00.000Z",
+    pageTitle: "Official filing page",
+    pagePublishedAt: "2026-12-12",
+    pageRetrievedAt: "2026-12-13T03:01:00.000Z",
+    pageFinalUrl: "https://www.example.gov/filing",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://www.example.gov/filing",
+    pageCanonicalUrlStatus: "declared_unverified",
+    pageExcerpt: "A small captured excerpt.",
+    pageExcerptSha256: "sha256:" + "d".repeat(64),
+    entityContextHint: "Issuer filing",
+    pageStatus: "retrieved-unverified",
+  };
+  for (const [field, executorId] of [
+    ["sources", "entity-core-finance-news"],
+    ["acceptedSources", "entity-core-finance-news-risk-audit"],
+  ]) {
+    const executor = createEntityCoreCapabilityExecutor({
+      executorId, capabilityId: "finance-news.direct-research",
+      executeCapability: async () => undefined,
+      readOutcome: () => ({ status: "completed", summary: "Source manifest ready.", [field]: [source] }),
+    });
+    const result = await executor(invocation("finance-news.direct-research", executorId));
+    assert.equal(result.taskDisposition, "completed");
+    assert.deepEqual(result[field], [{ ...source, url: "https://www.example.gov/filing" }]);
+  }
+});
+
+test("Finance & News capability output blocks unsafe and unbounded source manifests", async (t) => {
+  const valid = {
+    title: "Official filing",
+    url: "https://www.example.gov/filing",
+    snippet: "A bounded source summary.",
+    publishedAt: "2026-12-12",
+    retrievedAt: "2026-12-13T03:00:00.000Z",
+    pageTitle: "Official filing page",
+    pagePublishedAt: "2026-12-12",
+    pageRetrievedAt: "2026-12-13T03:01:00.000Z",
+    pageFinalUrl: "https://www.example.gov/filing",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://www.example.gov/filing",
+    pageCanonicalUrlStatus: "declared_unverified",
+    pageExcerpt: "A small captured excerpt.",
+    pageExcerptSha256: "sha256:" + "d".repeat(64),
+    entityContextHint: "Issuer filing",
+    pageStatus: "retrieved-unverified",
+  };
+  const cases = [
+    ["non-HTTPS source", "sources", [{ ...valid, url: "http://www.example.gov/filing" }]],
+    ["URL credentials", "acceptedSources", [{ ...valid, url: "https://user:pass@www.example.gov/filing" }]],
+    ["missing retrieval time", "sources", [{ ...valid, retrievedAt: "" }]],
+    ["more than six records", "acceptedSources", Array.from({ length: 7 }, (_, i) => ({ ...valid, url: "https://www.example.gov/filing-" + i }))],
+  ];
+  for (const [label, field, value] of cases) await t.test(label, async () => {
+    const executorId = field === "sources" ? "entity-core-finance-news" : "entity-core-finance-news-risk-audit";
+    const executor = createEntityCoreCapabilityExecutor({
+      executorId, capabilityId: "finance-news.direct-research",
+      executeCapability: async () => undefined,
+      readOutcome: () => ({ status: "completed", summary: "Source manifest ready.", [field]: value }),
+    });
+    const result = await executor(invocation("finance-news.direct-research", executorId));
+    assert.equal(result.taskDisposition, "blocked");
+    assert.equal(Object.hasOwn(result, "sources"), false);
+    assert.equal(Object.hasOwn(result, "acceptedSources"), false);
+  });
+});
+
+
+test("Finance & News splits Data Scout and source Risk into bounded child plans while parent waits on coordinator", () => {
+  for (const query of [
+    "Summarize recent market news and official macroeconomic releases.",
+    "Analyze AAPL stock fundamentals and recent market data.",
+  ]) {
+    const rootPlan = createEntityCoreCapabilityDispatchPlan({
+      route: "finance-news-direct-research",
+      capabilityId: "finance-news.direct-research",
+      query,
+    });
+    const split = createEntityCoreFinanceNewsChildDispatchPlans(rootPlan);
+    assert.ok(split);
+    assert.deepEqual(split.dataScoutPlan.steps.map((step) => [
+      step.stepId, step.agentId, step.executorId, step.dependsOn,
+    ]), [["collect-finance-evidence", "data-scout", "entity-core-finance-news", []]]);
+    assert.deepEqual(split.riskAuditorPlan.steps.map((step) => [
+      step.stepId, step.agentId, step.executorId, step.dependsOn,
+    ]), [["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", []]]);
+    assert.equal(split.dataScoutPlan.selectedAgentIds[0], "data-scout");
+    assert.equal(split.riskAuditorPlan.selectedAgentIds[0], "risk-auditor");
+    assert.equal(split.parentPlan.steps.some((step) =>
+      ["collect-finance-evidence", "audit-finance-evidence"].includes(step.stepId)), false);
+    const coordinator = split.parentPlan.steps.find((step) => step.stepId === "coordinate-finance-child-tasks");
+    assert.equal(coordinator.agentId, "commander");
+    assert.equal(coordinator.executorId, "entity-core-finance-news-synthesis");
+    const quant = split.parentPlan.steps.find((step) => step.stepId === "analyze-finance-instrument");
+    if (quant) assert.deepEqual(quant.dependsOn, ["coordinate-finance-child-tasks"]);
+    const synthesis = split.parentPlan.steps.find((step) => step.stepId === "synthesize-finance-report");
+    assert.deepEqual(synthesis.dependsOn, [quant ? "audit-finance-quantitative-output" : "coordinate-finance-child-tasks"]);
+    const allSteps = split.agentDispatchPlan.steps;
+    assert.ok(allSteps.length <= 12);
+    assert.equal(new Set(allSteps.map((step) => step.stepId)).size, allSteps.length);
+  }
+});
+
+test("Finance & News Commander handoff remains on its explicit approval path", () => {
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this macro finance request to Commander for review.",
+  });
+  assert.equal(createEntityCoreFinanceNewsChildDispatchPlans(plan), null);
+});
+
+test("Finance & News child-plan splitter fails closed on altered specialist bindings", () => {
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Summarize recent financial news.",
+  });
+  const tampered = structuredClone(plan);
+  tampered.steps.find((step) => step.stepId === "audit-finance-evidence").executorId = "entity-core-finance-news";
+  assert.throws(() => createEntityCoreFinanceNewsChildDispatchPlans(tampered), /unexpected Data Scout or Risk Auditor plan binding/i);
 });

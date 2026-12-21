@@ -228,8 +228,8 @@ test('Entity Core skill registry maps skills to registered executors and honest 
   });
   const skills = getEntityCoreSkills(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 13);
-  assert.equal(skills.filter((skill) => skill.registered).length, 11);
+  assert.equal(skills.length, 14);
+  assert.equal(skills.filter((skill) => skill.registered).length, 12);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
@@ -243,6 +243,9 @@ test('Entity Core skill registry maps skills to registered executors and honest 
   assert.equal(byId.get('general.first-party-experience-review').status, 'available');
   assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
   assert.equal(byId.get('general.first-party-experience-review').approvalGate, 'user-action');
+  assert.equal(byId.get('general.evolution-review').status, 'user-opt-in');
+  assert.equal(byId.get('general.evolution-review').handlerId, 'reviewEvolution');
+  assert.equal(byId.get('general.evolution-review').approvalGate, 'commander-human-review');
   assert.equal(byId.get('finance-news.direct-research').status, 'available');
   assert.equal(byId.get('finance-news.direct-research').approvalGate, 'user-action');
   assert.equal(byId.get('finance-news.direct-research').handlerId, 'submitEntityTask');
@@ -546,6 +549,214 @@ test('Finance & News tasks wait for approval and cannot be mislabelled as genera
   assert.throws(() => transitionEntityTaskRecord(waiting, created.task.taskId, 'completed'), /Invalid Entity Core task transition/);
 });
 
+test("Entity Core records direct child-task lineage and inherits its parent's account scope", () => {
+  const initial = createInitialEntityState();
+  const root = createEntityTaskRecord(initial, {
+    taskId: "ux-parent-1",
+    traceId: "ux-parent-trace-1",
+    conversationId: "conversation-news-1",
+    query: "Research public finance and news developments",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }, new Date("2026-12-13T08:00:00.000Z"));
+  const accountBound = {
+    ...root.state,
+    tasks: root.state.tasks.map((item) => item.taskId === root.task.taskId
+      ? { ...item, canonicalAccountId: "account-123" }
+      : item),
+  };
+  const runningParent = transitionEntityTaskRecord(accountBound, root.task.taskId, "running");
+  const child = createEntityTaskRecord(runningParent, {
+    taskId: "data-scout-child-1",
+    traceId: "data-scout-child-trace-1",
+    parentTaskId: root.task.taskId,
+    conversationId: "conversation-news-1",
+    query: "Collect public finance and news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }, new Date("2026-12-13T08:01:00.000Z"));
+
+  const parentRecord = child.state.tasks.find((item) => item.taskId === root.task.taskId);
+  const childRecord = child.state.tasks.find((item) => item.taskId === child.task.taskId);
+  assert.deepEqual(parentRecord.childTaskIds, [child.task.taskId]);
+  assert.equal(childRecord.parentTaskId, root.task.taskId);
+  assert.equal(childRecord.canonicalAccountId, "account-123");
+  assert.deepEqual(childRecord.childTaskIds, []);
+  assert.equal(child.state.taskTrace.at(-1).parentTaskId, root.task.taskId);
+  assert.equal(child.state.taskTrace.at(-1).taskId, child.task.taskId);
+
+  assert.throws(
+    () => transitionEntityTaskRecord(child.state, root.task.taskId, "completed"),
+    /direct child task is still active or waiting/,
+  );
+  const childRunning = transitionEntityTaskRecord(child.state, child.task.taskId, "running");
+  const withChildEvent = appendEntityTaskExecutionEvents(childRunning, child.task.taskId, [{
+    eventId: "child-event-1",
+    taskId: child.task.taskId,
+    traceId: child.task.traceId,
+    type: "step_started",
+    occurredAt: "2026-12-13T08:02:00.000Z",
+    summary: "Data Scout child started its research step.",
+    agentId: "data-scout",
+    stepId: "collect-finance-evidence",
+  }]);
+  assert.equal(withChildEvent.taskTrace.at(-1).parentTaskId, root.task.taskId);
+  assert.throws(
+    () => transitionEntityTaskRecord(withChildEvent, root.task.taskId, "completed"),
+    /direct child task is still active or waiting/,
+  );
+  const childCompleted = transitionEntityTaskRecord(
+    withChildEvent,
+    child.task.taskId,
+    "completed",
+    { summary: "Data Scout child completed its bounded source collection." },
+  );
+  assert.equal(childCompleted.taskTrace.at(-1).parentTaskId, root.task.taskId);
+  const parentCompleted = transitionEntityTaskRecord(
+    childCompleted,
+    root.task.taskId,
+    "completed",
+    { summary: "UX Intelligence parent completed after the verified child deliverable." },
+  );
+  assert.equal(parentCompleted.tasks.find((item) => item.taskId === root.task.taskId).status, "completed");
+});
+
+test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domain and nested child tasks", () => {
+  const initial = createInitialEntityState();
+  const root = createEntityTaskRecord(initial, {
+    taskId: "parent-root",
+    traceId: "parent-root-trace",
+    conversationId: "conversation-a",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  const childDraft = {
+    parentTaskId: root.task.taskId,
+    conversationId: "conversation-a",
+    query: "Collect public finance news leads",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  };
+  assert.throws(() => createEntityTaskRecord(root.state, childDraft), /child task parent must be running/);
+  const running = transitionEntityTaskRecord(root.state, root.task.taskId, "running");
+  assert.throws(() => createEntityTaskRecord(running, { ...childDraft, parentTaskId: "missing-parent" }), /exactly one existing parent/);
+  assert.throws(() => createEntityTaskRecord(running, { ...childDraft, conversationId: "conversation-b" }), /same conversation/);
+  assert.throws(() => createEntityTaskRecord(running, {
+    ...childDraft,
+    query: "Explain a general programming concept",
+    domain: "general",
+    capabilityId: "general.public-web-research",
+  }), /same domain/);
+  const nestedCandidate = createEntityTaskRecord(running, {
+    ...childDraft,
+    taskId: "child-first",
+    traceId: "child-first-trace",
+  });
+  const childRunning = transitionEntityTaskRecord(nestedCandidate.state, "child-first", "running");
+  assert.throws(() => createEntityTaskRecord(childRunning, {
+    ...childDraft,
+    taskId: "grandchild",
+    traceId: "grandchild-trace",
+    parentTaskId: "child-first",
+  }), /single child level/);
+});
+
+test("Entity Core refuses a child task when its active parent would be evicted from the bounded ledger", () => {
+  let state = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "old-active-parent",
+    traceId: "old-active-parent-trace",
+    conversationId: "conversation-ledger-bound",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }).state;
+  state = transitionEntityTaskRecord(state, "old-active-parent", "running");
+  for (let index = 0; index < 79; index++) {
+    state = createEntityTaskRecord(state, {
+      taskId: "filler-" + index,
+      traceId: "filler-trace-" + index,
+      query: "Explain a general scientific concept",
+      domain: "general",
+      capabilityId: "general.public-web-research",
+    }).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks[0].taskId, "old-active-parent");
+  assert.throws(() => createEntityTaskRecord(state, {
+    taskId: "orphan-if-accepted",
+    traceId: "orphan-if-accepted-trace",
+    parentTaskId: "old-active-parent",
+    conversationId: "conversation-ledger-bound",
+    query: "Collect public finance evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }), /parent would be pruned/);
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks.some((item) => item.taskId === "orphan-if-accepted"), false);
+});
+
+test("Entity Core bounds child task count and removes orphaned children when the parent is pruned", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "parent-bounded",
+    traceId: "parent-bounded-trace",
+    conversationId: "conversation-bounded",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  let state = transitionEntityTaskRecord(created.state, created.task.taskId, "running");
+  for (let index = 0; index < 12; index++) {
+    state = createEntityTaskRecord(state, {
+      taskId: "child-" + index,
+      traceId: "child-trace-" + index,
+      parentTaskId: created.task.taskId,
+      conversationId: "conversation-bounded",
+      query: "Collect public finance news lead " + index,
+      domain: "finance-news",
+      capabilityId: "finance-news.direct-research",
+    }).state;
+  }
+  assert.equal(state.tasks.find((item) => item.taskId === created.task.taskId).childTaskIds.length, 12);
+  assert.throws(() => createEntityTaskRecord(state, {
+    parentTaskId: created.task.taskId,
+    conversationId: "conversation-bounded",
+    query: "Collect one more public finance news lead",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }), /bounded child-task limit/);
+
+  let pruningState = createInitialEntityState();
+  const parent = createEntityTaskRecord(pruningState, {
+    taskId: "parent-to-prune",
+    traceId: "parent-to-prune-trace",
+    conversationId: "conversation-prune",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  pruningState = transitionEntityTaskRecord(parent.state, parent.task.taskId, "running");
+  pruningState = createEntityTaskRecord(pruningState, {
+    taskId: "child-to-prune",
+    traceId: "child-to-prune-trace",
+    parentTaskId: parent.task.taskId,
+    conversationId: "conversation-prune",
+    query: "Collect public finance news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }).state;
+  for (let index = 0; index < 85; index++) {
+    pruningState = createEntityTaskRecord(pruningState, {
+      query: "Explain a general scientific concept",
+      domain: "general",
+      capabilityId: "general.public-web-research",
+    }, new Date(1800001000000 + index), () => "prune-task-" + index).state;
+  }
+  assert.equal(pruningState.tasks.some((item) => item.taskId === "parent-to-prune"), false);
+  assert.equal(pruningState.tasks.some((item) => item.taskId === "child-to-prune"), false);
+  assert.equal(pruningState.tasks.some((item) => item.parentTaskId && !pruningState.tasks.some((p) => p.taskId === item.parentTaskId)), false);
+});
+
 test('Entity Core task ledger retains only the newest bounded records', () => {
   let state = createInitialEntityState();
   for (let i = 0; i < 85; i++) {
@@ -580,6 +791,70 @@ test('Entity Core startup recovery interrupts unfinished work but preserves appr
   assert.equal(recovered.tasks.find((task) => task.taskId === created.task.taskId).completedAt, '2026-12-02T13:00:00.000Z');
   assert.equal(recovered.taskTrace.at(-1).status, 'interrupted');
   assert.equal(interruptUnfinishedEntityTasks(recovered), recovered);
+});
+
+test('Entity Core startup recovery interrupts direct children before their Commander parent', () => {
+  const timestamp = new Date('2026-12-13T13:10:00.000Z');
+  const initial = createInitialEntityState();
+  const parent = createEntityTaskRecord(initial, {
+    taskId: 'recovery-parent-task',
+    traceId: 'recovery-parent-trace',
+    conversationId: 'recovery-finance-conversation',
+    executionSessionId: 'document-before-restart',
+    query: 'Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+  }, timestamp);
+  const parentRunning = transitionEntityTaskRecord(parent.state, parent.task.taskId, 'running', {}, timestamp);
+  const child = createEntityTaskRecord(parentRunning, {
+    taskId: 'recovery-data-scout-child',
+    traceId: 'recovery-data-scout-trace',
+    conversationId: 'recovery-finance-conversation',
+    executionSessionId: 'document-before-restart',
+    query: parent.task.query,
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    parentTaskId: parent.task.taskId,
+    executionPlan: {
+      version: 1,
+      route: 'finance-news-direct-research',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: timestamp.toISOString(),
+      selectedAgentIds: ['data-scout'],
+      steps: [{
+        stepId: 'collect-finance-evidence',
+        instruction: 'Collect the bounded public Finance & News source manifest.',
+        expectedOutcome: 'Timestamped source captures and a bounded evidence manifest.',
+        agentId: 'data-scout',
+        executorId: 'entity-core-finance-news',
+        dependsOn: [],
+      }],
+    },
+  }, timestamp);
+  const bothRunning = transitionEntityTaskRecord(
+    child.state, child.task.taskId, 'running', {}, timestamp,
+  );
+
+  const recovered = interruptUnfinishedEntityTasks(
+    bothRunning,
+    new Date('2026-12-13T13:11:00.000Z'),
+    (prefix) => prefix + '-recovery',
+    'document-after-restart',
+    true,
+  );
+  const recoveredParent = recovered.tasks.find((item) => item.taskId === parent.task.taskId);
+  const recoveredChild = recovered.tasks.find((item) => item.taskId === child.task.taskId);
+  assert.equal(recoveredChild.status, 'interrupted');
+  assert.equal(recoveredParent.status, 'interrupted');
+  assert.equal(recoveredParent.childTaskIds.length, 1);
+  assert.deepEqual(
+    recovered.taskTrace.slice(-2).map((event) => event.taskId),
+    [child.task.taskId, parent.task.taskId],
+    'the child must reach a terminal state before its parent is interrupted',
+  );
+  assert.equal(recoveredParent.executionSessionId, 'document-before-restart');
+  assert.equal(recoveredChild.executionSessionId, 'document-before-restart');
 });
 
 test('Entity Core task trace history retains only the newest 400 events', () => {
@@ -1981,6 +2256,82 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.deepEqual(state.tasks[0].evidenceMemoryIds, ['evidence-public-1']);
 });
 
+test('Finance & News UX review checkpoints preserve the exact bounded review and reject malformed reviews', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'finance-ux-review-checkpoint-task',
+    traceId: 'finance-ux-review-checkpoint-trace',
+    conversationId: 'finance-ux-review-checkpoint-conversation',
+    query: 'Research a public finance instrument with source evidence',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: {
+      version: 1,
+      route: 'finance-news',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: '2026-12-11T12:00:00.000Z',
+      steps: [{ stepId: 'review-finance-report-ux', instruction: 'Review the exact draft.', expectedOutcome: 'A bounded UX receipt.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  const financeReportUxReview = {
+    reviewType: 'finance-report-presentation-review.v1',
+    reportSha256: 'sha256:' + 'a'.repeat(64),
+    verificationStatus: 'passed',
+    summary: 'UX Intelligence passed bounded presentation checks for the exact draft.',
+    evidenceRefs: ['evidence-finance-report-1', 'evidence-finance-report-1'],
+    checks: [
+      { checkId: 'report_length_bounded', status: 'passed' },
+      { checkId: 'report_section_hierarchy_clear', status: 'passed' },
+      { checkId: 'request_scope_visible', status: 'passed' },
+      { checkId: 'accepted_sources_attributed', status: 'passed' },
+      { checkId: 'limitations_and_no_trade_boundary_visible', status: 'passed' },
+    ],
+  };
+  const state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'finance-report-ux-review',
+    stageIndex: 70,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'ux-intelligence',
+    executorId: 'entity-core-finance-news-ux-review',
+    summary: 'UX Intelligence reviewed the exact Commander report.',
+    evidenceMemoryIds: ['evidence-finance-report-1'],
+    output: { financeReportUxReview },
+  }, new Date('2026-12-11T12:00:01.000Z'));
+  const checkpoint = getEntityTaskCapabilityCheckpoint(
+    state, created.task.taskId, 'finance-report-ux-review', inputFingerprint,
+  );
+  assert.equal(checkpoint.status, 'completed');
+  assert.deepEqual(checkpoint.output.financeReportUxReview, {
+    ...financeReportUxReview,
+    evidenceRefs: ['evidence-finance-report-1'],
+  }, 'The exact-report hash, disposition, bounded checks and deduplicated evidence references must survive checkpoint sanitization.');
+
+  const malformedReview = {
+    ...financeReportUxReview,
+    verificationStatus: 'passed',
+    checks: financeReportUxReview.checks.map((item) =>
+      item.checkId === 'accepted_sources_attributed' ? { ...item, status: 'failed' } : item),
+  };
+  const malformedState = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'finance-report-ux-review-invalid',
+    stageIndex: 71,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'ux-intelligence',
+    executorId: 'entity-core-finance-news-ux-review',
+    summary: 'Malformed UX review must not be accepted.',
+    evidenceMemoryIds: [],
+    output: { financeReportUxReview: malformedReview },
+  });
+  const malformedCheckpoint = getEntityTaskCapabilityCheckpoint(
+    malformedState, created.task.taskId, 'finance-report-ux-review-invalid', inputFingerprint,
+  );
+  assert.equal(malformedCheckpoint.output.financeReportUxReview, undefined,
+    'A review whose top-level disposition conflicts with its check results must be discarded.');
+});
+
 test('capability checkpoints retry failed stages with a new attempt and reject malformed records', () => {
   const created = createEntityTaskRecord(createInitialEntityState(), {
     taskId: 'checkpoint-retry-task',
@@ -2019,4 +2370,158 @@ test('capability checkpoints retry failed stages with a new attempt and reject m
     ...checkpoint, inputFingerprint: 'not-a-fingerprint', status: 'completed',
   }), /schema validation/);
   assert.equal(getEntityTaskCapabilityCheckpoint(state, 'another-task', 'public-search', 'a1b2c3d4'), null);
+});
+
+
+test('capability checkpoint retention preserves final Finance & News owner-visible milestones', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'finance-checkpoint-retention-task',
+    traceId: 'finance-checkpoint-retention-trace',
+    conversationId: 'finance-checkpoint-retention-conversation',
+    query: 'Research a public finance instrument with source evidence',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: {
+      version: 1,
+      route: 'finance-news',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      steps: [{ stepId: 'finance-news-direct-research', instruction: 'Research.', expectedOutcome: 'A published report.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  let state = created.state;
+  let at = Date.parse('2026-12-13T10:00:01.000Z');
+  for (let index = 0; index < 40; index += 1) {
+    state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+      stageId: 'generic-stage-' + index,
+      stageIndex: 90,
+      status: 'completed',
+      inputFingerprint,
+      agentId: 'data-scout',
+      executorId: 'generic-stage',
+      summary: 'Generic bounded intermediate stage ' + index,
+      evidenceMemoryIds: [],
+    }, new Date(at + index * 1000));
+  }
+  const milestones = [
+    ['finance-report-ux-review', 100, 'ux-intelligence'],
+    ['commander-report-risk-review', 110, 'risk-auditor'],
+    ['finance-report-published', 120, 'commander'],
+    ['chat-result-saved', 130, 'commander'],
+  ];
+  for (const [stageId, stageIndex, agentId] of milestones) {
+    state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+      stageId,
+      stageIndex,
+      status: 'completed',
+      inputFingerprint,
+      agentId,
+      executorId: stageId,
+      summary: 'Final milestone ' + stageId,
+      evidenceMemoryIds: ['evidence-finance-final'],
+    }, new Date(at + 50_000 + stageIndex * 1000));
+  }
+  const retained = state.tasks[0].capabilityCheckpoints;
+  assert.equal(retained.length, 32);
+  for (const [stageId] of milestones) {
+    assert.ok(retained.some((checkpoint) => checkpoint.stageId === stageId),
+      'The bounded task snapshot must retain final milestone ' + stageId + '.');
+  }
+});
+
+
+test("Risk checkpoint preserves explicit source page-capture coverage and legacy compatibility", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "source-capture-coverage-task",
+    traceId: "source-capture-coverage-trace",
+    conversationId: "source-capture-coverage-conversation",
+    query: "Research a finance instrument and distinguish captured pages from snippets",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "user-action",
+      createdAt: "2026-12-13T11:00:00.000Z",
+      steps: [{ stepId: "audit-finance-evidence", instruction: "Review sources.", expectedOutcome: "Persist capture coverage." }],
+    },
+  });
+  const inputFingerprint = "a1b2c3d4";
+  const sourceDiversity = {
+    version: 1,
+    sourceCount: 4,
+    retrievedPageCount: 1,
+    snippetOnlyCount: 2,
+    unclassifiedCount: 1,
+    captureCoverageStatus: "unclassified_capture_status",
+    uniqueHostCount: 4,
+    registeredIdentityCount: 2,
+    registeredPublisherCount: 1,
+    registeredOfficialCount: 1,
+    unregisteredHostCount: 2,
+    registeredIdentities: [
+      { canonicalName: "Reuters", category: "publisher" },
+      { canonicalName: "U.S. Securities and Exchange Commission", category: "official" },
+    ],
+    status: "multiple_registered_domain_labels",
+    interpretation: "domain_registry_diversity_only_not_publisher_independence",
+    publisherAuthenticityStatus: "not_assessed",
+    documentAuthorshipStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    claimTruthStatus: "not_assessed",
+    contentReuseRightsStatus: "not_assessed",
+  };
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: "risk-review",
+    stageIndex: 50,
+    status: "completed",
+    inputFingerprint,
+    agentId: "risk-auditor",
+    executorId: "entity-core-finance-news-risk-audit",
+    summary: "Risk persisted bounded page-capture coverage.",
+    evidenceMemoryIds: [],
+    output: {
+      audit: {
+        reviewedSourceCount: 4,
+        acceptedSourceCount: 4,
+        rejectedSourceCount: 0,
+        sourceClaimsIndependentlyVerified: false,
+        sourceDiversity,
+      },
+    },
+  });
+  const checkpoint = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, "risk-review", inputFingerprint);
+  assert.deepEqual(checkpoint.output.audit.sourceDiversity, sourceDiversity);
+
+  const legacySourceDiversity = { ...sourceDiversity };
+  delete legacySourceDiversity.retrievedPageCount;
+  delete legacySourceDiversity.snippetOnlyCount;
+  delete legacySourceDiversity.unclassifiedCount;
+  delete legacySourceDiversity.captureCoverageStatus;
+  state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: "risk-review-legacy",
+    stageIndex: 50,
+    status: "completed",
+    inputFingerprint,
+    agentId: "risk-auditor",
+    executorId: "entity-core-finance-news-risk-audit",
+    summary: "Legacy source-diversity checkpoint remains readable.",
+    evidenceMemoryIds: [],
+    output: {
+      audit: {
+        reviewedSourceCount: 4,
+        acceptedSourceCount: 4,
+        rejectedSourceCount: 0,
+        sourceClaimsIndependentlyVerified: false,
+        sourceDiversity: legacySourceDiversity,
+      },
+    },
+  });
+  const legacy = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, "risk-review-legacy", inputFingerprint);
+  assert.equal(legacy.output.audit.sourceDiversity.sourceCount, 4);
+  assert.equal(legacy.output.audit.sourceDiversity.retrievedPageCount, undefined,
+    "Legacy checkpoints remain readable without inventing historical page-capture counts.");
 });

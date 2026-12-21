@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
+import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -24,8 +26,17 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
   assert.match(chat, /taskId: universalTask\.taskId/);
   assert.match(chat, /traceId: universalTask\.traceId/);
-  assert.match(chat, /Planned agent roles:/);
-  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.doesNotMatch(chat, /Execution plan ·|Planned agent roles:/,
+    "Internal execution plans must stay in the task ledger rather than becoming permanent assistant messages.");
+  assert.doesNotMatch(chat, /These are planned steps, not completed operations/,
+    "The transcript must prioritize the completed deliverable over plan boilerplate.");
+  assert.match(chat, /<details className="entity-chat-sources">/,
+    "Source inspection remains available as a compact disclosure.");
+  assert.match(chat, /Sources \(\{message\.sources\.length\}\) · unverified leads/);
+  assert.match(chat, /<details className="entity-chat-execution-trace" aria-label="Task execution trace">/,
+    "Execution evidence remains inspectable without dominating the chat.");
+  assert.doesNotMatch(chat, /Task \{message\.taskId\.slice\(0, 14\)\}/,
+    "Internal task identifiers must not be repeated beside every assistant answer.");
   assert.match(chat, /createEntityCoreCapabilityExecutor/);
   assert.match(taskCore, /taskId\?: string/);
   assert.match(taskCore, /traceId\?: string/);
@@ -90,6 +101,16 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
   assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
   assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
+  const sharedPipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const retrievalOnlyGate = chat.indexOf("const shouldUseRetrievalOnlyPublicReport", sharedPipelineStart);
+  const retrievalOnlyFallback = chat.indexOf("buildEntityCorePublicResearchRetrievalSummary", retrievalOnlyGate);
+  assert.ok(retrievalOnlyGate > sharedPipelineStart && retrievalOnlyFallback > retrievalOnlyGate,
+    "the deterministic retrieval-only summary must be inside the shared public-research pipeline");
+  assert.match(chat, /!modelIsReady \|\| publicResearchResult!\.sources\.length === 0/,
+    "public research without accepted evidence must bypass generative synthesis even when a model is loaded");
+  assert.match(chat, /synthesisMode: "retrieval-only"/);
+  assert.match(chat, /const retrievalOnlyReason = acceptedSources\.length === 0/);
+  assert.match(chat, /synthesisMode: publicResearchCommanderDraft\.synthesisMode/);
   assert.match(chat, /const executePublicResearchCommanderRiskAuditCapability = async/);
   assert.ok(chat.includes("const restorePublicResearchExecutionState = ("));
   assert.ok(chat.includes("restorePublicResearchExecutionState(priorOutputs)"));
@@ -116,6 +137,38 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /Risk Auditor provenance review \(metadata checks only; source claims remain unverified\)/);
 });
 
+test("Entity Core forwards task cancellation through public, finance and technical research", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const publicStart = chat.indexOf("const executePublicResearchCapability = async");
+  const publicEnd = chat.indexOf("const executePublicResearchRiskAuditCapability = async", publicStart);
+  const financeStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
+  const financeEnd = chat.indexOf("const executeFinanceNewsQuantCapability = async", financeStart);
+  const codingStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const codingEnd = chat.indexOf("const executePublicResearchCapability = async", codingStart);
+  assert.ok(publicStart >= 0 && publicEnd > publicStart, "public research must remain a distinct executor");
+  assert.ok(financeStart >= 0 && financeEnd > financeStart, "Finance & News Data Scout must remain a distinct executor");
+  assert.ok(codingStart >= 0 && codingEnd > codingStart, "technical research must remain inside Commander coding assistance");
+  const publicHandler = chat.slice(publicStart, publicEnd);
+  const financeHandler = chat.slice(financeStart, financeEnd);
+  const codingHandler = chat.slice(codingStart, codingEnd);
+
+  assert.match(publicHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runStockIntelligenceResearch\(userText, input\.signal\)/);
+  assert.match(financeHandler, /runWorldBankResearch\(userText, input\.signal\)/);
+  assert.match(codingHandler, /runPublicResearch\(userText, input\.signal\)/);
+  assert.match(publicHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+  assert.match(financeHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+  assert.match(codingHandler, /if \(input\.signal\?\.aborted\) throw caught;/);
+
+  assert.match(chat, /async function runPublicResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
+  assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
+  assert.match(chat, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
+});
+
 test("coding assistance owns code generation and optional public technical research", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
@@ -129,7 +182,8 @@ test("coding assistance owns code generation and optional public technical resea
   const handler = chat.slice(handlerStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
-  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{\s*setActiveCapabilityIdentity\(input\);\s*return executeCodingAssistanceCapability\(input\);\s*\}/);
+  assert.match(handler, /const executeCodingAssistanceCapability = async \(input: UniversalEntityExecutorInput\) =>/);
   assert.match(dispatch, /capabilityId: "general\.coding-assistance"[\s\S]*?executorId: "entity-core-coding-assistance"[\s\S]*?agentId: "commander"/);
   assert.match(handler, /taskCapability !== "general\.coding-assistance"/);
   assert.match(handler, /domain !== "general"/);
@@ -140,7 +194,7 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /getSavedCheckpoint\("public-search"\)/);
   assert.match(handler, /let reusedCompletedPublicSearch = false/);
   assert.match(handler, /reusedCompletedPublicSearch = true/);
-  assert.match(handler, /runPublicResearch\(userText\)/);
+  assert.match(handler, /runPublicResearch\(userText, input\.signal\)/);
   assert.match(handler, /getSavedCheckpoint\("evidence-ledger"\)/);
   assert.match(handler, /savedEvidence\?\.status === "completed"[\s\S]*?!shouldResearch \|\| reusedCompletedPublicSearch/);
   assert.match(handler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
@@ -224,6 +278,21 @@ test("general conversation assistance is an independent Commander handler with e
     "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
 });
 
+test("Entity Core standard Quant receipts are isolated to the currently signed-in account", async () => {
+  const [chat, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /const session = await neonClient\.auth\.getSession\(\)/);
+  assert.match(chat, /accountId: benchmarkAccountId!/);
+  assert.match(chat, /accountId: persistedTask\.canonicalAccountId/);
+  assert.match(chat, /accountId: verification\.accountId/);
+  assert.match(store, /input\.artifact\.accountId !== input\.accountId/);
+  assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
+  assert.match(store, /\.index\("accountId"\)\.getAll\(input\.accountId\)/);
+  assert.match(store, /item\.accountId === input\.accountId/);
+});
+
 test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
@@ -234,10 +303,15 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   const sourceRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
   const quantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async");
   const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
+  const uxReviewStart = chat.indexOf("const executeFinanceNewsUxReviewCapability = async");
+  const reportRiskStart = chat.indexOf("const executeFinanceNewsCommanderRiskAuditCapability = async");
+  const publishStart = chat.indexOf("const executeFinanceNewsPublishCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
   assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && sourceRiskStart > quantStart
     && quantRiskStart > sourceRiskStart && commanderStart > quantRiskStart
+    && uxReviewStart > commanderStart && reportRiskStart > uxReviewStart
+    && publishStart > reportRiskStart
     && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
   "Finance & News handlers must keep the source Risk gate before Quant and a separate Quant-output Risk gate before Commander.");
   const dataScout = chat.slice(dataScoutStart, quantStart);
@@ -249,9 +323,9 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
 
   assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
-  assert.ok(dataScout.includes("runPublicResearch(userText)"));
-  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
-  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes("runPublicResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText, input.signal)"));
   assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes("quantitativeReviewMaterial: instrument.quantitativeReviewMaterial"));
   assert.ok(dataScout.includes("financeResearchResult = research"));
@@ -297,7 +371,8 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "persistedInvocationMatch",
   ]) assert.ok(quantRisk.includes(item), "Quant-output Risk stage must own " + item);
 
-  assert.ok(chat.includes('return input.step.stepId === "audit-finance-quantitative-output"'));
+  assert.ok(chat.includes("return input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID")
+    && chat.includes('|| input.step.stepId === "audit-finance-quantitative-output"'));
   assert.ok(chat.includes("executeFinanceNewsQuantRiskAuditCapability(input)"));
   assert.ok(chat.includes("quantitativeReviewStatus: financeQuantReviewResult.verificationStatus"));
   assert.ok(chat.includes("quantitativeReview: financeQuantReviewResult"));
@@ -426,7 +501,9 @@ test("UX review and local task history use dedicated capability implementations 
   const reportPersisted = finance.indexOf("Risk-approved Finance & News report was saved to the originating conversation.", reportReply);
   assert.ok(handoffStage >= 0 && handoffReply > handoffStage,
     "Finance Commander handoff disposition must be persisted before the chat response.");
-  assert.ok(draftStage >= 0 && reportRiskReview > draftStage && publishStage > reportRiskReview,
+  const financeUxStage = finance.indexOf("const executeFinanceNewsUxReviewCapability = async");
+  assert.ok(draftStage >= 0 && financeUxStage > draftStage
+    && reportRiskReview > financeUxStage && publishStage > reportRiskReview,
     "Commander must prepare an unpublished draft before the independent Risk report review and publish stage.");
   assert.ok(verificationReceiptGate > publishStage && reportPublished > verificationReceiptGate
     && reportReply > reportPublished,
@@ -506,7 +583,9 @@ test("chat submission synchronously prevents re-entrant duplicate requests and i
 test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /createUniversalEntityTask/);
-  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.doesNotMatch(chat, /Execution plan · |Planned agent roles:|These are planned steps, not completed operations/,
+    "Planning is stored for execution and inspection, but is not emitted as an assistant answer.");
+  assert.match(chat, /executionPlan: executionPlan\.plan/);
   assert.match(chat, /Only use the separate Commander inbox when the user explicitly asks/);
 });
 
@@ -518,7 +597,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
   assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
-  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);\s*await flushOrchestrationEvents\(\);/);
+  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);[\s\S]*?await flushOrchestrationEvents\(\);/);
   assert.match(chat, /entityCoreUxObservation: uxObservationForExecution/);
 });
 
@@ -526,8 +605,8 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
 test("the originating chat renders its own persisted execution trace", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /const \[entityTaskTrace, setEntityTaskTrace\]/);
-  assert.match(chat, /setEntityTaskTrace\(next\.taskTrace \?\? \[\]\)/);
-  assert.match(chat, /setEntityTaskTrace\(state\?\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /setEntityTaskTrace\(filterEntityCoreTaskTraceByAccount\(next\.taskTrace, persistedState\.tasks, ownerAccountId\)\)/);
+  assert.match(chat, /setEntityTaskTrace\(filterEntityCoreTaskTraceByAccount\(state\?\.taskTrace, state\?\.tasks, accountId\)\)/);
   assert.match(chat, /activeTaskIds = useMemo/);
   assert.match(chat, /entityTaskTrace\s*\.filter\(\(event\) => activeTaskIds\.has\(event\.taskId\)\)/);
   assert.match(chat, /aria-label="Task execution trace"/);
@@ -548,7 +627,7 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.doesNotMatch(chat, /sessionStorage\.getItem\(ENTITY_CHAT_EXECUTION_SESSION_KEY\)/);
   assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
   assert.match(chat, /executionSessionId,/);
-  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
+  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string, queryOverride\?: string\)/);
   assert.match(chat, /resumeCandidate\.conversationId !== conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
   assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
@@ -569,7 +648,8 @@ test("interrupted tasks can be resumed only from their originating chat and requ
 test("the chat reuses completed public search and evidence checkpoints for an unchanged request", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
-  assert.match(chat, /fingerprintEntityCapabilityInput\(userText, attachmentsForPrompt\)/);
+  assert.match(chat, /fingerprintEntityCapabilityInput\(activeTask\.query, attachmentsForPrompt\)/,
+    "capability checkpoint fingerprints must follow the exact active root or child task input");
   assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
   assert.match(chat, /savedSearch\?\.status === "completed" && savedSearch\.output\?\.sources/);
   assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
@@ -602,7 +682,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
     readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chat, /acquireEntityTaskExecutionLock/);
-  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
+  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string, queryOverride?: string)");
   const submitTry = chat.indexOf("try {", submitStart);
   const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
   const latestConversationRead = chat.indexOf("await loadEntityChatConversation(conversationId)", profileLock);
@@ -631,11 +711,20 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.ok(staleWatcher >= 0 && staleLock > staleWatcher && staleInterrupt > staleLock,
     "The periodic stale-task watcher must acquire the profile lock before interrupting stale leases.");
 
+  const missionSyncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const missionInboxRead = chat.indexOf('"/messages?system=entity-core&limit=150"', missionSyncStart);
+  const missionAgentRead = chat.indexOf("await agentClient.health()", missionSyncStart);
+  const missionLock = chat.indexOf("syncLock = await acquireEntityTaskExecutionLock", missionSyncStart);
+  const missionReload = chat.indexOf("const currentState = await loadEntityState() ?? loadedState;", missionSyncStart);
+  assert.ok(missionSyncStart >= 0 && missionInboxRead > missionSyncStart && missionAgentRead > missionInboxRead
+    && missionLock > missionAgentRead && missionReload > missionLock,
+    "Finance mission reconciliation must fetch remote state before taking the profile lock, then reload local state under the lock before writing.");
   const missionRefresh = chat.indexOf("const refreshMissionProgress =");
-  const missionLock = chat.indexOf("refreshLock = await acquireEntityTaskExecutionLock({", missionRefresh);
-  const missionSync = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionLock);
-  assert.ok(missionRefresh >= 0 && missionLock > missionRefresh && missionSync > missionLock,
-    "Finance mission reconciliation must acquire the profile lock before writing shared task state.");
+  const missionRefreshCall = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionRefresh);
+  const missionRefreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", missionRefresh);
+  assert.ok(missionRefresh >= 0 && missionRefreshCall > missionRefresh && missionRefreshEnd > missionRefreshCall);
+  assert.doesNotMatch(chat.slice(missionRefresh, missionRefreshEnd), /acquireEntityTaskExecutionLock/,
+    "The refresh callback must not hold the profile lock across the synchronizer's network reads.");
 
   const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
   const evolutionLock = chat.indexOf("reviewLock = await acquireEntityTaskExecutionLock({", evolutionStart);
@@ -645,11 +734,11 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
   assert.match(chat, /setLoadingEntityState\(false\)/);
   assert.match(chat, /loadingHistory \|\| loadingEntityState/);
-  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)[\s\S]*?return;/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(filterEntityCoreAgentWorkspaces\(latestState\.agentWorkspaces, ownerAccountId\)\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
-  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)/);
+  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(filterEntityCoreAgentWorkspaces\(latestState\.agentWorkspaces, ownerAccountId\)\)/);
   assert.match(lock, /waitForAvailable \? \{\} : \{ ifAvailable: true \}/);
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
@@ -675,7 +764,7 @@ test("canonical outbox recovery and startup hydration serialize all snapshot wri
   const startupEnd = chat.indexOf("void listEntityChatConversations()", startupStart);
   const startup = chat.slice(startupStart, startupEnd);
   const visibleHydration = startup.indexOf("const visibleState = await loadEntityState()");
-  const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
+  const startupLock = startup.indexOf("recoveryLock = await acquireEntityTaskExecutionLock(");
   const recoveryRead = startup.indexOf("const state = await loadEntityState()", startupLock);
   const recoveryMutation = startup.indexOf("interruptUnfinishedEntityTasks(state", recoveryRead);
   assert.ok(visibleHydration >= 0 && startupLock > visibleHydration
@@ -692,10 +781,12 @@ test("startup recovery, stale-task repair, mission sync and Evolution reviews sh
   );
   const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
   const startupInterrupt = startup.indexOf("interruptUnfinishedEntityTasks(");
-  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(");
-  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupMissionSync > startupLock,
-    "Startup must claim the profile lock before interruption recovery and handoff reconciliation.");
-  assert.match(startup, /already_running[\s\S]*?applyEntityState\(state\)/);
+  const startupRelease = startup.indexOf("await recoveryLock.release()");
+  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(recovered)");
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupRelease > startupInterrupt
+    && startupMissionSync > startupRelease,
+    "Startup must lock local recovery writes, release that lock, and only then start optional cross-runtime handoff reads.");
+  assert.match(startup, /already_running[\s\S]*?applyEntityState\(recovered\)/);
   assert.match(startup, /setLoadingEntityState\(false\)/);
 
   const staleStart = chat.indexOf("const checkStaleExecutionLeases =");
@@ -708,8 +799,13 @@ test("startup recovery, stale-task repair, mission sync and Evolution reviews sh
   const refreshStart = chat.indexOf("const refreshMissionProgress =");
   const refreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", refreshStart);
   const missionRefresh = chat.slice(refreshStart, refreshEnd);
-  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") >= 0);
-  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") < missionRefresh.indexOf("synchronizeAcceptedFinanceHandoffs()"));
+  assert.doesNotMatch(missionRefresh, /await acquireEntityTaskExecutionLock/,
+    "The refresh callback must not hold a profile lock while waiting on remote services.");
+  const synchronizerStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const synchronizerEnd = chat.indexOf("\n\n  const persist =", synchronizerStart);
+  const synchronizer = chat.slice(synchronizerStart, synchronizerEnd);
+  assert.ok(synchronizer.indexOf("await agentClient.health()") < synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock"));
+  assert.ok(synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock") < synchronizer.indexOf("persistSharedEntityState(next)"));
 
   const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
   const evolutionEnd = chat.indexOf("const onDrop =", evolutionStart);
@@ -799,7 +895,7 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
   assert.match(sync, /No Agent OS mission was created and no specialist work started/);
   assert.match(sync, /coordinationMessageId: message\.messageId/);
   assert.match(sync, /linkedMissionId: null/);
-  assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted"\]/);
+  assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted", "cancelled"\]/);
   assert.match(sync, /correlateBrowserAgentMissionReceipts/);
   assert.match(sync, /sourceCoordinationMessageId/);
   assert.match(sync, /sourceEntityTaskId/);
@@ -832,4 +928,365 @@ test("Entity Core Quant source sensitivity is bound to captured page hashes and 
   assert.match(candidateModule, /sourceIndependenceStatus: "not_assessed"/);
   assert.match(candidateModule, /illustrative_sensitivity_not_forecast/);
   assert.match(candidateModule, /Risk Auditor independently re-extracted the hash-bound source candidate/);
+});
+
+test("Finance & News UX review checks presentation only and preserves evidence and trading boundaries", () => {
+  const report = [
+    "Finance & News research report",
+    "",
+    "Request: Analyze a listed company.",
+    "",
+    "Instrument and quantitative status",
+    "No instrument-level quantitative report was returned for this request.",
+    "",
+    "Public source leads (not yet independently verified)",
+    "1. Issuer filing",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. Unavailable market data is not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  const review = reviewEntityCoreFinanceReportPresentation({
+    reportText: report,
+    reportSha256: "sha256:" + "a".repeat(64),
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  assert.equal(review.verificationStatus, "passed");
+  assert.equal(review.reviewType, "finance-report-presentation-review.v1");
+  assert.equal(review.checks.length, 5);
+  assert.deepEqual(review.evidenceRefs, ["evidence-1"]);
+  assert.match(review.summary, /bounded presentation checks/i);
+  const altered = reviewEntityCoreFinanceReportPresentation({
+    reportText: report.replace("No trade, broker order or external financial transaction was performed.", ""),
+    reportSha256: "sha256:" + "b".repeat(64),
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  assert.equal(altered.verificationStatus, "failed");
+  assert.equal(altered.checks.find((item) => item.checkId === "limitations_and_no_trade_boundary_visible").status, "failed");
+});
+
+test("Risk Auditor requires UX review bound to the exact Finance & News report and evidence ledger", () => {
+  const report = [
+    "Finance & News research report",
+    "",
+    "Request: Analyze a listed company.",
+    "",
+    "Instrument and quantitative status",
+    "No instrument-level quantitative report was returned for this request.",
+    "",
+    "Public source leads (not yet independently verified)",
+    "1. Issuer filing",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. Unavailable market data is not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  const hash = "sha256:" + "c".repeat(64);
+  const uxReview = reviewEntityCoreFinanceReportPresentation({
+    reportText: report,
+    reportSha256: hash,
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  const accepted = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: hash,
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(accepted.verificationStatus, "passed");
+  assert.equal(accepted.checks.length, 6);
+  assert.equal(accepted.checks.at(-1).checkId, "ux_review_bound_to_exact_report");
+  assert.equal(accepted.checks.at(-1).status, "passed");
+
+  const mismatched = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: "sha256:" + "d".repeat(64),
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(mismatched.verificationStatus, "failed");
+  assert.equal(mismatched.checks.at(-1).status, "failed");
+});
+
+test("Entity Core complex Quant benchmark remains an owner-initiated account-bound task with its own Risk receipt", async () => {
+  const [chat, capabilityDispatch, runtime, runtimeTypes, checkpointTypes, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.d.mts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /runEntityCoreQuantComplexBenchmark\(/);
+  assert.match(chat, /runEntityCoreQuantComplexBenchmarkRiskAudit\(/);
+  assert.match(chat, /entityCoreQuantComplexBenchmark: true/);
+  assert.match(chat, /entityCoreQuantComplexBenchmarkSuiteId: "entity-core\.quant-strategist\.finance-news\.complex"/);
+  assert.match(chat, /complexity: "complex"/);
+  assert.match(chat, /item\.complexity === "complex"/);
+  assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID/);
+  assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID/);
+  assert.match(chat, /recordEntityCoreTaskBenchmarkReceipt\([\s\S]*?complexity: "complex"/);
+  assert.match(chat, /Same-runtime Risk receipt: qualified and saved/);
+  assert.match(chat, /complex recommendation remains blocked/);
+  assert.match(capabilityDispatch, /entity-core-quant-complex-benchmark/);
+  assert.match(capabilityDispatch, /reviewQuantComplexBenchmarkArtifact\(/);
+  assert.match(capabilityDispatch, /quantComplexBenchmarkRiskBlocked/);
+  assert.match(runtime, /entityCoreQuantComplexBenchmarkSuiteId/);
+  assert.match(runtime, /ACCOUNT_UUID/);
+  assert.match(runtime, /verifyBrowserModelLoaderAttestation/);
+  assert.match(runtime, /ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID/);
+  assert.match(runtime, /all_five_model_cases_passed/);
+  assert.match(runtimeTypes, /complexity: "complex"/);
+  assert.match(runtimeTypes, /artifactType: "quant_complex_finance_calculation_benchmark"/);
+  assert.match(checkpointTypes, /quantComplexBenchmark\?: Record<string, unknown>/);
+  assert.match(checkpointTypes, /quantComplexBenchmarkRiskReview\?: Record<string, unknown>/);
+  assert.match(store, /complexity: "standard" \| "complex"/);
+  assert.match(store, /input\.complexity !== "standard" && input\.complexity !== "complex"/);
+  assert.match(store, /reviewTaskBenchmarkReceipt\(input, expectedProfile/);
+  assert.match(store, /input\.artifact\.accountId !== input\.accountId/);
+  assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
+  assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
+});
+
+
+test("Entity Core defers document, source-analysis, benchmark, Evolution and report-audit modules until capability use", async () => {
+  const [chat, documentParser, documentContract, standardBenchmark, complexBenchmark, quantContract,
+    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome, agentDispatch, capabilityDispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-standard-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-benchmark-contract.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-source-candidates.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-hash.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-evolution-review.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-evolution-presentation.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/main.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+
+  const staticImports = chat.match(/^import[\s\S]*?;[ \t]*$/gm) ?? [];
+  const runtimeImports = staticImports.filter((statement) => !/^import\s+type\b/.test(statement.trim()));
+  for (const modulePath of [
+    "./entity-core-documents",
+    "./entity-core-quant-standard-benchmark-runtime.mjs",
+    "./entity-core-quant-complex-benchmark-runtime.mjs",
+    "./entity-core-quant-source-candidates.mjs",
+    "./entity-core-source-diversity.mjs",
+    "./entity-core-quantitative-review.mjs",
+    "./entity-core-evolution-review.mjs",
+    "./entity-core-finance-report-audit.mjs",
+    "./entity-core-finance-report-ux.mjs",
+    "./entity-core-connector-report-audit.mjs",
+    "./entity-core-local-document-report-audit.mjs",
+    "./entity-core-public-research-report-audit.mjs",
+    "./browser-agent-os/model-commissioning",
+    "./entity-core-planner.mjs",
+    "./entity-core-capability-dispatch.mjs",
+    "./entity-core-agent-dispatch.mjs",
+    "./entity-core-orchestrator.mjs",
+    "./entity-core-finance-summary",
+    "./entity-core-experience-review",
+    "../shared/business-capability-contract.mjs",
+    "../agent-os/model-selection-policy-v4.mjs",
+  ]) {
+    assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
+      modulePath + " must not be in Entity Core's initial static import graph");
+    assert.ok(chat.includes('import("' + modulePath + '")'),
+      modulePath + " must have an on-demand call-site import");
+  }
+
+  assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
+  assert.ok(chat.includes('import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";'));
+  assert.ok(chat.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(chat.includes('import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";'));
+  assert.ok(capabilityDispatch.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
+  assert.ok(documentParser.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
+  assert.ok(documentContract.includes("maxOfficeFileBytes: 5 * 1024 * 1024"));
+  assert.ok(chat.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
+
+  assert.ok(standardBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(complexBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(quantContract.includes("run-entity-core-quant-standard-benchmark"));
+  assert.ok(quantContract.includes("run-entity-core-quant-complex-benchmark"));
+  assert.ok(chat.includes("ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,"));
+
+  assert.ok(sourceCandidates.includes('export { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";'));
+  assert.ok(sourceHash.includes('subtle.digest("SHA-256"'));
+  assert.ok(evolutionRuntime.includes('from "./entity-core-evolution-presentation.mjs"'));
+  assert.ok(evolutionPresentation.includes("export function buildEntityCoreEvolutionResearchPrompt"));
+  assert.match(main, /const EntityCoreHome = lazy/);
+  assert.match(entityHome, /const AutonomousEntityConsole = lazy/);
+  for (const modulePath of [
+    "./entity-core-quant-standard-benchmark-runtime.mjs",
+    "./entity-core-quant-complex-benchmark-runtime.mjs",
+    "./entity-core-quantitative-review.mjs",
+  ]) {
+    assert.equal(agentDispatch.includes('from "' + modulePath + '"'), false,
+      modulePath + " must not be statically imported by the generic agent dispatcher");
+    assert.ok(agentDispatch.includes('import("' + modulePath + '")'),
+      modulePath + " must load only in its matching review step");
+  }
+});
+
+
+test("Entity Core Finance & News Risk persists metadata-only source diversity without implying independence", async () => {
+  const [chat, checkpointCore, sourceDiversity] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-diversity.mjs", import.meta.url), "utf8"),
+  ]);
+  const financeRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const financeQuantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async", financeRiskStart);
+  assert.ok(financeRiskStart >= 0 && financeQuantRiskStart > financeRiskStart);
+  const riskHandler = chat.slice(financeRiskStart, financeQuantRiskStart);
+  assert.match(riskHandler, /await import\("\.\/entity-core-source-diversity\.mjs"\)/);
+  assert.match(riskHandler, /assessEntityCoreSourceDiversity\(acceptedSources\)/);
+  assert.match(riskHandler, /sourceDiversitySummary/);
+  assert.match(riskHandler, /Page-capture coverage \(not source verification\)/);
+  assert.match(riskHandler, /sourceDiversity\.retrievedPageCount/);
+  assert.match(riskHandler, /sourceDiversity\.snippetOnlyCount/);
+  assert.match(riskHandler, /sourceDiversity\.unclassifiedCount/);
+  assert.match(riskHandler, /sourceDiversity,/);
+  assert.match(chat, /sourceDiversity\?: EntityCoreSourceDiversity/);
+  assert.match(chat, /Page capture coverage \(not source verification\)/);
+  assert.match(chat, /retrieved but remain unverified/);
+  assert.match(chat, /search-snippet-only/);
+  assert.match(riskHandler, /Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed/);
+  assert.match(checkpointCore, /sourceDiversity\?: \{/);
+  assert.match(checkpointCore, /rawSourceDiversity\.sourceIndependenceStatus === "not_assessed"/);
+  assert.match(sourceDiversity, /getFinanceSourceIdentityForUrl/);
+  assert.match(sourceDiversity, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /claimTruthStatus: "not_assessed"/);
+  assert.match(sourceDiversity, /contentReuseRightsStatus: "not_assessed"/);
+  assert.ok(chat.includes("formatEntityCoreSourceDiversitySummary(research.sourceDiversity)"));
+  assert.ok(chat.includes("sourceIdentitySummary"));
+});
+
+
+test("Entity Core performs handoff network reads outside the profile lock and commits against a fresh snapshot", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const syncEnd = chat.indexOf("\n\n  const persist =", syncStart);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart, "The handoff synchronizer must remain a bounded Entity Core helper.");
+  const synchronizer = chat.slice(syncStart, syncEnd);
+  const inboxRead = synchronizer.indexOf('"/messages?system=entity-core&limit=150"');
+  const missionRead = synchronizer.indexOf('}>("/missions?limit=200")');
+  const lockAcquire = synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock");
+  const freshSnapshot = synchronizer.indexOf("const currentState = await loadEntityState() ?? loadedState;");
+  const localPersist = synchronizer.indexOf("persistSharedEntityState(next)");
+  const noOpGuard = synchronizer.indexOf("if (!hasInboxTransition && !hasMissionProgressToApply)");
+  const noOpReturn = synchronizer.indexOf("return await loadEntityState() ?? loadedState;");
+  assert.ok(inboxRead >= 0 && missionRead > inboxRead && noOpGuard > missionRead
+    && noOpReturn > noOpGuard && lockAcquire > noOpReturn,
+    "Coordination-bus and Browser Agent OS reads must finish before lock acquisition, and no-op refreshes must remain read-only.");
+  assert.ok(freshSnapshot > lockAcquire && localPersist > freshSnapshot,
+    "The synchronizer must reload the latest Entity Core snapshot under the lock before persisting a reconciliation.");
+  assert.match(synchronizer, /finally\s*\{\s*if \(syncLock\)[\s\S]*?await syncLock\.release\(\)/);
+
+  const startupStart = chat.indexOf('taskId: "entity-core-startup-recovery"');
+  const startupRelease = chat.indexOf("await recoveryLock.release()", startupStart);
+  const startupSync = chat.indexOf("await synchronizeAcceptedFinanceHandoffs(recovered)", startupStart);
+  assert.ok(startupStart >= 0 && startupRelease > startupStart && startupSync > startupRelease,
+    "Startup recovery must release its local snapshot lock before optional cross-runtime handoff reconciliation.");
+
+  const refreshStart = chat.indexOf("const refreshMissionProgress = () =>");
+  const refreshEnd = chat.indexOf("\n    };", refreshStart);
+  assert.ok(refreshStart >= 0 && refreshEnd > refreshStart);
+  const refresh = chat.slice(refreshStart, refreshEnd);
+  assert.doesNotMatch(refresh, /acquireEntityTaskExecutionLock/,
+    "Mission refresh must use the synchronizer's short commit lock, not hold a profile lock across remote reads.");
+});
+
+
+test("Entity Core assigns ordered retention priority to final Finance & News checkpoints", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const start = chat.indexOf("const ENTITY_CAPABILITY_STAGE_INDEX");
+  const end = chat.indexOf("\n};", start);
+  assert.ok(start >= 0 && end > start);
+  const stageMap = chat.slice(start, end);
+  const stageIndex = (stageId) => {
+    const match = stageMap.match(new RegExp('"' + stageId + '"\\s*:\\s*(\\d+)'));
+    return match ? Number(match[1]) : null;
+  };
+  const ux = stageIndex("finance-report-ux-review");
+  const risk = stageIndex("commander-report-risk-review");
+  const published = stageIndex("finance-report-published");
+  const saved = stageIndex("chat-result-saved");
+  assert.ok(Number.isInteger(ux) && ux < risk && risk < published && published < saved,
+    "UX review, final Risk, publication and saved-chat checkpoints must have distinct ascending retention priorities.");
+  assert.ok(saved > 90,
+    "Final Finance & News checkpoints must sort after generic stage-90 work under the bounded checkpoint policy.");
+});
+
+
+test("Finance & News Commander executes Data Scout and Risk Auditor as separate bounded child tasks", async () => {
+  const [chat, dispatch, taskCore, brief, agentDispatch, stateAdapters] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-risk-reviewed-child-brief.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-state-adapters.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(dispatch, /createEntityCoreFinanceNewsChildDispatchPlans/);
+  assert.match(dispatch, /dataScoutPlan/);
+  assert.match(dispatch, /riskAuditorPlan/);
+  assert.match(dispatch, /coordinate-finance-child-tasks/);
+  assert.match(chat, /createEntityCoreFinanceNewsChildDispatchPlans\(baseDispatcherPlan\)/);
+  assert.match(chat, /createEntityTaskRecord\(taskState, \{/);
+  assert.match(chat, /executionPlan: dispatcherPlan as unknown as EntityExecutionPlan/);
+  assert.match(chat, /const toRiskBriefTaskRecord = \(task: EntityTaskRecord\)/);
+  assert.match(chat, /agentId: step\.agentId \?\? ""/);
+  assert.match(chat, /executorId: step\.executorId \?\? ""/);
+  assert.match(chat, /parentTaskId,/);
+  assert.match(chat, /transitionEntityTaskRecord\(taskState, created\.task\.taskId, "running"/);
+  assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
+  assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
+  assert.match(chat, /entityCoreReviewedChildTask/);
+  assert.match(agentDispatch, /reviewedTaskId/);
+  assert.match(stateAdapters, /reviewedTaskId/);
+  assert.match(stateAdapters, /Cross-task Risk verification requires two completed-scope sibling children/);
+  assert.match(chat, /createEntityCoreRiskReviewedChildBrief\(/);
+  assert.match(chat, /financeNewsRiskReviewedChildBrief/);
+  assert.match(chat, /UX Intelligence requires a completed Commander draft[\s\S]*validated persisted Data Scout\/Risk child brief/);
+  assert.match(chat, /appendEntityTaskExecutionEvents\(nextState, taskId, events\)/);
+  assert.match(chat, /isAuthorizedTaskStep/);
+  assert.match(chat, /parent\?\.status === "running"/);
+  assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
+  assert.match(chat, /const childRoleFor = \(child: EntityTaskRecord\)/);
+  assert.match(chat, /const readDirectChildren = \(parent: EntityTaskRecord, state: EntityState\)/);
+  assert.match(chat, /childIds\.length > 2/);
+  assert.match(chat, /new Set\(childIds\)\.size !== childIds\.length/);
+  assert.match(chat, /existingChild\.status !== "interrupted"/);
+  assert.match(chat, /resumeInterruptedEntityTask\(/);
+  assert.match(chat, /completedChildOutput/);
+  assert.match(chat, /serializedOutput\.length > 32_000/);
+  assert.match(chat, /resultDisposition === "completed"/);
+  assert.match(chat, /completedChildOutput: output/);
+  assert.match(taskCore, /parentTask\.status !== "running"/);
+  assert.match(taskCore, /parentTask\.parentTaskId/);
+  assert.match(taskCore, /canonicalAccountId: parentTask\?\.canonicalAccountId \?\? null/);
+  assert.match(brief, /dataScoutTask\.parentTaskId !== parent\.taskId/);
+  assert.match(brief, /riskTask\.parentTaskId !== parent\.taskId/);
+  assert.match(brief, /reviewedTaskId === scoutTask\.taskId/);
+  assert.match(brief, /dataScoutTask\.status !== "completed" \|\| riskTask\.status !== "completed"/);
 });

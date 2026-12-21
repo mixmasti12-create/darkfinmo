@@ -23,6 +23,21 @@ export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
 export type EntityAgentRuntime = "browser-agent-os" | "node-agent-os";
 export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
+export type EntityAgentOperationalStatus = "active" | "paused";
+export interface EntityAgentStatusEvent {
+  eventId: string;
+  agentId: EntityCoreAgentId;
+  previousStatus: EntityAgentOperationalStatus;
+  status: EntityAgentOperationalStatus;
+  occurredAt: string;
+  source: "entity-core-web";
+}
+export interface EntityAgentOperationalState {
+  schemaVersion: 1;
+  statuses: Record<EntityCoreAgentId, EntityAgentOperationalStatus>;
+  events: EntityAgentStatusEvent[];
+  updatedAt: string | null;
+}
 const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -34,7 +49,7 @@ export interface EntityResearchMemoryDraft {
 }
 export type EntityTaskStatus =
   | "created" | "running" | "waiting-for-input" | "waiting-for-approval" | "delegated"
-  | "completed" | "failed" | "interrupted";
+  | "completed" | "failed" | "interrupted" | "cancelled";
 export type EntityTaskCapabilityId =
   | "general.conversation-assistance"
   | "general.coding-assistance"
@@ -95,6 +110,7 @@ export interface EntityTaskTraceEvent {
   agentId?: EntityCoreAgentId | null;
   stepId?: string | null;
   toolId?: string | null;
+  parentTaskId?: string | null;
 }
 export interface EntityLinkedMissionExecutionReceipt {
   targetTaskId: string;
@@ -230,6 +246,8 @@ export interface EntityCapabilityCheckpointSource {
   pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
+  /** Reference-only issuer hint; it is not accepted unless the same captured page contains its exact alias. */
+  entityContextHint?: string | null;
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
 }
 
@@ -292,10 +310,23 @@ export interface EntityCapabilityCheckpointQuantitativeReview {
   }[];
 }
 
+export interface EntityCapabilityCheckpointFinanceReportUxReview {
+  reviewType: "finance-report-presentation-review.v1";
+  reportSha256: string;
+  verificationStatus: "passed" | "failed";
+  summary: string;
+  evidenceRefs: string[];
+  checks: readonly {
+    checkId: string;
+    status: "passed" | "failed";
+  }[];
+}
+
 export interface EntityCapabilityCheckpointOutput {
   /** Connector content stays ephemeral; only the provider, bounded digest and safe source links are checkpointed. */
   connectorEvidenceManifest?: EntityCapabilityCheckpointConnectorEvidenceManifest;
   commanderReportReview?: EntityCapabilityCheckpointCommanderReportReview;
+  financeReportUxReview?: EntityCapabilityCheckpointFinanceReportUxReview;
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
@@ -306,6 +337,14 @@ export interface EntityCapabilityCheckpointOutput {
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  /** Compact local checkpoint for the owner-triggered synthetic Quant benchmark. */
+  quantStandardBenchmark?: Record<string, unknown> | null;
+  /** Independent Risk Auditor result for the synthetic Quant benchmark. */
+  quantStandardBenchmarkRiskReview?: Record<string, unknown> | null;
+  /** Compact local checkpoint for the owner-triggered synthetic complex Quant benchmark. */
+  quantComplexBenchmark?: Record<string, unknown> | null;
+  /** Independent Risk Auditor result for the synthetic complex Quant benchmark. */
+  quantComplexBenchmarkRiskReview?: Record<string, unknown> | null;
   /** Hash-bound, lexically extracted numeric claim; the claim itself is not verified. */
   quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
   /** Deterministic sensitivity derived only from the single candidate passed by Risk Auditor. */
@@ -317,6 +356,32 @@ export interface EntityCapabilityCheckpointOutput {
     acceptedSourceCount: number;
     rejectedSourceCount: number;
     sourceClaimsIndependentlyVerified: false;
+    sourceDiversity?: {
+      version: 1;
+      sourceCount: number;
+      retrievedPageCount?: number;
+      snippetOnlyCount?: number;
+      unclassifiedCount?: number;
+      captureCoverageStatus?:
+        | "no_sources"
+        | "all_pages_retrieved_unverified"
+        | "all_search_snippet_only"
+        | "mixed_retrieved_and_search_snippets"
+        | "unclassified_capture_status";
+      uniqueHostCount: number;
+      registeredIdentityCount: number;
+      registeredPublisherCount: number;
+      registeredOfficialCount: number;
+      unregisteredHostCount: number;
+      registeredIdentities: Array<{ canonicalName: string; category: "publisher" | "official" }>;
+      status: "no_sources" | "single_hostname" | "multiple_hostnames" | "multiple_registered_domain_labels";
+      interpretation: "domain_registry_diversity_only_not_publisher_independence";
+      publisherAuthenticityStatus: "not_assessed";
+      documentAuthorshipStatus: "not_assessed";
+      sourceIndependenceStatus: "not_assessed";
+      claimTruthStatus: "not_assessed";
+      contentReuseRightsStatus: "not_assessed";
+    };
   };
 }
 
@@ -355,6 +420,12 @@ export interface EntityCanonicalPendingTaskCheckpoint {
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
+  /** Direct parent in the same Entity Core task ledger; null/absent denotes an owner-created root task. */
+  parentTaskId?: string | null;
+  /** Direct child task IDs. Nested task trees are deliberately limited to one child level. */
+  childTaskIds?: string[];
+  /** Exact bounded normalized output from a completed direct specialist child, retained for parent recovery. */
+  completedChildOutput?: Record<string, unknown> | null;
   conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
@@ -385,10 +456,13 @@ export interface EntityTaskRecord {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  cancelledAt?: string | null;
 }
 export interface EntityTaskDraft {
   taskId?: string;
   traceId?: string;
+  /** Create this task as a direct child of an existing running task in the same conversation and domain. */
+  parentTaskId?: string | null;
   conversationId?: string | null;
   executionSessionId?: string | null;
   query: string;
@@ -427,6 +501,8 @@ export interface EntityMemoryItem {
 }
 export interface EntityAgentMemoryItem extends EntityMemoryItem {
   evidenceRefs: string[];
+  /** Signed-in owner scope. Legacy records without an owner remain unscoped and are never shown to signed-in accounts. */
+  accountId?: string;
 }
 export interface EntityAgentMemoryDraft {
   title: string;
@@ -439,6 +515,8 @@ export interface EntityAgentCheckpoint {
   checkpointId?: string;
   /** The exact Entity Core execution attempt that owns this checkpoint. */
   executionRunId?: string | null;
+  /** Signed-in owner scope. Legacy records without an owner remain unscoped. */
+  accountId?: string;
   agentId: EntityCoreAgentId;
   taskId: string;
   traceId: string;
@@ -485,6 +563,10 @@ export interface EntityCoreExecutionVerification {
   reviewerAgentId: "risk-auditor";
   reviewedAgentId: EntityCoreAgentId;
   reviewedStepId: string;
+  /** Exact target child task when a Risk Auditor reviews a separate direct child of this task. */
+  reviewedTaskId?: string;
+  reviewedTraceId?: string;
+  reviewedExecutionRunId?: string;
   reviewerStepId?: string;
   reviewedToolInvocationId?: string | null;
   reviewedToolOutputHash?: string;
@@ -565,6 +647,8 @@ export interface EntityAgentWorkspaceArtifactDraft {
   evidenceRefs?: string[];
 }
 export interface EntityAgentWorkspace {
+  /** Signed-in owner scope. Legacy records without an owner remain unscoped. */
+  accountId?: string;
   agentId: EntityCoreAgentId;
   taskId: string;
   traceId: string;
@@ -631,6 +715,15 @@ export interface EntityModelUsage {
   lastCallAt: string | null;
   lastModelName: string | null;
 }
+export interface EntityModelArtifactIdentity {
+  attestationVersion: 1;
+  modelDigest: string;
+  modelRepository: string;
+  modelRevision: string;
+  webLlmPackageVersion: string;
+  modelLibraryRepositoryRevision: string;
+  modelLibrarySha256: string;
+}
 export interface EntityModelInvocationRecord {
   invocationId: string;
   agentId: EntityCoreAgentId;
@@ -638,6 +731,11 @@ export interface EntityModelInvocationRecord {
   providerKind: "browser_webllm";
   modelId: string;
   executionLocation: "browser";
+  /** Set by the Entity Core store only after replaying the one-shot loader proof. */
+  modelIdentityStatus?: "verified" | "unattested";
+  modelArtifactIdentity?: EntityModelArtifactIdentity | null;
+  /** One-shot input proof. The store verifies it and never persists its file list here. */
+  modelAttestation?: unknown;
   taskId?: string | null;
   stepId?: string | null;
   executionRunId?: string | null;
@@ -661,6 +759,28 @@ export function createInitialEntityModelUsage(): EntityModelUsage {
     lastCallAt: null, lastModelName: null,
   };
 }
+export interface EntityCoreTaskScopedSpecialistRegistryRecord {
+  accountId: string;
+  specialist: Record<string, unknown>;
+  binding: Record<string, unknown> | null;
+  invocationCount: number;
+  reservations: Array<Record<string, unknown>>;
+  toolReceipts: Array<Record<string, unknown>>;
+  retired: boolean;
+  createdAt: string;
+  updatedAt: string;
+  retiredAt?: string;
+  retirementReason?: string;
+}
+export interface EntityCoreTaskScopedSpecialistPrivateRecord {
+  accountId: string;
+  specialistId: string;
+  taskBinding: { taskId: string; traceId: string; executionRunId: string };
+  namespace: string;
+  entries?: Array<Record<string, unknown>>;
+  artifacts?: Array<Record<string, unknown>>;
+  updatedAt: string;
+}
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   tasks?: EntityTaskRecord[];
@@ -680,6 +800,12 @@ export interface EntityState {
   executionVerifications?: EntityCoreExecutionVerification[];
   /** Append-only, account-bound human dispositions; these do not establish claim truth or investment approval. */
   executionClaimDispositions?: EntityCoreExecutionClaimDisposition[];
+  /** Owner-scoped, task/run-bound temporary specialist identities and durable execution receipts. */
+  taskScopedSpecialists?: EntityCoreTaskScopedSpecialistRegistryRecord[];
+  /** Ephemeral private memory for temporary specialists; purged on retirement. */
+  taskScopedSpecialistMemory?: EntityCoreTaskScopedSpecialistPrivateRecord[];
+  /** Ephemeral private workspaces for temporary specialists; purged on retirement. */
+  taskScopedSpecialistWorkspaces?: EntityCoreTaskScopedSpecialistPrivateRecord[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
   hypotheses?: EntityHypothesis[];
@@ -1001,6 +1127,71 @@ export function createInitialEntityState(): EntityState {
     lastError: null,
   };
 }
+export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
+
+export function createInitialEntityAgentOperationalState(): EntityAgentOperationalState {
+  return {
+    schemaVersion: 1,
+    statuses: {
+      commander: "active",
+      "data-scout": "active",
+      "quant-strategist": "active",
+      "risk-auditor": "active",
+      "ux-intelligence": "active",
+      "evolution-agent": "active",
+    },
+    events: [],
+    updatedAt: null,
+  };
+}
+
+export function getEntityAgentOperationalStatus(
+  state: EntityAgentOperationalState | null | undefined,
+  agentId: EntityCoreAgentId,
+): EntityAgentOperationalStatus {
+  if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
+    throw new Error("Unknown Entity Core agent: " + agentId + ".");
+  }
+  return state?.statuses?.[agentId] === "paused" ? "paused" : "active";
+}
+
+/**
+ * Change one Entity Core employee's execution state without changing any
+ * other role. Status changes are append-only and belong to the separate
+ * browser-profile employee-control ledger, not the task/memory state record.
+ */
+export function setEntityAgentOperationalStatus(
+  state: EntityAgentOperationalState,
+  agentId: EntityCoreAgentId,
+  status: EntityAgentOperationalStatus,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityAgentOperationalState {
+  if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
+    throw new Error("Unknown Entity Core agent: " + agentId + ".");
+  }
+  if (status !== "active" && status !== "paused") {
+    throw new Error("Entity Core agent status must be active or paused.");
+  }
+  const previousStatus = getEntityAgentOperationalStatus(state, agentId);
+  if (previousStatus === status) return state;
+  const occurredAt = now.toISOString();
+  const event: EntityAgentStatusEvent = {
+    eventId: makeId("entity-agent-status"),
+    agentId,
+    previousStatus,
+    status,
+    occurredAt,
+    source: "entity-core-web",
+  };
+  return {
+    ...state,
+    statuses: { ...state.statuses, [agentId]: status },
+    events: [...state.events, event].slice(-ENTITY_MAX_AGENT_STATUS_EVENTS),
+    updatedAt: occurredAt,
+  };
+}
+
 export const ENTITY_MAX_TASKS = 80;
 export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
 export const ENTITY_MAX_TASK_RESUMES = 3;
@@ -1053,6 +1244,27 @@ export function createEntityTaskRecord(
   const traceId = draft.traceId === undefined ? makeId("trace") : cleanText(draft.traceId, 120);
   if ((state.tasks ?? []).some((item) => item.taskId === taskId)) throw new Error("Entity Core task ID already exists.");
   if ((state.tasks ?? []).some((item) => item.traceId === traceId)) throw new Error("Entity Core trace ID already exists.");
+  const conversationId = draft.conversationId == null ? null : cleanText(draft.conversationId, 160);
+  const parentTaskId = draft.parentTaskId == null ? null : cleanText(draft.parentTaskId, 120);
+  let parentTask: EntityTaskRecord | null = null;
+  if (parentTaskId !== null) {
+    if (!parentTaskId || parentTaskId === taskId) throw new Error("Entity Core child task cannot reference itself as its parent.");
+    const matches = (state.tasks ?? []).filter((item) => item.taskId === parentTaskId);
+    if (matches.length !== 1) throw new Error("Entity Core child task requires exactly one existing parent task.");
+    parentTask = matches[0];
+    if (parentTask.status !== "running") throw new Error("Entity Core child task parent must be running.");
+    if (parentTask.parentTaskId) throw new Error("Entity Core task hierarchy is limited to a single child level.");
+    if (parentTask.domain !== draft.domain) throw new Error("Entity Core parent and child tasks must use the same domain.");
+    if ((parentTask.conversationId ?? null) !== conversationId) throw new Error("Entity Core parent and child tasks must belong to the same conversation.");
+    const currentChildren = Array.isArray(parentTask.childTaskIds) ? parentTask.childTaskIds : [];
+    if (new Set(currentChildren).size !== currentChildren.length
+      || currentChildren.some((item) => typeof item !== "string" || !item.trim())) {
+      throw new Error("Entity Core parent child-task index is malformed.");
+    }
+    if (currentChildren.length >= 12) throw new Error("Entity Core parent task has reached its bounded child-task limit.");
+  } else if (draft.parentTaskId !== undefined && draft.parentTaskId !== null) {
+    throw new Error("Entity Core parent task ID is invalid.");
+  }
   if (executionPlan?.selectedAgentIds && (
     executionPlan.selectedAgentIds.length < 1
     || executionPlan.selectedAgentIds.length > 6
@@ -1067,7 +1279,10 @@ export function createEntityTaskRecord(
   const task: EntityTaskRecord = {
     taskId,
     traceId,
-    conversationId: draft.conversationId == null ? null : cleanText(draft.conversationId, 160),
+    ...(parentTaskId ? { parentTaskId } : {}),
+    childTaskIds: [],
+    completedChildOutput: null,
+    conversationId,
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
@@ -1084,7 +1299,7 @@ export function createEntityTaskRecord(
     capabilityCheckpoints: [],
     capabilityInputFingerprint: null,
     canonicalTaskId: null,
-    canonicalAccountId: null,
+    canonicalAccountId: parentTask?.canonicalAccountId ?? null,
     canonicalCreateIdempotencyKey: null,
     canonicalTaskVersion: undefined,
     canonicalCheckpointSequence: 0,
@@ -1104,29 +1319,47 @@ export function createEntityTaskRecord(
       fromStatus: null,
       status: "created" as const,
       occurredAt: timestamp,
-      summary: "Task created through the user-initiated Entity Core intake.",
+      summary: parentTaskId
+        ? "Child task created under parent task " + parentTaskId + "."
+        : "Task created through the user-initiated Entity Core intake.",
       evidenceMemoryIds: [],
+      ...(parentTaskId ? { parentTaskId } : {}),
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  const candidateTasks = [...(state.tasks ?? []).map((item) => item.taskId === parentTaskId && parentTaskId
+    ? { ...item, childTaskIds: [...(item.childTaskIds ?? []), task.taskId], updatedAt: timestamp }
+    : item), task].slice(-ENTITY_MAX_TASKS);
+  const candidateIds = new Set(candidateTasks.map((item) => item.taskId));
+  const retainedTasks = candidateTasks.filter((item) => !item.parentTaskId || candidateIds.has(item.parentTaskId));
+  const retainedIds = new Set(retainedTasks.map((item) => item.taskId));
+  const tasks = retainedTasks.map((item) => ({
+    ...item,
+    childTaskIds: (item.childTaskIds ?? []).filter((childId) =>
+      retainedIds.has(childId) && retainedTasks.some((child) => child.taskId === childId && child.parentTaskId === item.taskId)),
+  }));
+  if (parentTaskId && !tasks.some((item) => item.taskId === task.taskId && item.parentTaskId === parentTaskId)) {
+    throw new Error("Entity Core child task cannot be recorded because its parent would be pruned from the bounded task ledger.");
+  }
   return {
     task,
     state: {
       ...state,
-      tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS),
+      tasks,
       taskTrace,
     },
   };
 }
 
 const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly EntityTaskStatus[]>> = Object.freeze({
-  created: ["running", "waiting-for-input", "failed", "interrupted"],
-  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
-  "waiting-for-input": ["running", "failed", "interrupted"],
-  "waiting-for-approval": ["delegated", "running", "failed", "interrupted"],
-  delegated: ["running", "completed", "failed", "interrupted"],
+  created: ["running", "waiting-for-input", "failed", "interrupted", "cancelled"],
+  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted", "cancelled"],
+  "waiting-for-input": ["running", "failed", "interrupted", "cancelled"],
+  "waiting-for-approval": ["delegated", "running", "failed", "interrupted", "cancelled"],
+  delegated: ["running", "completed", "failed", "interrupted", "cancelled"],
   completed: [],
   failed: [],
   interrupted: [],
+  cancelled: [],
 });
 
 export function transitionEntityTaskRecord(
@@ -1148,7 +1381,23 @@ export function transitionEntityTaskRecord(
   if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
-  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
+  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted" || nextStatus === "cancelled";
+  const childTaskIds = Array.isArray(current.childTaskIds) ? current.childTaskIds : [];
+  if (childTaskIds.length && terminal) {
+    const directChildren = childTaskIds.map((childId) =>
+      tasks.find((item) => item.taskId === childId && item.parentTaskId === current.taskId));
+    if (directChildren.some((child) => !child)) {
+      throw new Error("Entity Core parent task cannot close because its child-task index contains a missing or mismatched child.");
+    }
+    const childRows = directChildren as EntityTaskRecord[];
+    const terminalChildStatuses = new Set<EntityTaskStatus>(["completed", "failed", "interrupted", "cancelled"]);
+    if (childRows.some((child) => !terminalChildStatuses.has(child.status))) {
+      throw new Error("Entity Core parent task cannot close while a direct child task is still active or waiting.");
+    }
+    if (nextStatus === "completed" && childRows.some((child) => child.status !== "completed")) {
+      throw new Error("Entity Core parent task cannot complete until every direct child task completes successfully.");
+    }
+  }
   const summary = updates.summary === undefined
     ? current.summary
     : updates.summary === null ? null : cleanText(updates.summary, 500);
@@ -1173,6 +1422,7 @@ export function transitionEntityTaskRecord(
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     updatedAt: timestamp,
     completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
+    cancelledAt: nextStatus === "cancelled" ? timestamp : nextStatus === "running" ? null : current.cancelledAt,
   };
   const taskTrace = [
     ...(state.taskTrace ?? []),
@@ -1187,6 +1437,7 @@ export function transitionEntityTaskRecord(
       occurredAt: timestamp,
       summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
       evidenceMemoryIds: [...evidenceMemoryIds],
+      ...(current.parentTaskId ? { parentTaskId: current.parentTaskId } : {}),
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
@@ -1279,6 +1530,13 @@ export function resumeInterruptedEntityTask(
 
 const ENTITY_MAX_CAPABILITY_CHECKPOINTS = 32;
 const ENTITY_MAX_CHECKPOINT_SOURCES = 6;
+const ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS = new Set([
+  "report_length_bounded",
+  "report_section_hierarchy_clear",
+  "request_scope_visible",
+  "accepted_sources_attributed",
+  "limitations_and_no_trade_boundary_visible",
+]);
 
 function sanitizeCapabilityCheckpointOutput(
   value: EntityCapabilityCheckpointOutput | null | undefined,
@@ -1315,6 +1573,8 @@ function sanitizeCapabilityCheckpointOutput(
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
         pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
           && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256) ? item.pageExcerptSha256 : null,
+        entityContextHint: typeof item.entityContextHint === "string" && item.entityContextHint.trim()
+          ? cleanText(item.entityContextHint, 120) : null,
         pageStatus,
       }].filter((source) => Boolean(source.title && source.retrievedAt));
     })
@@ -1494,9 +1754,150 @@ function sanitizeCapabilityCheckpointOutput(
         checks: quantitativeReviewChecks,
       }
     : null;
+  const rawFinanceReportUxReview = value.financeReportUxReview
+    && typeof value.financeReportUxReview === "object" && !Array.isArray(value.financeReportUxReview)
+    ? value.financeReportUxReview
+    : null;
+  const rawFinanceReportUxEvidenceRefs = rawFinanceReportUxReview?.evidenceRefs;
+  const financeReportUxEvidenceRefsValid = Array.isArray(rawFinanceReportUxEvidenceRefs)
+    && rawFinanceReportUxEvidenceRefs.length <= 40
+    && rawFinanceReportUxEvidenceRefs.every((item) =>
+      typeof item === "string" && item.trim().length > 0 && item.length <= 140);
+  const financeReportUxEvidenceRefs = financeReportUxEvidenceRefsValid
+    ? [...new Set((rawFinanceReportUxEvidenceRefs as string[]).map((item) => cleanText(item, 140)).filter(Boolean))]
+    : [];
+  const rawFinanceReportUxChecks = rawFinanceReportUxReview?.checks;
+  const financeReportUxChecks = Array.isArray(rawFinanceReportUxChecks)
+    ? rawFinanceReportUxChecks.slice(0, ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size).flatMap((item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        && typeof item.checkId === "string"
+        && ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.has(item.checkId)
+        && (item.status === "passed" || item.status === "failed")
+        ? [{ checkId: item.checkId, status: item.status as "passed" | "failed" }]
+        : [])
+    : [];
+  const financeReportUxCheckIds = new Set(financeReportUxChecks.map((item) => item.checkId));
+  const financeReportUxHasExactChecks = financeReportUxChecks.length === ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size
+    && financeReportUxCheckIds.size === ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size
+    && [...ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS].every((checkId) => financeReportUxCheckIds.has(checkId));
+  const financeReportUxExpectedStatus = financeReportUxChecks.some((item) => item.status === "failed")
+    ? "failed" : "passed";
+  const financeReportUxReview = rawFinanceReportUxReview
+    && rawFinanceReportUxReview.reviewType === "finance-report-presentation-review.v1"
+    && typeof rawFinanceReportUxReview.reportSha256 === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawFinanceReportUxReview.reportSha256)
+    && (rawFinanceReportUxReview.verificationStatus === "passed" || rawFinanceReportUxReview.verificationStatus === "failed")
+    && rawFinanceReportUxReview.verificationStatus === financeReportUxExpectedStatus
+    && typeof rawFinanceReportUxReview.summary === "string"
+    && rawFinanceReportUxReview.summary.trim().length > 0
+    && rawFinanceReportUxReview.summary.length <= 500
+    && financeReportUxEvidenceRefsValid
+    && financeReportUxHasExactChecks
+    ? {
+        reviewType: "finance-report-presentation-review.v1" as const,
+        reportSha256: rawFinanceReportUxReview.reportSha256,
+        verificationStatus: rawFinanceReportUxReview.verificationStatus as "passed" | "failed",
+        summary: cleanText(rawFinanceReportUxReview.summary, 500),
+        evidenceRefs: financeReportUxEvidenceRefs,
+        checks: financeReportUxChecks,
+      }
+    : null;
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
+  const rawSourceDiversity = rawAudit?.sourceDiversity && typeof rawAudit.sourceDiversity === "object"
+    && !Array.isArray(rawAudit.sourceDiversity) ? rawAudit.sourceDiversity : null;
+  const rawSourceDiversityIdentities = Array.isArray(rawSourceDiversity?.registeredIdentities)
+    ? rawSourceDiversity.registeredIdentities : [];
+  const sourceDiversityIdentities = rawSourceDiversityIdentities.slice(0, 6).flatMap((item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.canonicalName === "string" && item.canonicalName.trim().length > 0
+      && item.canonicalName.length <= 120
+      && (item.category === "publisher" || item.category === "official")
+      ? [{ canonicalName: cleanText(item.canonicalName, 120), category: item.category as "publisher" | "official" }]
+      : []);
+  const sourceDiversityIdentityKeys = new Set(sourceDiversityIdentities.map((item) => item.category + ":" + item.canonicalName));
+  const sourceDiversityRegisteredPublisherCount = sourceDiversityIdentities.filter((item) => item.category === "publisher").length;
+  const sourceDiversityRegisteredOfficialCount = sourceDiversityIdentities.filter((item) => item.category === "official").length;
+  const sourceDiversityExpectedStatus = !rawSourceDiversity || rawSourceDiversity.sourceCount === 0 ? "no_sources"
+    : rawSourceDiversity.registeredIdentityCount >= 2 ? "multiple_registered_domain_labels"
+      : rawSourceDiversity.uniqueHostCount >= 2 ? "multiple_hostnames" : "single_hostname";
+  const sourceDiversityCaptureFieldsPresent = Boolean(rawSourceDiversity) && [
+    "retrievedPageCount", "snippetOnlyCount", "unclassifiedCount", "captureCoverageStatus",
+  ].some((key) => Object.prototype.hasOwnProperty.call(rawSourceDiversity, key));
+  const rawRetrievedPageCount = rawSourceDiversity?.retrievedPageCount;
+  const rawSnippetOnlyCount = rawSourceDiversity?.snippetOnlyCount;
+  const rawUnclassifiedCount = rawSourceDiversity?.unclassifiedCount;
+  const expectedCaptureCoverageStatus = !rawSourceDiversity || rawSourceDiversity.sourceCount === 0
+    ? "no_sources"
+    : rawRetrievedPageCount === rawSourceDiversity.sourceCount
+      ? "all_pages_retrieved_unverified"
+      : rawSnippetOnlyCount === rawSourceDiversity.sourceCount
+        ? "all_search_snippet_only"
+        : typeof rawUnclassifiedCount === "number" && rawUnclassifiedCount > 0
+          ? "unclassified_capture_status"
+          : "mixed_retrieved_and_search_snippets";
+  const sourceDiversityCaptureMetadataValid = !sourceDiversityCaptureFieldsPresent
+    || (rawSourceDiversity !== null
+      && typeof rawSourceDiversity.sourceCount === "number"
+      && typeof rawRetrievedPageCount === "number" && Number.isInteger(rawRetrievedPageCount)
+      && rawRetrievedPageCount >= 0 && rawRetrievedPageCount <= rawSourceDiversity.sourceCount
+      && typeof rawSnippetOnlyCount === "number" && Number.isInteger(rawSnippetOnlyCount)
+      && rawSnippetOnlyCount >= 0 && rawSnippetOnlyCount <= rawSourceDiversity.sourceCount
+      && typeof rawUnclassifiedCount === "number" && Number.isInteger(rawUnclassifiedCount)
+      && rawUnclassifiedCount >= 0 && rawUnclassifiedCount <= rawSourceDiversity.sourceCount
+      && rawRetrievedPageCount + rawSnippetOnlyCount + rawUnclassifiedCount === rawSourceDiversity.sourceCount
+      && rawSourceDiversity.captureCoverageStatus === expectedCaptureCoverageStatus);
+  const sourceDiversityValid = rawSourceDiversity
+    && sourceDiversityCaptureMetadataValid
+    && rawSourceDiversity.version === 1
+    && Number.isInteger(rawSourceDiversity.sourceCount) && rawSourceDiversity.sourceCount >= 0 && rawSourceDiversity.sourceCount <= 6
+    && Number.isInteger(rawSourceDiversity.uniqueHostCount) && rawSourceDiversity.uniqueHostCount >= 0
+      && rawSourceDiversity.uniqueHostCount <= rawSourceDiversity.sourceCount
+    && Number.isInteger(rawSourceDiversity.registeredIdentityCount) && rawSourceDiversity.registeredIdentityCount >= 0
+      && rawSourceDiversity.registeredIdentityCount <= rawSourceDiversity.uniqueHostCount
+    && Number.isInteger(rawSourceDiversity.registeredPublisherCount) && rawSourceDiversity.registeredPublisherCount === sourceDiversityRegisteredPublisherCount
+    && Number.isInteger(rawSourceDiversity.registeredOfficialCount) && rawSourceDiversity.registeredOfficialCount === sourceDiversityRegisteredOfficialCount
+    && rawSourceDiversity.registeredIdentityCount === sourceDiversityIdentities.length
+    && sourceDiversityIdentityKeys.size === sourceDiversityIdentities.length
+    && Number.isInteger(rawSourceDiversity.unregisteredHostCount) && rawSourceDiversity.unregisteredHostCount >= 0
+      && rawSourceDiversity.unregisteredHostCount <= rawSourceDiversity.uniqueHostCount
+    && rawSourceDiversity.registeredIdentityCount + rawSourceDiversity.unregisteredHostCount <= rawSourceDiversity.uniqueHostCount
+    && rawSourceDiversity.status === sourceDiversityExpectedStatus
+    && rawSourceDiversity.interpretation === "domain_registry_diversity_only_not_publisher_independence"
+    && rawSourceDiversity.publisherAuthenticityStatus === "not_assessed"
+    && rawSourceDiversity.documentAuthorshipStatus === "not_assessed"
+    && rawSourceDiversity.sourceIndependenceStatus === "not_assessed"
+    && rawSourceDiversity.claimTruthStatus === "not_assessed"
+    && rawSourceDiversity.contentReuseRightsStatus === "not_assessed";
+  const sourceDiversity = sourceDiversityValid ? {
+    version: 1 as const,
+    sourceCount: rawSourceDiversity.sourceCount as number,
+    ...(sourceDiversityCaptureFieldsPresent ? {
+      retrievedPageCount: rawRetrievedPageCount as number,
+      snippetOnlyCount: rawSnippetOnlyCount as number,
+      unclassifiedCount: rawUnclassifiedCount as number,
+      captureCoverageStatus: expectedCaptureCoverageStatus as
+        | "no_sources"
+        | "all_pages_retrieved_unverified"
+        | "all_search_snippet_only"
+        | "mixed_retrieved_and_search_snippets"
+        | "unclassified_capture_status",
+    } : {}),
+    uniqueHostCount: rawSourceDiversity.uniqueHostCount as number,
+    registeredIdentityCount: rawSourceDiversity.registeredIdentityCount as number,
+    registeredPublisherCount: rawSourceDiversity.registeredPublisherCount as number,
+    registeredOfficialCount: rawSourceDiversity.registeredOfficialCount as number,
+    unregisteredHostCount: rawSourceDiversity.unregisteredHostCount as number,
+    registeredIdentities: sourceDiversityIdentities,
+    status: sourceDiversityExpectedStatus as "no_sources" | "single_hostname" | "multiple_hostnames" | "multiple_registered_domain_labels",
+    interpretation: "domain_registry_diversity_only_not_publisher_independence" as const,
+    publisherAuthenticityStatus: "not_assessed" as const,
+    documentAuthorshipStatus: "not_assessed" as const,
+    sourceIndependenceStatus: "not_assessed" as const,
+    claimTruthStatus: "not_assessed" as const,
+    contentReuseRightsStatus: "not_assessed" as const,
+  } : null;
   const audit = rawAudit
     && Number.isInteger(rawAudit.reviewedSourceCount)
     && rawAudit.reviewedSourceCount >= 0
@@ -1514,6 +1915,7 @@ function sanitizeCapabilityCheckpointOutput(
         acceptedSourceCount: rawAudit.acceptedSourceCount,
         rejectedSourceCount: rawAudit.rejectedSourceCount,
         sourceClaimsIndependentlyVerified: false as const,
+        ...(sourceDiversity ? { sourceDiversity } : {}),
       }
     : null;
   return {
@@ -1527,6 +1929,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
     ...(quantSourceSensitivity ? { quantSourceSensitivity } : {}),
     ...(quantitativeReview ? { quantitativeReview } : {}),
+    ...(financeReportUxReview ? { financeReportUxReview } : {}),
     ...(audit ? { audit } : {}),
   };
 }
@@ -1654,7 +2057,7 @@ export function appendEntityTaskExecutionEvents(
         : event.type === "step_failed" || event.type === "task_failed"
           ? "failed"
           : event.type === "task_cancelled"
-            ? "interrupted"
+            ? "cancelled"
             : event.type === "task_blocked"
               ? "waiting-for-input"
               : event.type === "capability_progress"
@@ -1679,6 +2082,7 @@ export function appendEntityTaskExecutionEvents(
         ? event.agentId as EntityCoreAgentId : null,
       stepId: event.stepId ? cleanText(event.stepId, 100) : null,
       toolId: event.toolId ? cleanText(event.toolId, 120) : null,
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
     }];
   });
   if (!incoming.length) return state;
@@ -2336,6 +2740,10 @@ export function interruptUnfinishedEntityTasks(
     const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
     const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
+  }).sort((left, right) => {
+    // Parent closure requires every direct child to be terminal. Interrupt
+    // children before roots so one running child cannot abort the recovery pass.
+    return Number(Boolean(right.parentTaskId)) - Number(Boolean(left.parentTaskId));
   });
   if (!pending.length) return state;
   let next = state;
@@ -2469,6 +2877,18 @@ function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceAr
   return { id, stepId, title, content, evidenceRefs, recordedAt };
 }
 
+const ENTITY_AGENT_ACCOUNT_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function normalizeEntityAgentAccountId(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new Error("Entity agent state requires a canonical owner account ID.");
+  const accountId = cleanText(value, 80).toLowerCase();
+  if (!ENTITY_AGENT_ACCOUNT_UUID_PATTERN.test(accountId)) {
+    throw new Error("Entity agent state requires a canonical owner account ID.");
+  }
+  return accountId;
+}
+
 export function normalizeEntityAgentWorkspaces(value: unknown): EntityAgentWorkspace[] {
   if (!Array.isArray(value)) return [];
   const workspaces: EntityAgentWorkspace[] = [];
@@ -2477,6 +2897,7 @@ export function normalizeEntityAgentWorkspaces(value: unknown): EntityAgentWorks
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const item = raw as Record<string, unknown>;
       const agentId = requireEntityAgentId(item.agentId as EntityCoreAgentId);
+      const accountId = normalizeEntityAgentAccountId(item.accountId);
       const taskId = cleanText(item.taskId, 120);
       const traceId = cleanText(item.traceId, 120);
       const artifactsInput = Array.isArray(item.artifacts) ? item.artifacts : [];
@@ -2486,7 +2907,10 @@ export function normalizeEntityAgentWorkspaces(value: unknown): EntityAgentWorks
       const updatedAt = typeof item.updatedAt === "string" && Number.isFinite(Date.parse(item.updatedAt))
         ? new Date(item.updatedAt).toISOString()
         : new Date().toISOString();
-      const workspace: EntityAgentWorkspace = { agentId, taskId, traceId, artifacts, updatedAt };
+      const workspace: EntityAgentWorkspace = {
+        ...(accountId ? { accountId } : {}),
+        agentId, taskId, traceId, artifacts, updatedAt,
+      };
       if (new TextEncoder().encode(JSON.stringify(workspace)).byteLength <= ENTITY_AGENT_WORKSPACE_MAX_BYTES) {
         workspaces.push(workspace);
       }
@@ -2502,10 +2926,14 @@ export function getEntityAgentWorkspace(
   agentId: EntityCoreAgentId,
   taskId: string,
   traceId?: string,
+  accountId: string | null = null,
 ): EntityAgentWorkspace | null {
   const owner = requireEntityAgentId(agentId);
   const task = cleanText(taskId, 120);
-  const workspace = (state.agentWorkspaces ?? []).find((item) => item.agentId === owner && item.taskId === task);
+  const normalizedAccountId = normalizeEntityAgentAccountId(accountId);
+  const workspace = (state.agentWorkspaces ?? []).find((item) =>
+    item.agentId === owner && item.taskId === task && (item.accountId ?? null) === normalizedAccountId,
+  );
   if (!workspace || (traceId !== undefined && workspace.traceId !== cleanText(traceId, 120))) return null;
   return workspace;
 }
@@ -2518,6 +2946,7 @@ export function recordEntityAgentWorkspaceArtifacts(
     traceId: string;
     stepId: string;
     entries: readonly EntityAgentWorkspaceArtifactDraft[];
+    accountId?: string | null;
   },
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
@@ -2526,6 +2955,7 @@ export function recordEntityAgentWorkspaceArtifacts(
   const taskId = cleanText(input.taskId, 120);
   const traceId = cleanText(input.traceId, 120);
   const stepId = cleanText(input.stepId, 100);
+  const accountId = normalizeEntityAgentAccountId(input.accountId);
   if (!taskId || !traceId || !stepId
     || taskId.length > 120 || traceId.length > 120 || stepId.length > 100) {
     throw new Error("Agent workspace requires valid task, trace and step identifiers.");
@@ -2535,7 +2965,8 @@ export function recordEntityAgentWorkspaceArtifacts(
   }
   const recordedAt = now.toISOString();
   const current = state.agentWorkspaces ?? [];
-  const prior = current.find((item) => item.agentId === agentId && item.taskId === taskId);
+  const prior = current.find((item) => item.agentId === agentId && item.taskId === taskId
+    && (item.accountId ?? null) === accountId);
   if (prior && prior.traceId !== traceId) {
     throw new Error("Agent workspace task trace does not match the existing workspace.");
   }
@@ -2571,6 +3002,7 @@ export function recordEntityAgentWorkspaceArtifacts(
     else artifacts.push(artifact);
   }
   const workspace: EntityAgentWorkspace = {
+    ...(accountId ? { accountId } : {}),
     agentId,
     taskId,
     traceId,
@@ -2583,7 +3015,8 @@ export function recordEntityAgentWorkspaceArtifacts(
   return {
     ...state,
     agentWorkspaces: [
-      ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId)),
+      ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId
+        && (item.accountId ?? null) === accountId)),
       workspace,
     ].slice(-ENTITY_MAX_AGENT_WORKSPACES),
   };
@@ -2596,10 +3029,16 @@ export function appendEntityAgentMemories(
   drafts: readonly EntityAgentMemoryDraft[],
   retrievedAt: string,
   makeId: (prefix: string) => string = defaultId,
+  accountId: string | null = null,
 ): EntityState {
   const owner = requireEntityAgentId(agentId);
   if (!Array.isArray(drafts) || drafts.length > 6) {
     throw new Error("An agent may append no more than six private memory records at once.");
+  }
+  const normalizedAccountId = accountId === null ? null : cleanText(accountId, 80).toLowerCase();
+  if (normalizedAccountId !== null
+    && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(normalizedAccountId)) {
+    throw new Error("Private agent memory requires a canonical signed-in account ID.");
   }
   const parsedTime = Date.parse(retrievedAt);
   const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
@@ -2615,7 +3054,8 @@ export function appendEntityAgentMemories(
       : [];
     const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
     if (current.some((item) =>
-      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
+      (item.accountId ?? null) === normalizedAccountId
+      && [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
     )) continue;
     current.push({
       id: makeId("agent-memory"),
@@ -2628,6 +3068,7 @@ export function appendEntityAgentMemories(
       verification: "internal-reflection",
       recordedAt,
       evidenceRefs,
+      ...(normalizedAccountId ? { accountId: normalizedAccountId } : {}),
     });
   }
   const agentMemories = {
@@ -2643,9 +3084,11 @@ export function retrieveEntityAgentMemories(
   query: string,
   limit = 6,
   now = new Date(),
+  accountId: string | null = null,
 ): EntityMemoryRetrievalResult[] {
   const owner = requireEntityAgentId(agentId);
-  const privateRecords = state.agentMemories?.[owner] ?? [];
+  const privateRecords = (state.agentMemories?.[owner] ?? [])
+    .filter((item) => (item.accountId ?? null) === accountId);
   return retrieveEntityRelevantMemories({ ...state, memories: privateRecords }, query, limit, now);
 }
 
@@ -2677,6 +3120,7 @@ export function recordEntityAgentCheckpoint(
   const traceId = cleanText(input.traceId, 120);
   const stepId = cleanText(input.stepId, 100);
   const executionRunId = input.executionRunId == null ? null : cleanText(input.executionRunId, 180);
+  const accountId = normalizeEntityAgentAccountId(input.accountId);
   if (!["started", "completed", "failed"].includes(input.phase)) {
     throw new Error("Agent checkpoint phase is invalid.");
   }
@@ -2684,7 +3128,8 @@ export function recordEntityAgentCheckpoint(
   const current = state.agentCheckpoints ?? [];
   const sameRun = (item: EntityAgentCheckpoint) =>
     item.agentId === agentId && item.taskId === taskId && item.stepId === stepId
-    && (item.executionRunId ?? null) === executionRunId;
+    && (item.executionRunId ?? null) === executionRunId
+    && (item.accountId ?? null) === accountId;
   const existing = current.find(sameRun);
   if (existing?.phase === "completed") return state;
   const attempt = existing
@@ -2694,6 +3139,7 @@ export function recordEntityAgentCheckpoint(
     checkpointId: existing?.checkpointId ?? (input.checkpointId
       ? cleanText(input.checkpointId, 180) : makeId("agent-checkpoint")),
     executionRunId,
+    ...(accountId ? { accountId } : {}),
     agentId,
     taskId,
     traceId,
@@ -2718,12 +3164,15 @@ export function getEntityAgentCheckpoint(
   taskId: string,
   stepId: string,
   executionRunId?: string | null,
+  accountId: string | null = null,
 ): EntityAgentCheckpoint | null {
   const owner = requireEntityAgentId(agentId);
   const task = cleanText(taskId, 120);
   const step = cleanText(stepId, 100);
+  const normalizedAccountId = normalizeEntityAgentAccountId(accountId);
   const matches = (state.agentCheckpoints ?? []).filter((item) =>
-    item.agentId === owner && item.taskId === task && item.stepId === step,
+    item.agentId === owner && item.taskId === task && item.stepId === step
+    && (item.accountId ?? null) === normalizedAccountId,
   );
   if (executionRunId !== undefined && executionRunId !== null) {
     const requestedRunId = executionRunId.trim();

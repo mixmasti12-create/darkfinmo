@@ -109,6 +109,10 @@ function extractMetadata(html, sourceUrl) {
   let publishedAt = null;
   let canonicalUrl = "";
   let canonicalUrlDeclared = false;
+  const publisherDeclaredAuthors = [];
+  let publisherDeclaredName = null;
+  const authorMetaKeys = new Set(["author", "article:author", "dc.creator", "citation_author"]);
+  const publisherMetaKeys = new Set(["publisher", "dc.publisher", "og:site_name"]);
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
     const key = (readAttribute(tag, "property") || readAttribute(tag, "name") || readAttribute(tag, "itemprop")).toLowerCase();
@@ -119,7 +123,18 @@ function extractMetadata(html, sourceUrl) {
     if (!publishedAt && ["article:published_time", "datepublished", "date", "pubdate", "dc.date"].includes(key)) {
       publishedAt = validPublishedDate(value);
     }
+    if (authorMetaKeys.has(key)) {
+      const author = cleanInline(value, 180).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 180);
+      if (author && !publisherDeclaredAuthors.some(item => item.toLowerCase() === author.toLowerCase())
+        && publisherDeclaredAuthors.length < 5) publisherDeclaredAuthors.push(author);
+    }
+    if (!publisherDeclaredName && publisherMetaKeys.has(key)) {
+      publisherDeclaredName = cleanInline(value, 180)
+        .replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 180) || null;
+    }
   }
+  const publisherAttributionStatus = publisherDeclaredAuthors.length || publisherDeclaredName
+    ? "self_declared_unverified" : "not_reported";
   for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
     const tag = match[0];
     if (readAttribute(tag, "rel").toLowerCase().split(/\s+/).includes("canonical")) {
@@ -146,6 +161,7 @@ function extractMetadata(html, sourceUrl) {
   if (!title) title = headings[0] || new URL(sourceUrl).hostname;
   return {
     title, description, publishedAt,
+    publisherDeclaredAuthors, publisherDeclaredName, publisherAttributionStatus,
     canonicalUrl: canonicalUrl || sourceUrl,
     canonicalUrlTarget: canonicalUrl || null,
     canonicalUrlDeclared,
@@ -184,6 +200,9 @@ export function extractReadablePage(html, sourceUrl, retrievedAt = new Date().to
     title: metadata.title,
     description: metadata.description,
     publishedAt: metadata.publishedAt,
+    publisherDeclaredAuthors: metadata.publisherDeclaredAuthors,
+    publisherDeclaredName: metadata.publisherDeclaredName,
+    publisherAttributionStatus: metadata.publisherAttributionStatus,
     headings: metadata.headings,
     text,
     wordCount,

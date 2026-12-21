@@ -69,6 +69,15 @@ test("Risk compares matching captured claim values without asserting independent
   assert.equal(group.sourceCount, 2);
   assert.equal(group.distinctHostCount, 2);
   assert.deepEqual(group.values, [95_000_000_000]);
+  assert.equal(review.crossSourceComparison.claimAssessmentVersion, 1);
+  assert.equal(group.claimAssessment.status, "matching_values_unverified");
+  assert.equal(group.claimAssessment.valueComparisonStatus, "values_agree");
+  assert.equal(group.claimAssessment.corroborationStatus, "not_assessed");
+  assert.equal(group.claimAssessment.publisherAuthenticityStatus, "not_assessed");
+  assert.equal(group.claimAssessment.documentAuthorshipStatus, "not_assessed");
+  assert.equal(group.claimAssessment.sourceIndependenceStatus, "not_assessed");
+  assert.equal(group.claimAssessment.claimTruthStatus, "not_assessed");
+  assert.equal(group.claimAssessment.contentReuseRightsStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.interpretation, "observed_value_comparison_not_claim_verification");
@@ -83,6 +92,61 @@ test("Risk compares matching captured claim values without asserting independent
   assert.equal(risk.verificationStatus, "passed");
   assert.ok(risk.checks.some((item) =>
     item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("Risk binds the claim-level assessment and preserves prior capture-lineage comparison receipts", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = review.crossSourceComparison;
+  assert.equal(comparison.claimAssessmentVersion, 1);
+  assert.equal(comparison.groups[0].claimAssessment.status, "matching_values_unverified");
+  assert.equal(comparison.groups[0].claimAssessment.corroborationStatus, "not_assessed");
+
+  const tamperedComparison = {
+    ...comparison,
+    groups: comparison.groups.map((group) => ({
+      ...group,
+      claimAssessment: {
+        ...group.claimAssessment,
+        corroborationStatus: "independent_sources",
+      },
+    })),
+  };
+  const tampered = {
+    ...review,
+    crossSourceComparison: tamperedComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(tamperedComparison)),
+  };
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(tampered), null,
+    "the normalizer must reject a claim assessment that upgrades unassessed corroboration");
+  const rejected = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second], candidateReview: tampered, sensitivity: null,
+  });
+  assert.equal(rejected.verificationStatus, "failed");
+  assert.ok(rejected.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "failed"));
+
+  const { claimAssessmentVersion, ...legacyBase } = comparison;
+  const legacyComparison = {
+    ...legacyBase,
+    groups: legacyBase.groups.map(({ claimAssessment, ...group }) => group),
+  };
+  const legacyReceipt = {
+    ...review,
+    crossSourceComparison: legacyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(legacyComparison)),
+  };
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(legacyReceipt));
+  const legacyRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second], candidateReview: legacyReceipt, sensitivity: null,
+  });
+  assert.equal(legacyRisk.verificationStatus, "passed",
+    "PR #498 capture-lineage receipts without the new assessment remain compatible");
 });
 
 test("repeated identical capture URLs do not count twice as distinct comparison sources", async () => {
@@ -140,6 +204,291 @@ test("comparison keeps same-host URLs distinct but never infers publisher indepe
   assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
 });
 
+test("registered hostname aliases collapse to one domain identity without implying independence", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const group = review.crossSourceComparison.groups[0];
+
+  assert.equal(review.crossSourceComparison.identityRegistryVersion, 1);
+  assert.equal(group.sourceCount, 2);
+  assert.equal(group.distinctHostCount, 2);
+  assert.equal(group.registeredIdentityCount, 1);
+  assert.deepEqual(group.registeredIdentities.map((item) => item.canonicalName), ["BBC"]);
+  assert.equal(group.unregisteredHostCount, 0);
+  assert.ok(group.sources.every((source) => source.registeredDomainIdentity?.identityGroup === "bbc"));
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+});
+
+test("comparison source indexes join each captured claim to Risk-verified publication and retrieval chronology", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+    publishedAt: "2026-12-04",
+    pagePublishedAt: "2026-12-03",
+    retrievedAt: "2026-12-08T10:59:00.000Z",
+    pageRetrievedAt: "2026-12-08T11:00:00.000Z",
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://investor.example.com/results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+    publishedAt: "2026-12-05",
+    pagePublishedAt: null,
+    pageRetrievedAt: "2026-12-09T11:00:00.000Z",
+    pageFinalUrl: "https://filings.example.net/company/apple/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  assert.equal(review.status, "ambiguous", "Both recent captured claims must be retained for comparison.");
+  assert.equal(review.candidateCount, 2);
+  const comparison = review.crossSourceComparison;
+  assert.equal(comparison.groups.length, 1);
+  const group = comparison.groups[0];
+
+  assert.equal(comparison.captureLineageVersion, 1);
+  assert.equal(group.sources.length, 2);
+  assert.deepEqual(
+    group.sources.flatMap((source) => source.sourceIndices).sort((left, right) => left - right),
+    [0, 1],
+    "Each captured claim source must link to its original source index regardless of URL display ordering.",
+  );
+  for (const source of group.sources) {
+    for (const sourceIndex of source.sourceIndices) {
+      const lineage = review.sourceDateLineage.find((item) => item.sourceIndex === sourceIndex);
+      assert.ok(lineage, "Every comparison source must resolve to a source-date lineage record.");
+      const captured = sourceIndex === 0 ? first : second;
+      assert.equal(lineage.sourceUrl, captured.url);
+      assert.equal(lineage.sourcePageHash, captured.pageExcerptSha256);
+      assert.equal(lineage.eventDate, null);
+      assert.equal(lineage.eventDateStatus, "not_extracted");
+      assert.equal(lineage.sourceRightsStatus, "not_assessed");
+    }
+  }
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 0).searchProviderPublicationDate, "2026-12-04T00:00:00.000Z");
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 0).publisherPagePublicationDate, "2026-12-03T00:00:00.000Z");
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 1).publisherPagePublicationDateStatus, "not_reported");
+
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+});
+
+test("Risk rejects a source-index link that no longer matches the captured claim", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const tampered = {
+    ...review,
+    crossSourceComparison: {
+      ...review.crossSourceComparison,
+      groups: review.crossSourceComparison.groups.map((group) => ({
+        ...group,
+        sources: group.sources.map((source) => source.sourceIndices?.includes(0)
+          ? { ...source, sourceIndices: [5] }
+          : source),
+      })),
+    },
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: tampered,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "failed"));
+});
+
+test("identity-registry comparison receipts from before capture-lineage links remain verifiable", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const current = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = current.crossSourceComparison;
+  const identityOnlyComparison = {
+    version: comparison.version,
+    identityRegistryVersion: 1,
+    status: comparison.status,
+    candidateCount: comparison.candidateCount,
+    coverageLimited: comparison.coverageLimited,
+    groups: comparison.groups.map((group) => ({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      registeredIdentityCount: group.registeredIdentityCount,
+      registeredIdentities: group.registeredIdentities,
+      unregisteredHostCount: group.unregisteredHostCount,
+      values: group.values,
+      sources: group.sources.map((source) => ({
+        sourceUrl: source.sourceUrl,
+        host: source.host,
+        registeredDomainIdentity: source.registeredDomainIdentity,
+        candidateIds: source.candidateIds,
+        normalizedValues: source.normalizedValues,
+      })),
+      status: group.status,
+    })),
+    claimTruthStatus: comparison.claimTruthStatus,
+    sourceIndependenceStatus: comparison.sourceIndependenceStatus,
+    interpretation: comparison.interpretation,
+    summary: comparison.summary,
+  };
+  const identityOnlyReceipt = {
+    ...current,
+    crossSourceComparison: identityOnlyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(identityOnlyComparison)),
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: identityOnlyReceipt,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("registered publisher labels remain descriptive and do not promote publisher independence", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://www.reuters.com/markets/company-results",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bloomberg.com/news/company-results",
+  });
+  const unknown = await capturedSource(oneClaim, {
+    url: "https://unlisted-finance.example/results",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second, unknown]);
+  const group = review.crossSourceComparison.groups[0];
+
+  assert.equal(group.registeredIdentityCount, 2);
+  assert.deepEqual(
+    group.registeredIdentities.map((item) => item.canonicalName).sort(),
+    ["Bloomberg", "Reuters"],
+  );
+  assert.equal(group.unregisteredHostCount, 1);
+  assert.equal(group.sources.find((source) => source.host === "unlisted-finance.example").registeredDomainIdentity, null);
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+
+  const tampered = {
+    ...review,
+    crossSourceComparison: {
+      ...review.crossSourceComparison,
+      groups: review.crossSourceComparison.groups.map((item) => ({
+        ...item,
+        sources: item.sources.map((source) => source.host === "www.reuters.com"
+          ? {
+            ...source,
+            registeredDomainIdentity: {
+              category: "publisher",
+              canonicalName: "Bloomberg",
+              domain: "bloomberg.com",
+              identityGroup: "bloomberg",
+            },
+          }
+          : source),
+      })),
+    },
+  };
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(tampered), null);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second, unknown],
+    candidateReview: tampered,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+});
+
+test("legacy source-comparison receipts remain verifiable after hostname registry enrichment", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const current = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = current.crossSourceComparison;
+  const legacyComparison = {
+    version: comparison.version,
+    status: comparison.status,
+    candidateCount: comparison.candidateCount,
+    coverageLimited: comparison.coverageLimited,
+    groups: comparison.groups.map((group) => ({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      values: group.values,
+      sources: group.sources.map((source) => ({
+        sourceUrl: source.sourceUrl,
+        host: source.host,
+        candidateIds: source.candidateIds,
+        normalizedValues: source.normalizedValues,
+      })),
+      status: group.status,
+    })),
+    claimTruthStatus: comparison.claimTruthStatus,
+    sourceIndependenceStatus: comparison.sourceIndependenceStatus,
+    interpretation: comparison.interpretation,
+    summary: comparison.groups.length === 0
+      ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
+      : "Compared up to " + comparison.candidateCount + " bounded numeric claim candidate(s) across " + comparison.groups.length
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + (comparison.coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
+  };
+  const legacyReceipt = {
+    ...current,
+    crossSourceComparison: legacyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(legacyComparison)),
+  };
+
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(legacyReceipt));
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: legacyReceipt,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+});
+
 test("comparison identifies conflicting values within one captured source separately from cross-source disagreement", async () => {
   const source = await capturedSource(
     "Apple Inc. reported revenue of USD 95 billion for FY 2025. Apple Inc. reported revenue of USD 96 billion for FY 2025.",
@@ -195,6 +544,152 @@ test("extracts one numeric claim only from an integrity-matched retrieved page",
   assert.equal(candidates[0].interpretation, "illustrative_sensitivity_not_forecast");
 });
 
+
+test("extracts a single currency amount with adjacent same-paragraph issuer and fiscal-quarter context", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026. The Company posted quarterly revenue of $114.5 billion, up 12 percent year over year.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const candidates = await extractEntityCoreQuantSourceCandidates([source]);
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0];
+  assert.equal(candidate.entityKey, "apple_inc");
+  assert.equal(candidate.entityLabel, "Apple Inc");
+  assert.equal(candidate.metricKey, "revenue");
+  assert.equal(candidate.reportingPeriod, "fiscal 2026 fourth quarter");
+  assert.equal(candidate.reportingPeriodKey, "Q4:2026");
+  assert.equal(candidate.displayValue, 114.5);
+  assert.equal(candidate.normalizedValue, 114_500_000_000);
+  assert.equal(candidate.unitKey, "currency:USD");
+  assert.equal(candidate.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(candidate.contextSentenceHash, await sha256EntityCoreSourceText(
+    "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026.",
+  ));
+  assert.match(candidate.entityHintHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(candidate.claimTruthStatus, "not_assessed");
+  assert.equal(candidate.sourceIndependenceStatus, "not_assessed");
+
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  assert.equal(review.candidate.candidateId, candidate.candidateId);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(sensitivity.baseValue, 114_500_000_000);
+  assert.equal(sensitivity.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(sensitivity.contextSentenceHash, candidate.contextSentenceHash);
+  assert.equal(sensitivity.entityHintHash, candidate.entityHintHash);
+  assert.deepEqual(sensitivity.scenarios, [
+    { label: "Bull", changePercent: 10, value: 125_950_000_000 },
+    { label: "Base", changePercent: 0, value: 114_500_000_000 },
+    { label: "Stress", changePercent: -10, value: 103_050_000_000 },
+  ]);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "risk_candidate_review_matches_independent_reextraction" && item.status === "passed"));
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "quant_source_candidate_matches_risk_receipt" && item.status === "passed"));
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(review).candidate.contextMode,
+    "previous_sentence_same_paragraph");
+  assert.equal(normalizeEntityCoreQuantSourceSensitivity(sensitivity).contextSentenceHash,
+    candidate.contextSentenceHash);
+});
+
+test("contextual extraction preserves legal issuer evidence without inventing an external entity hint", async () => {
+  const paragraph = "Apple Inc. announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion, up 12 percent year over year.";
+  const source = await capturedSource(paragraph);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  assert.equal(review.candidate.entityKey, "apple_inc");
+  assert.equal(review.candidate.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(review.candidate.entityHintHash, null);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(sensitivity.entityHintHash, null);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
+});
+
+test("Risk rejects altered contextual sentence and issuer-hint hashes", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const tamperedReview = {
+    ...review,
+    candidate: { ...review.candidate, contextSentenceHash: "sha256:" + "0".repeat(64) },
+  };
+  const failedReview = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: tamperedReview,
+    sensitivity,
+  });
+  assert.equal(failedReview.verificationStatus, "failed");
+
+  const tamperedSensitivity = {
+    ...sensitivity,
+    entityHintHash: "sha256:" + "0".repeat(64),
+  };
+  const failedSensitivity = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity: tamperedSensitivity,
+  });
+  assert.equal(failedSensitivity.verificationStatus, "failed");
+  assert.ok(failedSensitivity.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "failed"));
+});
+
+test("contextual extraction requires the hinted issuer alias in the previous sentence of the same paragraph", async () => {
+  const claim = "The Company posted quarterly revenue of $114.5 billion, up 12 percent year over year.";
+  const issuerContext = "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026.";
+  const mismatched = await capturedSource(issuerContext + " " + claim, { entityContextHint: "Microsoft Corporation" });
+  assert.equal((await extractEntityCoreQuantSourceCandidates([mismatched])).length, 0);
+
+  const absentHint = await capturedSource(issuerContext + " " + claim);
+  assert.equal((await extractEntityCoreQuantSourceCandidates([absentHint])).length, 0);
+
+  const differentIssuer = await capturedSource(
+    issuerContext + " Microsoft Corporation reported quarterly revenue of USD 112 billion.",
+    { entityContextHint: "Apple Inc." },
+  );
+  assert.equal((await extractEntityCoreQuantSourceCandidates([differentIssuer])).length, 0,
+    "A prior Apple reporting period must not attach to a following Microsoft revenue sentence.");
+
+  const ambiguousPriorIssuer = await capturedSource(
+    "Apple Inc. and Microsoft Corporation announced results for fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion.",
+    { entityContextHint: "Apple Inc." },
+  );
+  assert.equal((await extractEntityCoreQuantSourceCandidates([ambiguousPriorIssuer])).length, 0,
+    "A prior sentence naming multiple issuers cannot supply unique entity context.");
+
+  const crossParagraph = await capturedSource(issuerContext + String.fromCharCode(10) + claim, { entityContextHint: "Apple Inc." });
+  assert.equal((await extractEntityCoreQuantSourceCandidates([crossParagraph])).length, 0);
+});
+
+test("contextual extraction abstains when the target sentence contains multiple currency amounts", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of $114.5 billion and USD 112 billion in the same statement, up 12 percent year over year.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "not_available");
+  assert.equal(review.candidate, null);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_not_fabricated_when_unavailable" && item.status === "passed"));
+});
 
 test("Risk source receipt preserves separate search/page publication dates, retrieval time, reporting period, and unassessed event/rights status", async () => {
   const source = await capturedSource(oneClaim, {
@@ -290,6 +785,7 @@ test("Risk receipt and Quant sensitivity preserve resolved and declared page URL
 
 test("independent Risk review rejects changed redirect and canonical URL metadata", async () => {
   const source = await capturedSource(oneClaim, {
+    entityContextHint: "Apple Inc.",
     pageFinalUrl: "https://investor.example.com/results/fy2025",
     pageFinalUrlStatus: "reported_unverified",
     pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
@@ -484,6 +980,7 @@ test("rejects unbounded or out-of-range scenario assumptions", async () => {
 
 test("page hashes, Risk candidate receipts and source-derived sensitivity survive Entity Core checkpoint sanitization", async () => {
   const source = await capturedSource(oneClaim, {
+    entityContextHint: "Apple Inc.",
     pageFinalUrl: "https://investor.example.com/results/fy2025",
     pageFinalUrlStatus: "reported_unverified",
     pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
@@ -527,6 +1024,7 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
   const saved = getEntityTaskCapabilityCheckpoint(next, created.task.taskId, "quantitative-sensitivity", fingerprint);
   assert.equal(saved?.status, "completed");
   assert.equal(saved.output.sources[0].pageExcerptSha256, source.pageExcerptSha256);
+  assert.equal(saved.output.sources[0].entityContextHint, "Apple Inc.");
   assert.equal(saved.output.sources[0].pageFinalUrl, source.pageFinalUrl);
   assert.equal(saved.output.sources[0].pageCanonicalUrl, source.pageCanonicalUrl);
   assert.equal(saved.output.quantSourceCandidateReview.candidate.candidateId, candidateReview.candidate.candidateId);
@@ -576,4 +1074,111 @@ test("rejects stale or implausibly future-dated page captures even when their ha
     }),
     /Risk-reviewed, unverified numeric source candidate is required/,
   );
+});
+
+test("extracts an explicit event date separately from publication, retrieval and reporting-period dates", async () => {
+  const eventSentence = "The Board approved the dividend policy, which became effective from 1 April 2026.";
+  const source = await capturedSource(eventSentence + " " + oneClaim, {
+    publishedAt: "2026-05-02",
+    pagePublishedAt: "2026-05-03",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  const lineage = review.sourceDateLineage[0];
+  assert.equal(lineage.searchProviderPublicationDate, "2026-05-02T00:00:00.000Z");
+  assert.equal(lineage.publisherPagePublicationDate, "2026-05-03T00:00:00.000Z");
+  assert.equal(lineage.eventDate, "2026-04-01");
+  assert.equal(lineage.eventDateStatus, "reported_unverified");
+  assert.equal(lineage.eventDateBasis, "explicit_event_phrase");
+  assert.equal(lineage.eventDateEvidenceHash, await sha256EntityCoreSourceText(eventSentence));
+  assert.equal(lineage.sourceRightsStatus, "not_assessed");
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source], candidateReview: review, sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed", JSON.stringify(risk.checks));
+  assert.ok(risk.checks.some((item) => item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("does not infer event dates from publication language, fiscal periods or ambiguous event phrases", async () => {
+  const publicationOnly = await capturedSource("The filing was published on March 1, 2026. " + oneClaim, {
+    pagePublishedAt: "2026-03-01",
+  });
+  const publicationReview = await assessEntityCoreQuantSourceCandidates([publicationOnly]);
+  assert.equal(publicationReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(publicationReview.sourceDateLineage[0].eventDateStatus, "not_extracted");
+
+  const ambiguous = await capturedSource(
+    "The annual meeting was held on 4 March 2026. The new dividend policy became effective from April 1, 2026. " + oneClaim,
+  );
+  const ambiguousReview = await assessEntityCoreQuantSourceCandidates([ambiguous]);
+  assert.equal(ambiguousReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(ambiguousReview.sourceDateLineage[0].eventDateStatus, "ambiguous");
+  const ambiguousSensitivity = await createEntityCoreQuantSourceSensitivity(ambiguousReview.candidate);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [ambiguous], candidateReview: ambiguousReview, sensitivity: ambiguousSensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed", JSON.stringify(risk.checks));
+
+  const invalidDate = await capturedSource("The new policy became effective from 31 February 2026. " + oneClaim);
+  const invalidReview = await assessEntityCoreQuantSourceCandidates([invalidDate]);
+  assert.equal(invalidReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(invalidReview.sourceDateLineage[0].eventDateStatus, "unparseable");
+});
+
+test("Risk rejects a tampered event-date value or its supporting sentence digest", async () => {
+  const eventSentence = "The board meeting was held on December 3, 2026.";
+  const source = await capturedSource(eventSentence + " " + oneClaim);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const changedDate = {
+    ...review,
+    sourceDateLineage: review.sourceDateLineage.map((item) => ({ ...item, eventDate: "2026-12-04" })),
+  };
+  const changedHash = {
+    ...review,
+    sourceDateLineage: review.sourceDateLineage.map((item) => ({ ...item, eventDateEvidenceHash: "sha256:" + "0".repeat(64) })),
+  };
+  for (const candidateReview of [changedDate, changedHash]) {
+    const risk = await reviewEntityCoreQuantSourceSensitivity({
+      sources: [source], candidateReview, sensitivity: null,
+    });
+    assert.equal(risk.verificationStatus, "failed");
+    assert.ok(risk.checks.some((item) =>
+      item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "failed"));
+  }
+});
+
+test("legacy event-date lineage receipts remain verifiable only when no explicit event date is now extractable", async () => {
+  const source = await capturedSource(oneClaim);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const legacyLineage = review.sourceDateLineage.map(({ eventDateBasis, eventDateEvidenceHash, ...item }) => item);
+  const legacyReview = {
+    ...review,
+    sourceDateLineage: legacyLineage,
+    sourceDateLineageHash: await sha256EntityCoreSourceText(JSON.stringify(legacyLineage)),
+  };
+  assert.deepEqual(normalizeEntityCoreQuantSourceCandidateReview(legacyReview)?.sourceDateLineage, legacyLineage);
+  const legacySensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const legacyRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source], candidateReview: legacyReview, sensitivity: legacySensitivity,
+  });
+  assert.equal(legacyRisk.verificationStatus, "passed");
+
+  const datedSource = await capturedSource("The new policy became effective from 1 April 2026. " + oneClaim);
+  const datedReview = await assessEntityCoreQuantSourceCandidates([datedSource]);
+  const staleLegacyLineage = datedReview.sourceDateLineage.map(({ eventDateBasis, eventDateEvidenceHash, ...item }) => ({
+    ...item, eventDate: null, eventDateStatus: "not_extracted",
+  }));
+  const staleLegacyReview = {
+    ...datedReview,
+    sourceDateLineage: staleLegacyLineage,
+    sourceDateLineageHash: await sha256EntityCoreSourceText(JSON.stringify(staleLegacyLineage)),
+  };
+  const staleSensitivity = await createEntityCoreQuantSourceSensitivity(datedReview.candidate);
+  const staleRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [datedSource], candidateReview: staleLegacyReview, sensitivity: staleSensitivity,
+  });
+  assert.equal(staleRisk.verificationStatus, "failed",
+    "a legacy receipt cannot suppress an event date that independent re-extraction now identifies");
 });

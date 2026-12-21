@@ -3,7 +3,7 @@ import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { AgentOSCloudBackupPanel } from "./browser-agent-os/cloud-backup-panel";
 import { AgentOSCloudQueuePanel } from "./browser-agent-os/cloud-queue-panel";
-import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
+import { planMissionWithCommander, runBrowserAgentTask, runBrowserQuantStandardTaskBenchmark, runBrowserQuantComplexTaskBenchmark, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
 import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
@@ -12,7 +12,8 @@ import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissio
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
-import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
+import { createBrowserModelPreflight } from "./browser-model-preflight.mjs";
+import { inspectBrowserRuntime, isBrowserModelWithinDeviceRecommendation, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
@@ -138,6 +139,7 @@ interface LocalModel {
   modelName: string;
   sizeBytes: number | null;
   digest: string | null;
+  benchmarkEligible?: boolean;
   family: string | null;
   parameterSize: string | null;
   quantizationLevel: string | null;
@@ -368,6 +370,57 @@ interface BrowserLearningImpactReport {
   };
   interpretation: string;
 }
+interface BrowserAgentOutcomeMetric {
+  agentId: string;
+  displayName: string;
+  role: string;
+  sampledMissionCount: number;
+  completedDeliverableCount: number;
+  invocationBoundRiskVerifiedDeliverableCount: number;
+  unverifiedCompletedDeliverableCount: number;
+  invocationBoundRiskVerificationRatio: number | null;
+  riskReviewTaskCount: number;
+  completedRiskReviewTaskCount: number;
+  riskReviewTaskCompletionRatio: number | null;
+  riskVerifierToolInvocationCount: number;
+  riskReviewPassedReceiptCount: number;
+  riskReviewFailedReceiptCount: number;
+  riskReviewReceiptPassRatio: number | null;
+  ambiguousReviewReceiptCount: number;
+  invalidReviewReceiptCount: number;
+  sampleMayBeTruncated: boolean;
+}
+interface BrowserAgentOutcomeReport {
+  schemaVersion: number;
+  runtime: "browser-agent-os";
+  scope: "finance_only";
+  method: string;
+  generatedAt: string;
+  sampledMissionCount: number;
+  sampling: {
+    missionLimit: number;
+    taskLimit: number;
+    runLimit: number;
+    artifactLimit: number;
+    verificationLimit: number;
+    toolInvocationLimit: number;
+    traceLimit: number;
+    riskVetoLimit: number;
+    missionSampleMayBeTruncated: boolean;
+    taskSampleMayBeTruncated: boolean;
+    runSampleMayBeTruncated: boolean;
+    artifactSampleMayBeTruncated: boolean;
+    verificationSampleMayBeTruncated: boolean;
+    toolInvocationSampleMayBeTruncated: boolean;
+    traceSampleMayBeTruncated: boolean;
+    riskVetoSampleMayBeTruncated: boolean;
+    sampleMayBeTruncated: boolean;
+    allTimeTotals: false;
+  };
+  agentMetrics: BrowserAgentOutcomeMetric[];
+  interpretation: string;
+}
+
 
 interface DoctrineRule {
   ruleId: string;
@@ -503,6 +556,8 @@ export function MissionControl() {
   const [selectedBrowserModelId, setSelectedBrowserModelId] = useState("");
   const [browserShaderF16Available, setBrowserShaderF16Available] = useState(false);
   const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
+  const [browserModelPreflight, setBrowserModelPreflight] = useState<ReturnType<typeof createBrowserModelPreflight> | null>(null);
+  const [browserModelOwnerConsent, setBrowserModelOwnerConsent] = useState(false);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [modelTestBusy, setModelTestBusy] = useState(false);
   const [modelTestResult, setModelTestResult] = useState("");
@@ -531,6 +586,7 @@ export function MissionControl() {
   const [debates, setDebates] = useState<Debate[]>([]);
   const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
   const [learningImpact, setLearningImpact] = useState<BrowserLearningImpactReport | null>(null);
+  const [browserOutcomeReport, setBrowserOutcomeReport] = useState<BrowserAgentOutcomeReport | null>(null);
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [researchFollowups, setResearchFollowups] = useState<ResearchFollowup[]>([]);
@@ -575,6 +631,12 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+  const [quantBenchmarkBusy, setQuantBenchmarkBusy] = useState(false);
+  const [quantBenchmarkStage, setQuantBenchmarkStage] = useState("");
+  const [quantBenchmarkResult, setQuantBenchmarkResult] = useState<JsonObject | null>(null);
+  const [quantComplexBenchmarkBusy, setQuantComplexBenchmarkBusy] = useState(false);
+  const [quantComplexBenchmarkStage, setQuantComplexBenchmarkStage] = useState("");
+  const [quantComplexBenchmarkResult, setQuantComplexBenchmarkResult] = useState<JsonObject | null>(null);
   const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<ModelRecommendationAgentId>("data-scout");
   const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
   const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
@@ -605,6 +667,13 @@ export function MissionControl() {
     const item = assignmentsByAgent.get(agent.id);
     return Boolean(item?.modelName && item.modelAvailable);
   });
+  const quantBenchmarkAssignmentReady = Boolean(
+    sharedModelStatus.modelId
+    && assignmentsByAgent.get("quant-strategist")?.modelName === sharedModelStatus.modelId
+    && assignmentsByAgent.get("quant-strategist")?.modelAvailable
+    && assignmentsByAgent.get("risk-auditor")?.modelName === sharedModelStatus.modelId
+    && assignmentsByAgent.get("risk-auditor")?.modelAvailable
+  );
   const selectedEvidenceFreshCount = evidence.filter(item => item.freshness?.status === "fresh").length;
   const selectedEvidenceStaleCount = evidence.length - selectedEvidenceFreshCount;
   const latestCommissioningReport = commissioningReports[0] ?? null;
@@ -783,7 +852,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, learningImpactData, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, learningImpactData, browserOutcomeData, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -793,6 +862,7 @@ export function MissionControl() {
         api<{ messages: AgentMessage[] }>("/messages?limit=100"),
         api<LearningStatus>("/learning/status"),
         api<BrowserLearningImpactReport>("/learning/impact"),
+        api<BrowserAgentOutcomeReport>("/performance/outcomes"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
         api<{ proposals: ResearchFollowup[] }>("/learning/research-followups?limit=80"),
@@ -814,6 +884,7 @@ export function MissionControl() {
       setMessages(asArray<AgentMessage>(messageData.messages));
       setLearningStatus(learningState);
       setLearningImpact(learningImpactData);
+      setBrowserOutcomeReport(browserOutcomeData);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setResearchFollowups(asArray<ResearchFollowup>(researchData.proposals));
@@ -873,21 +944,55 @@ export function MissionControl() {
       setBrowserShaderF16Available(capability.shaderF16Available);
       setBrowserCompatibilityNote(capability.compatibilityNote);
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
-      await requestBrowserStoragePersistence();
-      setBrowserShaderF16Available(capability.shaderF16Available);
-      const modelKernel = await loadBrowserModelKernel();
+
       const modelId = selectedBrowserModelId || capability.recommendedModelId;
       const selectedModel = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
       if (!selectedModel) throw new Error("Choose a model from the approved local catalogue.");
+      if (!isBrowserModelWithinDeviceRecommendation(selectedModel.modelId, capability.recommendedModelId)) {
+        throw new Error("The selected model exceeds this device's conservative memory recommendation. Choose " + capability.recommendedModelId + " to reduce GPU memory pressure.");
+      }
       const missingFeatures = selectedModel.requiredFeatures.filter((feature) => feature === "shader-f16" && !capability.shaderF16Available);
       if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
+
+      const preflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: capability.quotaBytes,
+        storageUsageBytes: capability.usageBytes,
+        ownerConsent: browserModelOwnerConsent,
+      });
+      setBrowserModelPreflight(preflight);
+      if (preflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        if (preflight.download.prerequisite === "owner_consent_required") {
+          setNotice("The selected model requires explicit owner consent before its pinned model artifacts are downloaded.");
+          return;
+        }
+        throw new Error("Model download preflight blocked loading: " + preflight.download.prerequisite.replaceAll("_", " ")
+          + ". Check the browser's available site storage and retry. GPU memory headroom remains unknown.");
+      }
+
+      // A prior estimate may have changed while the owner was reviewing consent.
+      // Re-read it immediately before the download path and require the same gate.
+      await requestBrowserStoragePersistence();
+      const latestCapability = await inspectBrowserRuntime();
+      const latestPreflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: latestCapability.quotaBytes,
+        storageUsageBytes: latestCapability.usageBytes,
+        ownerConsent: browserModelOwnerConsent,
+      });
+      setBrowserModelPreflight(latestPreflight);
+      if (latestPreflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        throw new Error("The latest browser storage estimate no longer satisfies the model download preflight. No model was loaded.");
+      }
+
+      const modelKernel = await loadBrowserModelKernel();
       await modelKernel.load(selectedModel.modelId);
       await refresh();
-      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
+      setNotice("The shared " + selectedModel.label + " model is loaded locally. The storage preflight is not a GPU-memory guarantee; device load qualification remains separate. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
-  }, [loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
+  }, [browserModelOwnerConsent, loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
   const testSharedBrowserModel = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelTestBusy) return;
@@ -923,7 +1028,10 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
-      await api("/models/register", "POST", { modelName });
+      await api("/models/register", "POST", {
+        modelName,
+        ...(sharedModelStatus.modelAttestation ? { attestation: sharedModelStatus.modelAttestation } : {}),
+      });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -958,18 +1066,25 @@ export function MissionControl() {
     }).catch(() => { if (active) setBrowserModelSupported(false); });
     const unsubscribe = subscribeBrowserModelKernelStatus((status) => {
       setSharedModelStatus(status);
-      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
+      if (status.loaded && status.modelId) {
         const modelId = status.modelId;
-        registeringModelRef.current = modelId;
-        void api("/models/register", "POST", { modelName: modelId })
-          .then(() => {
-            registeredModelRef.current = modelId;
-            return refresh();
+        const attestation = status.modelAttestation;
+        const registrationKey = modelId + ":" + (attestation?.modelDigest ?? "unattested");
+        if (registeredModelRef.current !== registrationKey && registeringModelRef.current !== registrationKey) {
+          registeringModelRef.current = registrationKey;
+          void api("/models/register", "POST", {
+            modelName: modelId,
+            ...(attestation ? { attestation } : {}),
           })
-          .catch((caught) => setError(errorMessage(caught)))
-          .finally(() => {
-            if (registeringModelRef.current === modelId) registeringModelRef.current = null;
-          });
+            .then(() => {
+              registeredModelRef.current = registrationKey;
+              return refresh();
+            })
+            .catch((caught) => setError(errorMessage(caught)))
+            .finally(() => {
+              if (registeringModelRef.current === registrationKey) registeringModelRef.current = null;
+            });
+        }
       }
     });
     return () => { active = false; unsubscribe(); };
@@ -1375,6 +1490,156 @@ export function MissionControl() {
     }
   }, [api, claimDispositionBusy, claimDispositionValue, claimRationale, loadMissionDetails, selectedClaimCandidate, selectedClaimHistory, selectedMissionId]);
 
+  const runQuantStandardBenchmark = useCallback(async () => {
+    if (quantBenchmarkBusy || !sharedModelStatus.loaded || !sharedModelStatus.modelAttestation
+      || !quantBenchmarkAssignmentReady) return;
+    setQuantBenchmarkBusy(true);
+    setQuantBenchmarkStage("Checking the assigned browser-local model");
+    setQuantBenchmarkResult(null);
+    setError("");
+    try {
+      const modelKernel = await loadBrowserModelKernel();
+      const benchmark = await runBrowserQuantStandardTaskBenchmark(
+        api,
+        modelKernel,
+        (stage) => setQuantBenchmarkStage(stage),
+      );
+      const riskResult = await runBrowserAgentTask(
+        api,
+        modelKernel,
+        "risk-auditor",
+        (stage) => setQuantBenchmarkStage("Risk Auditor · " + stage),
+        benchmark.missionId,
+        undefined,
+        { taskId: benchmark.riskTaskId },
+      );
+      const verification = isObject(riskResult.verification) ? riskResult.verification : {};
+      const receipt = isObject(verification.taskBenchmarkReceiptQualification)
+        ? verification.taskBenchmarkReceiptQualification : {};
+      const recommendation = await api<ModelSelectionTaskEvidenceRecommendationV4>(
+        "/models/recommend/v4",
+        "POST",
+        {
+          requestedByAgentId: "commander",
+          agentId: "quant-strategist",
+          taskProfile: { taskType: "finance_calculation", complexity: "standard" },
+        },
+      );
+      setModelRecommendationAgentId("quant-strategist");
+      setModelRecommendationTaskType("finance_calculation");
+      setModelRecommendationComplexity("standard");
+      setModelRecommendationResult(recommendation);
+      setQuantBenchmarkResult({
+        missionId: benchmark.missionId,
+        taskId: benchmark.taskId,
+        runId: benchmark.runId,
+        modelName: benchmark.modelName,
+        casesPassed: benchmark.caseResults.filter(item => item.status === "passed").length,
+        casesTotal: benchmark.caseResults.length,
+        modelPassed: benchmark.modelPassed,
+        riskStatus: riskResult.status,
+        riskPassed: verification.passed === true,
+        receiptQualified: receipt.qualified === true,
+        receiptChecksPassed: receipt.checksPassed ?? null,
+        receiptChecksTotal: receipt.checksTotal ?? null,
+        recommendationStatus: recommendation.status,
+      });
+      await refresh(benchmark.missionId);
+      setNotice(verification.passed === true && receipt.qualified === true
+        ? "Browser Quant standard benchmark and independent Risk receipt are qualified. Model Centre v4 was evaluated; no model assignment or loading changed."
+        : "Browser Quant benchmark was recorded, but the independent Risk or receipt gate did not qualify it. Model Centre v4 remains fail-closed.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setQuantBenchmarkBusy(false);
+      setQuantBenchmarkStage("");
+    }
+  }, [
+    api,
+    loadBrowserModelKernel,
+    quantBenchmarkAssignmentReady,
+    quantBenchmarkBusy,
+    refresh,
+    sharedModelStatus.loaded,
+    sharedModelStatus.modelAttestation,
+  ]);
+
+  const runQuantComplexBenchmark = useCallback(async () => {
+    if (quantComplexBenchmarkBusy || quantBenchmarkBusy || !sharedModelStatus.loaded
+      || !sharedModelStatus.modelAttestation || !quantBenchmarkAssignmentReady) return;
+    setQuantComplexBenchmarkBusy(true);
+    setQuantComplexBenchmarkStage("Checking the assigned browser-local model");
+    setQuantComplexBenchmarkResult(null);
+    setError("");
+    try {
+      const modelKernel = await loadBrowserModelKernel();
+      const benchmark = await runBrowserQuantComplexTaskBenchmark(
+        api,
+        modelKernel,
+        (stage) => setQuantComplexBenchmarkStage(stage),
+      );
+      const riskResult = await runBrowserAgentTask(
+        api,
+        modelKernel,
+        "risk-auditor",
+        (stage) => setQuantComplexBenchmarkStage("Risk Auditor · " + stage),
+        benchmark.missionId,
+        undefined,
+        { taskId: benchmark.riskTaskId },
+      );
+      const verification = isObject(riskResult.verification) ? riskResult.verification : {};
+      const receipt = isObject(verification.taskBenchmarkReceiptQualification)
+        ? verification.taskBenchmarkReceiptQualification : {};
+      const recommendation = await api<ModelSelectionTaskEvidenceRecommendationV4>(
+        "/models/recommend/v4",
+        "POST",
+        {
+          requestedByAgentId: "commander",
+          agentId: "quant-strategist",
+          taskProfile: { taskType: "finance_calculation", complexity: "complex" },
+        },
+      );
+      setModelRecommendationAgentId("quant-strategist");
+      setModelRecommendationTaskType("finance_calculation");
+      setModelRecommendationComplexity("complex");
+      setModelRecommendationResult(recommendation);
+      setQuantComplexBenchmarkResult({
+        missionId: benchmark.missionId,
+        taskId: benchmark.taskId,
+        runId: benchmark.runId,
+        modelName: benchmark.modelName,
+        casesPassed: benchmark.caseResults.filter(item => item.status === "passed").length,
+        casesTotal: benchmark.caseResults.length,
+        modelPassed: benchmark.modelPassed,
+        riskStatus: riskResult.status,
+        riskPassed: verification.passed === true,
+        receiptQualified: receipt.qualified === true,
+        receiptChecksPassed: receipt.checksPassed ?? null,
+        receiptChecksTotal: receipt.checksTotal ?? null,
+        recommendationStatus: recommendation.status,
+        benchmarkSuiteId: benchmark.suiteId,
+      });
+      await refresh(benchmark.missionId);
+      setNotice(verification.passed === true && receipt.qualified === true
+        ? "Browser complex Quant benchmark and independent Risk receipt are qualified. Model Centre v4 remains blocked pending the remaining runtime complex suites and settled-task evidence; no assignment or model loading changed."
+        : "Browser complex Quant benchmark was recorded, but the independent Risk or receipt gate did not qualify it. Complex recommendations remain blocked.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setQuantComplexBenchmarkBusy(false);
+      setQuantComplexBenchmarkStage("");
+    }
+  }, [
+    api,
+    loadBrowserModelKernel,
+    quantBenchmarkAssignmentReady,
+    quantBenchmarkBusy,
+    quantComplexBenchmarkBusy,
+    refresh,
+    sharedModelStatus.loaded,
+    sharedModelStatus.modelAttestation,
+  ]);
+
   const runModelCommissioning = useCallback(async () => {
     if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
     setModelCommissioningBusy(true);
@@ -1575,7 +1840,20 @@ export function MissionControl() {
                       <textarea value={taskObjective} onChange={event => setTaskObjective(event.target.value)} rows={3} maxLength={500} placeholder="Specify the output and success criteria." required/>
                     </label>
                     <label>Task type
-                      <select value={taskType} onChange={event => setTaskType(event.target.value)}>
+                      <select value={taskType} onChange={event => {
+                        const nextType = event.target.value;
+                        setTaskType(nextType);
+                        if (taskAgentId === "ux-intelligence" && nextType === "news_research") {
+                          setTaskInputJson(JSON.stringify({
+                            requestType: "public_news_search",
+                            query: "Latest RBI policy, Indian banking and listed-company developments",
+                            limit: 3,
+                            autoDispatch: false,
+                          }, null, 2));
+                        } else if (taskAgentId === "ux-intelligence" && nextType === "ux_audit") {
+                          setTaskInputJson(JSON.stringify({ uxObservations: [] }, null, 2));
+                        }
+                      }}>
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
@@ -1634,6 +1912,13 @@ export function MissionControl() {
                           </label>
                         )}
                       </>
+                    ) : taskAgentId === "ux-intelligence" && taskType === "news_research" ? (
+                      <label>Public news search query · JSON
+                        <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={4} maxLength={4000}
+                          placeholder={'{"requestType":"public_news_search","query":"Latest RBI policy, Indian banking and listed-company developments"}'}
+                        />
+                        <small>On a manual run, UX Intelligence delegates this exact query to Data Scout. Data Scout uses DarkFinMo’s free same-origin search and approved publisher page reader; Risk Auditor independently checks the exact evidence, artifact and tool invocation before UX may consume the brief. Up to three sources are allowed. Event dates are never inferred and source claims remain unverified. No API key or automatic worker is used.</small>
+                      </label>
                     ) : (
                       <label>Local tool input · JSON
                         <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
@@ -2011,11 +2296,15 @@ export function MissionControl() {
                 </div>
                 <div className="mc-model-runtime">
                   <div><span>Model</span><strong>{sharedModelStatus.modelId ?? recommendedBrowserModelId}</strong></div>
+                  <div><span>Artifact identity</span><strong>{sharedModelStatus.modelAttestation ? "Complete manifest verified" : "Not yet attested"}</strong></div>
                   <div><span>GPU inference requests</span><strong>{sharedModelStatus.requestCount}</strong></div>
                   <div><span>Entity Core calls</span><strong>{sharedModelStatus.entityCoreCalls}</strong></div>
                   <div><span>Agent OS calls</span><strong>{sharedModelStatus.agentOsCalls}</strong></div>
                 </div>
                 <p className="tiny muted">{sharedModelStatus.message}</p>
+                {sharedModelStatus.modelAttestation
+                  ? <p className="tiny muted">Whole-model SHA-256: {sharedModelStatus.modelAttestation.modelDigest} · the Browser Agent OS registry revalidates exact manifest coverage before benchmark eligibility.</p>
+                  : <p className="tiny muted">Standard task-benchmark qualification remains blocked until every pinned config, tokenizer, tensor shard and WASM asset has been verified from the network or cache.</p>}
                 {sharedModelStatus.progress !== null && sharedModelStatus.loading && <div className="mc-progress"><div style={{ width: Math.round(sharedModelStatus.progress * 100) + "%" }}/></div>}
                 {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
                 {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
@@ -2024,17 +2313,42 @@ export function MissionControl() {
                   <select
                     value={sharedModelStatus.loaded ? sharedModelStatus.modelId ?? recommendedBrowserModelId : selectedBrowserModelId || recommendedBrowserModelId}
                     disabled={sharedModelStatus.loaded || modelLoadBusy}
-                    onChange={(event) => setSelectedBrowserModelId(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedBrowserModelId(event.target.value);
+                      setBrowserModelPreflight(null);
+                      setBrowserModelOwnerConsent(false);
+                    }}
                   >
                     {BROWSER_MODEL_CATALOG.map((item) => (
-                      <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available)}>
+                      <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available) || !isBrowserModelWithinDeviceRecommendation(item.modelId, recommendedBrowserModelId)}>
                         {item.label} · ~{item.estimatedVramMb.toLocaleString()} MB VRAM
                       </option>
                     ))}
                   </select>
                 </label>
+                {browserModelPreflight && (
+                  <section className="mc-model-test-result" aria-label="Browser model resource preflight" aria-live="polite">
+                    <p><strong>Pre-download resource preflight · {browserModelPreflight.modelId}</strong></p>
+                    <p>Complete pinned artifacts: {browserModelPreflight.artifacts.exactByteCount === null ? "Exact size unavailable" : formatBytes(browserModelPreflight.artifacts.exactByteCount)} across {browserModelPreflight.artifacts.fileCount} files · fresh-download estimate (no cache reuse credited).</p>
+                    <p>Site storage: {browserModelPreflight.storage.status.replaceAll("_", " ")} · available {browserModelPreflight.storage.availableBytes === null ? "unknown" : formatBytes(browserModelPreflight.storage.availableBytes)} · required including reserve {browserModelPreflight.storage.requiredBytes === null ? "unknown" : formatBytes(browserModelPreflight.storage.requiredBytes)}.</p>
+                    <p>Runtime context: {browserModelPreflight.kvCache.runtimeContextWindowTokens.toLocaleString()} tokens (pinned WebLLM {browserModelPreflight.webLlmPackageVersion}). KV-cache scenarios at batch size one: FP16-equivalent {formatBytes(browserModelPreflight.kvCache.scenarios[0].estimatedBytes)}; FP32-equivalent {formatBytes(browserModelPreflight.kvCache.scenarios[1].estimatedBytes)}. These are estimates, not runtime measurements.</p>
+                    <p>WebLLM VRAM estimate: ~{browserModelPreflight.runtimeMemory.estimatedModelVramRequiredMb} MB. Available GPU memory, GPU headroom and runtime overhead: unknown. Passing storage preflight does not establish that this device can load the model.</p>
+                    {browserModelPreflight.download.requiresOwnerConsent && (
+                      <label className="mc-field">
+                        <input
+                          type="checkbox"
+                          checked={browserModelOwnerConsent}
+                          onChange={(event) => setBrowserModelOwnerConsent(event.target.checked)}
+                          disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded}
+                        />
+                        I authorize downloading the complete pinned artifact set ({formatBytes(browserModelPreflight.artifacts.exactByteCount)}) to this browser's site storage, subject to the latest storage recheck.
+                      </label>
+                    )}
+                    <p className="tiny muted">Download authorization is not granted until the next explicit click and successful storage recheck. No automatic model assignment or paid fallback is performed.</p>
+                  </section>
+                )}
                 <div className="mc-actions">
-                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Download and load selected model"}</button>
+                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : browserModelPreflight?.download.requiresOwnerConsent && !browserModelOwnerConsent ? "Recheck preflight" : "Download and load selected model"}</button>
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
                   <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
                 </div>
@@ -2042,7 +2356,36 @@ export function MissionControl() {
                   <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
                   <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelLoadBusy} onClick={() => void assignSharedModelToAllAgents()}>Assign model to all five agents</button>
                   <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
+                  <button className="btn primary" type="button"
+                    disabled={!sharedModelStatus.loaded || !sharedModelStatus.modelAttestation || !quantBenchmarkAssignmentReady || quantBenchmarkBusy}
+                    onClick={() => void runQuantStandardBenchmark()}>
+                    {quantBenchmarkBusy ? "Running Quant benchmark…" : "Run standard Quant benchmark + Risk review"}
+                  </button>
+                  <button className="btn primary" type="button"
+                    disabled={!sharedModelStatus.loaded || !sharedModelStatus.modelAttestation || !quantBenchmarkAssignmentReady || quantBenchmarkBusy || quantComplexBenchmarkBusy}
+                    onClick={() => void runQuantComplexBenchmark()}>
+                    {quantComplexBenchmarkBusy ? "Running complex Quant benchmark…" : "Run complex Quant benchmark + Risk review"}
+                  </button>
                 </div>
+                {!quantBenchmarkAssignmentReady && <p className="tiny muted">Assign the same loaded model to Quant Strategist and Risk Auditor before running either owner-triggered benchmark. Benchmarks never change assignments themselves.</p>}
+                {quantBenchmarkBusy && <p className="tiny muted" aria-live="polite">{quantBenchmarkStage}</p>}
+                {quantComplexBenchmarkBusy && <p className="tiny muted" aria-live="polite">{quantComplexBenchmarkStage}</p>}
+                {quantComplexBenchmarkResult && <div className="mc-model-test-result" aria-live="polite">
+                  <p><strong>Browser complex Quant benchmark · {String(quantComplexBenchmarkResult.casesPassed)}/{String(quantComplexBenchmarkResult.casesTotal)} cases passed</strong></p>
+                  <p>Model: {String(quantComplexBenchmarkResult.modelName)} · model suite pass: {String(quantComplexBenchmarkResult.modelPassed)}</p>
+                  <p>Independent Risk: {String(quantComplexBenchmarkResult.riskStatus)} · verifier passed: {String(quantComplexBenchmarkResult.riskPassed)}</p>
+                  <p>Same-runtime complex receipt qualified: {String(quantComplexBenchmarkResult.receiptQualified)} · receipt checks: {String(quantComplexBenchmarkResult.receiptChecksPassed ?? "—")}/{String(quantComplexBenchmarkResult.receiptChecksTotal ?? "—")}</p>
+                  <p>Model Centre v4: {String(quantComplexBenchmarkResult.recommendationStatus)} (complex profile remains fail-closed)</p>
+                  <p className="tiny muted">Synthetic complex arithmetic only. No live data, market accuracy, forecast calibration, investment merit or profitability is tested. No model assignment, download, provider fallback, worker or trading action is enabled.</p>
+                </div>}
+                {quantBenchmarkResult && <div className="mc-model-test-result" aria-live="polite">
+                  <p><strong>Browser Quant benchmark · {String(quantBenchmarkResult.casesPassed)}/{String(quantBenchmarkResult.casesTotal)} cases passed</strong></p>
+                  <p>Model: {String(quantBenchmarkResult.modelName)} · model suite pass: {String(quantBenchmarkResult.modelPassed)}</p>
+                  <p>Independent Risk: {String(quantBenchmarkResult.riskStatus)} · verifier passed: {String(quantBenchmarkResult.riskPassed)}</p>
+                  <p>Fresh v4 receipt qualified: {String(quantBenchmarkResult.receiptQualified)} · receipt checks: {String(quantBenchmarkResult.receiptChecksPassed ?? "—")}/{String(quantBenchmarkResult.receiptChecksTotal ?? "—")}</p>
+                  <p>v4 recommendation status: {String(quantBenchmarkResult.recommendationStatus)}</p>
+                  <p className="tiny muted">Synthetic benchmark only. No live data, forecast accuracy, profitability or investment performance is tested. Inference remains browser-local; no model assignment, background worker or trading action is enabled.</p>
+                </div>}
                 {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
                 {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
               </section>
@@ -2110,7 +2453,7 @@ export function MissionControl() {
                 {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>
-                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
+                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{model.benchmarkEligible ? "Benchmark eligible · " : "Not benchmark eligible · "}{shortId(model.digest)}</small>
                     <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Testing…" : "Run local benchmark"}</button>
                   </div>)}</div>}
               </section>
@@ -2223,6 +2566,32 @@ export function MissionControl() {
                       {Array.isArray(memory.evidenceIds) && memory.evidenceIds.length > 0 && <small>Evidence: {(memory.evidenceIds as string[]).map(shortId).join(", ")}</small>}
                     </div>)}
                   </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Browser Agent OS · verified workforce outcomes</h2>
+                    <p className="tiny muted">Read-only outcome counts from this browser profile's IndexedDB ledger. A deliverable counts as Risk-verified only when its exact task, run, artifact, Risk reviewer run, artifact, tool invocation and terminal trace are bound. This is integrity lineage, not factual-truth assessment.</p>
+                  </div>
+                  <span className="mc-pill is-neutral">Browser ledger only</span>
+                </div>
+                {!browserOutcomeReport || browserOutcomeReport.agentMetrics.length === 0
+                  ? <Empty text="No Browser Agent OS outcome sample is available yet."/>
+                  : <>
+                    <div className="mc-learning-facts">
+                      {browserOutcomeReport.agentMetrics.map((metric) => <div key={metric.agentId}>
+                        <span>{metric.displayName} · {metric.role}</span>
+                        <strong>{metric.invocationBoundRiskVerifiedDeliverableCount} / {metric.completedDeliverableCount} Risk-verified</strong>
+                        <small>{metric.unverifiedCompletedDeliverableCount} unverified · Risk tasks {metric.completedRiskReviewTaskCount}/{metric.riskReviewTaskCount} · receipts {metric.riskReviewPassedReceiptCount} passed / {metric.riskReviewFailedReceiptCount} failed</small>
+                        <small>{metric.riskVerifierToolInvocationCount} verified tool invocation(s) · {metric.invalidReviewReceiptCount} invalid · {metric.ambiguousReviewReceiptCount} ambiguous</small>
+                      </div>)}
+                    </div>
+                    <small className="tiny muted">Generated {formatDate(browserOutcomeReport.generatedAt)} · {browserOutcomeReport.sampledMissionCount} sampled finance mission(s) · bounded recent sample, not all-time totals.</small>
+                    <small className="tiny muted">{browserOutcomeReport.interpretation}</small>
+                    {browserOutcomeReport.sampling.sampleMayBeTruncated
+                      && <small className="tiny muted">The source ledger reached at least one report limit. Counts may omit older records; do not interpret this sample as complete.</small>}
+                  </>}
               </section>
 
               <section className="card">

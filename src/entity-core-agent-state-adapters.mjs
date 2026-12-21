@@ -1,3 +1,4 @@
+import { createEntityCoreSpecialistStateAdapters } from "./entity-core-specialist-state-adapters.mjs";
 import {
   appendEntityAgentMemories,
   createInitialEntityState,
@@ -18,6 +19,7 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_accepted_ledger",
   "accepted_source_urls_present",
   "limitations_and_no_trade_boundary_preserved",
+  "ux_review_bound_to_exact_report",
 ]);
 const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
   "public_research_report_present",
@@ -110,6 +112,27 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       throw new Error("Owner claim review is available only to the currently signed-in account that owns this Risk verification.");
     }
     return accountId;
+  }
+
+  async function resolvePrivateMemoryAccount(inputAccountId) {
+    if (inputAccountId !== undefined && inputAccountId !== null) {
+      if (!getCurrentAccountId) {
+        const accountId = requiredText(inputAccountId, "Account ID", 80).toLowerCase();
+        if (!ACCOUNT_UUID.test(accountId)) throw new TypeError("Private memory account ID must be a canonical UUID.");
+        return accountId;
+      }
+      return requireSignedInAccount(inputAccountId);
+    }
+    if (!getCurrentAccountId) return null;
+    let activeAccountId = null;
+    try { activeAccountId = await getCurrentAccountId(); } catch {
+      throw new Error("The current authenticated account could not be verified for private employee memory.");
+    }
+    if (activeAccountId === null || activeAccountId === undefined) return null;
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)) {
+      throw new Error("The active account identity is invalid; private employee memory is unavailable.");
+    }
+    return activeAccountId.toLowerCase();
   }
 
   async function projectClaimCandidatesFromState(state, input, accountId) {
@@ -339,33 +362,50 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     return operation;
   }
 
+  const specialistRuntime = createEntityCoreSpecialistStateAdapters({
+    readState: readConsistentState,
+    updateState,
+    requireSignedInAccount,
+    getCurrentAccountId: async () => getCurrentAccountId ? getCurrentAccountId() : null,
+    now,
+    makeId,
+  });
+
   return Object.freeze({
+    specialistRuntime,
     memory: Object.freeze({
-      async read({ agentId, taskId, objective, limit = 6 }) {
+      async read({ agentId, taskId, objective, limit = 6, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        return retrieveEntityAgentMemories(state, agentId, objective ?? taskId, limit, now())
+        return retrieveEntityAgentMemories(state, agentId, objective ?? taskId, limit, now(), ownerAccountId)
           .map((item) => JSON.parse(JSON.stringify(item.memory)));
       },
-      async append({ agentId, taskId, entries }) {
+      async append({ agentId, taskId, entries, accountId }) {
         if (!Array.isArray(entries) || entries.length > 6) {
           throw new Error("Entity agent memory adapter accepts no more than six records per write.");
         }
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         return updateState((state) => appendEntityAgentMemories(
           state,
           agentId,
           entries,
           now().toISOString(),
           makeId,
+          ownerAccountId,
         ));
       },
     }),
     checkpoints: Object.freeze({
-      async load({ agentId, taskId, stepId, executionRunId }) {
+      async load({ agentId, taskId, stepId, executionRunId, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, stepId, executionRunId ?? null);
+        const checkpoint = getEntityAgentCheckpoint(
+          state, agentId, taskId, stepId, executionRunId ?? null, ownerAccountId,
+        );
         return checkpoint ? JSON.parse(JSON.stringify(checkpoint.state)) : null;
       },
       async save(input) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(input.accountId);
         const timestamp = typeof input.recordedAt === "string" ? new Date(input.recordedAt) : now();
         if (!Number.isFinite(timestamp.getTime())) {
           throw new Error("Entity agent checkpoint timestamp is invalid.");
@@ -375,6 +415,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           taskId: input.taskId,
           traceId: input.traceId,
           executionRunId: input.executionRunId ?? null,
+          accountId: ownerAccountId,
           stepId: input.stepId,
           phase: input.phase,
           state: input.state,
@@ -513,6 +554,17 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity", "public-research-output-integrity", "connected-system-report-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
+        const reviewedTaskId = input.reviewedTaskId == null ? null : requiredText(input.reviewedTaskId, "Reviewed task ID", 120);
+        const reviewedTraceId = input.reviewedTraceId == null ? null : requiredText(input.reviewedTraceId, "Reviewed trace ID", 120);
+        const reviewedExecutionRunId = input.reviewedExecutionRunId == null
+          ? null : requiredText(input.reviewedExecutionRunId, "Reviewed execution-run ID", 180);
+        const hasCrossTaskLineage = reviewedTaskId !== null || reviewedTraceId !== null || reviewedExecutionRunId !== null;
+        if (hasCrossTaskLineage && (!reviewedTaskId || !reviewedTraceId || !reviewedExecutionRunId)) {
+          throw new Error("Cross-task Risk verification requires the exact reviewed task, trace and execution-run identities.");
+        }
+        if (hasCrossTaskLineage && (reviewScope !== "source-provenance" || reviewedAgentId !== "data-scout")) {
+          throw new Error("Cross-task verification is restricted to Risk Auditor review of a Data Scout source-provenance child task.");
+        }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
           throw new Error("Independent Entity Core verification requires Risk Auditor reviewing a different agent.");
         }
@@ -639,6 +691,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId,
           reviewedStepId,
+          ...(hasCrossTaskLineage ? { reviewedTaskId, reviewedTraceId, reviewedExecutionRunId } : {}),
           reviewScope,
           verificationStatus,
           reviewedOutputHash,
@@ -660,6 +713,39 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         return updateState(async (state) => {
           const toolRows = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
           const accountMatches = (row) => (row?.accountId ?? null) === accountId;
+          if (hasCrossTaskLineage) {
+            const taskRows = Array.isArray(state.tasks) ? state.tasks : [];
+            const reviewerTask = taskRows.find((item) => item.taskId === taskId) ?? null;
+            const reviewedTask = taskRows.find((item) => item.taskId === reviewedTaskId) ?? null;
+            const parentTaskId = reviewerTask?.parentTaskId ?? null;
+            const parentTask = parentTaskId
+              ? taskRows.find((item) => item.taskId === parentTaskId) ?? null
+              : null;
+            if (!reviewerTask || !reviewedTask || !parentTask
+              || reviewerTask.traceId !== traceId
+              || reviewerTask.executionRunId !== executionRunId
+              || reviewerTask.status !== "running"
+              || reviewedTask.traceId !== reviewedTraceId
+              || reviewedTask.executionRunId !== reviewedExecutionRunId
+              || reviewedTask.status !== "completed"
+              || reviewedTask.parentTaskId !== parentTaskId
+              || parentTask.parentTaskId
+              || parentTask.status !== "running"
+              || !Array.isArray(parentTask.childTaskIds)
+              || !parentTask.childTaskIds.includes(taskId)
+              || !parentTask.childTaskIds.includes(reviewedTaskId)
+              || reviewerTask.domain !== "finance-news"
+              || reviewedTask.domain !== reviewerTask.domain
+              || reviewerTask.capabilityId !== "finance-news.direct-research"
+              || reviewedTask.capabilityId !== reviewerTask.capabilityId
+              || reviewerTask.conversationId !== reviewedTask.conversationId
+              || reviewerTask.conversationId !== parentTask.conversationId
+              || (reviewerTask.canonicalAccountId ?? null) !== accountId
+              || (reviewedTask.canonicalAccountId ?? null) !== accountId
+              || (parentTask.canonicalAccountId ?? null) !== accountId) {
+              throw new Error("Cross-task Risk verification requires two completed-scope sibling children under the same running Finance & News Commander parent and account.");
+            }
+          }
           const reviewerInvocation = toolRows.find((item) => item.invocationId === reviewerToolInvocationId);
           if (!reviewerInvocation
             || reviewerInvocation.taskId !== taskId
@@ -690,9 +776,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           if (reviewedToolInvocationId) {
             reviewedToolInvocation = toolRows.find((item) => item.invocationId === reviewedToolInvocationId) ?? null;
             if (!reviewedToolInvocation
-              || reviewedToolInvocation.taskId !== taskId
-              || reviewedToolInvocation.traceId !== traceId
-              || reviewedToolInvocation.executionRunId !== executionRunId
+              || reviewedToolInvocation.taskId !== (reviewedTaskId ?? taskId)
+              || reviewedToolInvocation.traceId !== (reviewedTraceId ?? traceId)
+              || reviewedToolInvocation.executionRunId !== (reviewedExecutionRunId ?? executionRunId)
               || reviewedToolInvocation.stepId !== reviewedStepId
               || reviewedToolInvocation.agentId !== reviewedAgentId
               || reviewedToolInvocation.status !== "succeeded"
@@ -749,6 +835,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           const current = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
           const duplicate = current.find((item) => item.taskId === taskId
             && item.executionRunId === executionRunId
+            && (item.reviewedTaskId ?? null) === reviewedTaskId
             && item.reviewedStepId === reviewedStepId
             && item.reviewedAgentId === reviewedAgentId
             && item.reviewerAgentId === reviewerAgentId
@@ -760,6 +847,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               && duplicate.reviewedToolInvocationId === reviewedToolInvocationId
               && duplicate.reviewedToolOutputHash === reviewedToolOutputHash
               && duplicate.reviewerToolInvocationId === reviewerToolInvocationId
+              && (duplicate.reviewedTaskId ?? null) === reviewedTaskId
+              && (duplicate.reviewedTraceId ?? null) === reviewedTraceId
+              && (duplicate.reviewedExecutionRunId ?? null) === reviewedExecutionRunId
               && (duplicate.accountId ?? null) === accountId) return state;
             throw new Error("Entity Core refuses a conflicting independent-verification retry.");
           }
@@ -917,9 +1007,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     workspaces: Object.freeze({
-      async load({ agentId, taskId, traceId }) {
+      async load({ agentId, taskId, traceId, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        const workspace = getEntityAgentWorkspace(state, agentId, taskId, traceId);
+        const workspace = getEntityAgentWorkspace(state, agentId, taskId, traceId, ownerAccountId);
         return workspace
           ? JSON.parse(JSON.stringify(workspace))
           : {
@@ -931,12 +1022,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           };
       },
       async append(input) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(input.accountId);
         return updateState((state) => recordEntityAgentWorkspaceArtifacts(state, {
           agentId: input.agentId,
           taskId: input.taskId,
           traceId: input.traceId,
           stepId: input.stepId,
           entries: input.entries,
+          accountId: ownerAccountId,
         }, now(), makeId));
       },
     }),

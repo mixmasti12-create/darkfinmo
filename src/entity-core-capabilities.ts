@@ -8,6 +8,7 @@ export type EntityCoreCapabilityId =
   | "general.browser-local-inference"
   | "general.local-document-analysis"
   | "general.first-party-experience-review"
+  | "general.evolution-review"
   | "general.external-app-actions"
   | "general.github-readonly"
   | "general.render-readonly"
@@ -168,6 +169,16 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "Compare evidence from explicitly selected GitHub repositories and Render services through their read-only adapters. Both connections and resource selections are required.",
       status: runtime.githubReadOnlyAvailable && runtime.renderReadOnlyAvailable ? "available" : "not-enabled",
       statusLabel: runtime.githubReadOnlyAvailable && runtime.renderReadOnlyAvailable ? "GitHub + Render · read only" : "Select both GitHub and Render resources",
+    },
+    {
+      id: "general.evolution-review",
+      name: "Evolution review",
+      domain: "general",
+      permission: "entity.improvement.propose",
+      executionMode: "user-opt-in",
+      description: "Owner-initiated review of an eligible completed task or completed delegated Finance mission. Evolution Agent proposes advisory improvements through the local Model Centre, with separate Commander and Risk Auditor invocations. It cannot create follow-up tasks, activate doctrine, change permissions, deploy or modify model weights.",
+      status: "user-opt-in",
+      statusLabel: "Owner action · review an eligible task",
     },
     {
       id: "general.external-app-actions",

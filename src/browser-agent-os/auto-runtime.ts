@@ -367,6 +367,27 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
       const officialLeads = leads.filter((item) => item.sourceCategory === "official");
       const publisherLeads = leads.filter((item) => item.sourceCategory === "publisher");
       const taskRequests: Promise<unknown>[] = [];
+      if (publisherLeads.length) {
+        // Route publisher/news discovery through the same UX → Data Scout → Risk
+        // → UX workflow used by manually commissioned public-news research.
+        // Page-foreground auto-run opt-in authorizes this marker; the child
+        // must preserve it through the exact delegation lineage gate.
+        taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+          agentId: "ux-intelligence",
+          requestedByAgentId: "commander",
+          taskType: "news_research",
+          priority: 5,
+          objective: "Research this finance-news query through Data Scout, obtain an independent Risk review of the exact captured source records, then synthesize only the Risk-passed brief: " + query,
+          input: {
+            autoDispatch: true,
+            requestType: "public_news_search",
+            query,
+            limit: 3,
+          },
+        }));
+      }
+      // Keep official-source work independent from publisher/news synthesis;
+      // a report may legitimately contain both categories.
       if (officialLeads.length) {
         taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
           agentId: "data-scout",
@@ -377,37 +398,18 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           input: { autoDispatch: true, sources: officialLeads },
         }));
       }
-      if (publisherLeads.length) {
-        taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
-          agentId: "ux-intelligence",
-          requestedByAgentId: "commander",
-          taskType: "news_research",
-          priority: 4,
-          objective: "Triage approved financial-news publisher leads, preserve separate publication/event/retrieval dates and identify duplication or disagreement for: " + query,
-          input: {
-            autoDispatch: true,
-            newsArticles: publisherLeads.map((item) => ({
-              publisher: item.sourceName,
-              title: item.title,
-              claim: item.claim,
-              sourceLocation: item.sourceLocation,
-              excerpt: item.content,
-              publicationDate: item.publicationDate,
-              eventDate: item.eventDate,
-              retrievedAtUtc: item.retrievedAtUtc,
-              ttlSeconds: item.ttlSeconds,
-            })),
-          },
-        }));
-      }
       await Promise.all(taskRequests);
       this.status = {
         ...this.status,
         queuedResearchMissions: this.status.queuedResearchMissions + 1,
       };
+      const queueSummaries = [
+        ...(publisherLeads.length ? [publisherLeads.length + " publisher lead(s) triggered the UX Intelligence → Data Scout → Risk Auditor → UX Intelligence workflow."] : []),
+        ...(officialLeads.length ? [officialLeads.length + " official finance source lead(s) queued directly with Data Scout."] : []),
+      ];
+      const queuedSummary = queueSummaries.join(" ");
       this.setState(this.enabled ? "waiting_for_model" : "paused",
-        "Queued one finance research mission · " + officialLeads.length + " official source lead(s) for Data Scout · "
-        + publisherLeads.length + " publisher news lead(s) for News Intelligence. Both require the already-loaded assigned model and subsequent Risk Auditor review.");
+        "Queued one finance research mission · " + queuedSummary + " Work requires the already-loaded assigned model and Risk Auditor review.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not queue the research mission.";
       this.setState("error", message.slice(0, 400));

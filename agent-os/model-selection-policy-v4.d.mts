@@ -43,6 +43,7 @@ export function recommendTaskModelsV4(input: {
   models: Array<Record<string, unknown>>;
   benchmarksByModel?: Record<string, Array<Record<string, unknown>>>;
   taskEvidenceRecords?: Array<Record<string, unknown>>;
+  taskBenchmarkReceipts?: Array<Record<string, unknown>>;
   now?: string | Date;
   maxEvidenceAgeDays?: number;
 }): ModelSelectionTaskEvidenceRecommendationV4;

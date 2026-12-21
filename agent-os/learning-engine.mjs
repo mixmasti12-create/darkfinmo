@@ -1,3 +1,5 @@
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
+
 export const LEARNING_REVIEW_INTERVAL_SECONDS = 86_400;
 export const LEARNING_RETRY_INTERVAL_SECONDS = 3_600;
 export const MAX_DOCTRINE_CANDIDATES = 3;
@@ -272,6 +274,12 @@ export function createLearningEngine(options = {}) {
   }
 
   async function runReview(input = {}) {
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "node-agent-os", workUnitType: "learning-review", agentId: "evolution-agent",
+    });
+    if (!businessAssignment.allowed) {
+      return { status: "blocked", reasonCode: "business_capability_assignment_denied", candidates: [] };
+    }
     const force = input.force === true;
     const status = core.getLearningStatus();
     if (!force && !status.due) return { status: "not_due", learningStatus: status, candidates: [] };

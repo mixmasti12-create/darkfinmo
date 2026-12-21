@@ -1,0 +1,54 @@
+name: Node Agent OS Data Scout to Quant to Risk qualification
+
+on:
+  push:
+    branches:
+      - test/node-agent-os-data-quant-risk-chain
+    paths:
+      - ".qa/node-agent-os-data-quant-risk-chain.mjs"
+      - ".github/workflows/node-agent-os-data-quant-risk-chain.yml"
+      - "agent-os/core.mjs"
+      - "agent-os/runtime.mjs"
+      - "agent-os/tool-adapters.mjs"
+      - "agent-os/evidence-review.mjs"
+      - "agent-os/finance-source-identity.mjs"
+      - "agent-os/quant-source-binding.mjs"
+      - "agent-os/model-evidence-contract.mjs"
+      - "agent-os/tool-contracts.mjs"
+      - "shared/agent-tool-contract.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-agent-os-data-quant-risk-chain
+  cancel-in-progress: true
+
+jobs:
+  data-quant-risk-chain:
+    name: Data Scout → Risk → Quant → Risk and SQLite recovery
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch the public repository revision without a third-party checkout action
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_WORKSPACE/source"
+
+      - name: Syntax-check the qualification
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          node --version
+          node --check .qa/node-agent-os-data-quant-risk-chain.mjs
+
+      - name: Execute the four-stage specialist workflow and SQLite recovery acceptance
+        working-directory: ${{ github.workspace }}/source
+        run: node .qa/node-agent-os-data-quant-risk-chain.mjs

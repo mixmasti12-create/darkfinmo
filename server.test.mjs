@@ -101,7 +101,11 @@ test.before(async () => {
         }
         return {
           sourceUrl: url, finalUrl: url, canonicalUrl: url, title: 'Recovered test page',
-          description: 'A sample public HTML page.', publishedAt: null, headings: ['Recovered test page'],
+          description: 'A sample public HTML page.', publishedAt: null,
+          publisherDeclaredAuthors: ['Recovered Page Author'],
+          publisherDeclaredName: 'Recovered Page Publisher',
+          publisherAttributionStatus: 'self_declared_unverified',
+          headings: ['Recovered test page'],
           text: 'A recovered public article contains enough text for a local analysis flow and source review. This text remains unverified page content.',
           wordCount: 23, paragraphCount: 1, paragraphs: ['A recovered public article contains enough text for a local analysis flow and source review.'],
           retrievedAt: '2026-11-29T09:00:00.000Z', contentType: 'text/html',
@@ -501,6 +505,9 @@ test('public page recovery route returns extracted source text with provenance a
   assert.equal(response.status, 200);
   assert.equal(result.sourceUrl, 'https://example.com/research');
   assert.equal(result.title, 'Recovered test page');
+  assert.deepEqual(result.publisherDeclaredAuthors, ['Recovered Page Author']);
+  assert.equal(result.publisherDeclaredName, 'Recovered Page Publisher');
+  assert.equal(result.publisherAttributionStatus, 'self_declared_unverified');
   assert.equal(result.status, 'extracted_unverified_public_page');
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.retrievedAt, '2026-11-29T09:00:00.000Z');

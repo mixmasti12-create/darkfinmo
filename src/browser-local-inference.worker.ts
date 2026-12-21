@@ -27,12 +27,20 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.name + ": " + error.message : "Browser model diagnostic failed.";
 }
 
+const PROBE_TIMEOUT_MS = 12_000;
+
 async function probeUrl(url: string, jsonExpected: boolean): Promise<ProbeResult> {
   const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, PROBE_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
       method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
-      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" }, signal: controller.signal }),
+      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" } }),
+      signal: controller.signal,
     });
     const result: ProbeResult = {
       ok: response.ok, status: response.status, responseUrl: response.url || null,
@@ -52,14 +60,20 @@ async function probeUrl(url: string, jsonExpected: boolean): Promise<ProbeResult
       if (!response.ok) result.error = "HTTP " + response.status;
       else if (!validJson) result.error = "Response was not a JSON object.";
     } else {
-      // Abort after headers so diagnostics never download the 33.5 MB shard.
+      // Abort after headers so diagnostics never download the model shard.
       controller.abort();
     }
     return result;
   } catch (error) {
-    return { ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
-      contentRange: null, contentLength: null, error: errorText(error) };
-  } finally { controller.abort(); }
+    return {
+      ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
+      contentRange: null, contentLength: null,
+      error: timedOut ? "Browser model asset probe exceeded its " + PROBE_TIMEOUT_MS + " ms deadline." : errorText(error),
+    };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 
 self.onmessage = (event: MessageEvent<Request>) => {

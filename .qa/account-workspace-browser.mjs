@@ -731,7 +731,7 @@ async function handleConnector(route) {
 async function latestConnectorTask(page, capabilityId, requestText, expectedForbiddenText = null) {
   const task = await page.evaluate(async ({ expectedCapabilityId, expectedText, forbiddenText }) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -743,13 +743,20 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
     db.close();
     const matchingTasks = (state?.tasks ?? []).filter((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
-    const task = matchingTasks.at(-1);
+    // Finance & News is one canonical Commander task with bounded specialist
+    // children. Select the root rather than treating a child as another request.
+    const matchingRoots = matchingTasks.filter((item) => !item.parentTaskId);
+    const task = matchingRoots.at(-1) ?? matchingTasks.at(-1);
     if (!task) return null;
-    const conversationTasks = matchingTasks.filter((item) => item.conversationId === task.conversationId);
+    const conversationRoots = matchingRoots.filter((item) => item.conversationId === task.conversationId);
+    const childTasks = matchingTasks.filter((item) =>
+      item.parentTaskId === task.taskId && item.conversationId === task.conversationId);
+    const relatedTasks = [task, ...childTasks];
+    const relatedTaskIds = new Set(relatedTasks.map((item) => item.taskId));
     const taskEvents = (state?.taskTrace ?? [])
-      .filter((event) => event.taskId === task.taskId);
+      .filter((event) => relatedTaskIds.has(event.taskId));
     const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
-    const evidenceIds = new Set(task.evidenceMemoryIds ?? []);
+    const evidenceIds = new Set(relatedTasks.flatMap((item) => item.evidenceMemoryIds ?? []));
     const evidenceItems = (state?.memories ?? []).filter((memory) => evidenceIds.has(memory.id))
       .map((memory) => ({ title: memory.title, sourceUrl: memory.sourceUrl, content: memory.content }));
     return {
@@ -758,7 +765,7 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       executionRunId: task.executionRunId ?? null,
       canonicalAccountId: task.canonicalAccountId ?? null,
       verificationRecords: (state?.executionVerifications ?? [])
-        .filter((item) => item.taskId === task.taskId)
+        .filter((item) => relatedTaskIds.has(item.taskId))
         .map((item) => ({
           executionRunId: item.executionRunId,
           accountId: item.accountId ?? null,
@@ -779,7 +786,15 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
           reviewChecks: item.reviewChecks ?? [],
         })),
       conversationId: task.conversationId,
-      matchingTaskCount: conversationTasks.length,
+      matchingTaskCount: conversationRoots.length,
+      childTasks: childTasks.map((item) => ({
+        taskId: item.taskId,
+        traceId: item.traceId,
+        executionRunId: item.executionRunId ?? null,
+        parentTaskId: item.parentTaskId ?? null,
+        status: item.status,
+        agentId: item.executionPlan?.steps?.length === 1 ? item.executionPlan.steps[0].agentId : null,
+      })),
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
@@ -808,6 +823,19 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
     assert.equal(task.matchingTaskCount, 1, "Each tested request must map to exactly one canonical task in its conversation.");
   }
   return task;
+}
+
+
+async function waitForConnectorTaskTerminal(page, capabilityId, requestText, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = null;
+  while (Date.now() < deadline) {
+    latest = await latestConnectorTask(page, capabilityId, requestText);
+    if (latest && !["created", "planned", "running"].includes(latest.status)) return latest;
+    await page.waitForTimeout(250);
+  }
+  throw new Error("Entity Core task did not reach a terminal or waiting disposition within " + timeoutMs
+    + "ms: " + JSON.stringify(latest && { taskId: latest.taskId, status: latest.status, summary: latest.summary }));
 }
 
 async function submitCodingConversation(page, prompt, { expectResearch = false } = {}) {
@@ -924,10 +952,16 @@ async function submitFinanceChat(page, prompt) {
   assert.doesNotMatch(responseText, /load a local model|generative model is not loaded/i,
     "Finance & News deterministic reporting must not be blocked by local model readiness.");
 
-  const task = await latestConnectorTask(page, "finance-news.direct-research", prompt);
+  const task = await waitForConnectorTaskTerminal(page, "finance-news.direct-research", prompt);
   assert.ok(task, "Finance & News must retain the original Entity Core task.");
   assert.equal(task.status, "completed", "The dedicated Finance & News handler must complete its deterministic report.");
-  assert.ok(task.evidenceMemoryIds.length >= 2, "Public and structured macro sources must be linked to the same task.");
+  assert.equal(task.childTasks.length, 2,
+    "The Finance & News Commander task must own two distinct specialist child tasks.");
+  assert.deepEqual(task.childTasks.map((item) => item.agentId).sort(), ["data-scout", "risk-auditor"]);
+  assert.ok(task.childTasks.every((item) => item.parentTaskId === task.taskId && item.status === "completed"),
+    "Both specialist child tasks must complete under the one Commander parent.");
+  assert.notEqual(task.childTasks[0].taskId, task.childTasks[1].taskId);
+  assert.ok(task.evidenceMemoryIds.length >= 2, "Public and structured macro sources must be linked to the mission task tree.");
   assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/IND/")),
     "The task evidence ledger must retain the India World Bank source URL.");
   assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/USA/")),
@@ -962,8 +996,11 @@ async function submitFinanceChat(page, prompt) {
   assert.equal(commanderReview.reviewerStepId, "audit-finance-report");
   assert.equal(commanderReview.verificationStatus, "passed");
   assert.equal(commanderReview.claimsIndependentlyVerified, false);
-  assert.equal(commanderReview.reviewChecks.length, 5);
+  assert.equal(commanderReview.reviewChecks.length, 6);
   assert.ok(commanderReview.reviewChecks.every((check) => check.status === "passed"));
+  assert.ok(commanderReview.reviewChecks.some((check) =>
+    check.checkId === "ux_review_bound_to_exact_report" && check.status === "passed"),
+  "The final Risk Auditor review must verify UX Intelligence checked the exact Commander report hash.");
   for (const receipt of [
     commanderReview.reviewedToolInvocationId,
     commanderReview.reviewedToolOutputHash,
@@ -995,13 +1032,13 @@ async function submitPublicResearchChat(page, prompt) {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const answer = page.locator(".entity-chat-message.is-assistant")
-    .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
+    .filter({ hasText: /Retrieval-only summary/ }).last();
   try {
     await answer.waitFor({ state: "visible", timeout: 30000 });
   } catch (error) {
     const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts().catch(() => []);
     const userMessages = await page.locator(".entity-chat-message.is-user").allInnerTexts().catch(() => []);
-    console.error("Public research chat did not reach the expected local-model wait state.", JSON.stringify({
+    console.error("Public research chat did not publish its retrieval-only answer in the originating transcript.", JSON.stringify({
       assistantMessages,
       userMessages,
       unexpectedDataRequests: [...unexpectedDataRequests],
@@ -1011,14 +1048,16 @@ async function submitPublicResearchChat(page, prompt) {
     throw error;
   }
   const responseText = await answer.innerText();
-  assert.match(responseText, /I have not invented an answer/);
+  assert.match(responseText, /not a model-generated factual synthesis/);
+  assert.match(responseText, /Source claims remain unverified/);
   assert.match(responseText, /Fixture public research source/);
-  assert.match(responseText, /Search retrieved: 2026-12-05T10:45:00.000Z/);
+  assert.match(responseText, /Search results retrieved: 2026-12-05T10:45:00.000Z/);
+  assert.match(responseText, /Original page retrieved: 2026-12-05T10:46:00.000Z/);
 
   const task = await latestConnectorTask(page, "general.public-web-research", prompt);
   assert.ok(task, "Public research must preserve the original Entity Core task.");
-  assert.equal(task.status, "waiting-for-input",
-    "Public research evidence must be saved even when synthesis waits for the user-loaded local model.");
+  assert.equal(task.status, "completed",
+    "Public research must publish its Risk-reviewed retrieval-only report without waiting for the local model.");
   assert.ok(task.evidenceMemoryIds.length >= 1);
   assert.ok(task.evidenceItems.some((item) =>
     item.sourceUrl === "https://research.example.test/fixture-public-source"
@@ -1031,7 +1070,11 @@ async function submitPublicResearchChat(page, prompt) {
   "The original task must identify the dedicated public-research Data Scout executor.");
   assert.ok(task.traceEvents.some((event) => event.stepId === "public-search" && event.toolId === "public-search"));
   assert.ok(task.traceEvents.some((event) => event.stepId === "evidence-ledger" && event.toolId === "entity-evidence-ledger"));
-  assert.ok(task.traceEvents.some((event) => event.stepId === "model-synthesis" && event.toolId === "model-centre"));
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "retrieval-summary"
+      && event.agentId === "commander"
+      && /public-research-synthesis/.test(String(event.toolId))),
+  "Commander must record the deterministic retrieval summary rather than a model invocation.");
   const calls = financeRequests.slice(priorResearchCalls);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
   assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));

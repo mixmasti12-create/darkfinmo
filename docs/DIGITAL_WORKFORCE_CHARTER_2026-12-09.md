@@ -1,12 +1,25 @@
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
-**Checkpoint:** 9 December 2026  
-**Product identity:** Finance-first, governed AI-operated digital organization
+**Original charter baseline:** 11 December 2026  
+**Latest strategic direction update:** 21 December 2026
+**Product identity:** Adaptive governed AI organization; Finance is the first proving domain, not an exclusive product boundary.
+
+## Strategic direction update — 21 December 2026
+
+This update supersedes conflicting older finance-only or finance-first scope language below. DarkFinMo remains one existing website and one governed AI organization; it does not become a set of separate apps or independent employee chatbots.
+
+The strategic progression is **Digital Workforce → Autonomous Departments → Governed AI Organization**. Entity Core is the central intelligence and command surface through which the owner and the organization communicate, plan, assign work, compose capabilities, inspect evidence, monitor progress and govern employees. The Universal Agent Runtime remains the governed execution/coordination layer; Node Agent OS, Browser Agent OS and Entity Core retain distinct identities, stores, permissions and private-memory boundaries.
+
+Finance is the initial proving domain, not the permanent limit of the organization. Entity Core must adapt to real-world tasks by selecting existing capabilities and, where there is a genuine skill gap, creating a bounded temporary specialist from a reviewed role template. A specialist must have a scoped mandate, permitted tools, its own execution identity and task/run lineage, an isolated task-scoped workspace/memory, a supervisor, independent reviewer, resource/time limits and expiry. The six canonical employees remain permanent; temporary specialists cannot impersonate them, self-expand permissions or spawn unbounded descendants.
+
+**Kindness is foundational to the operating ethic, not a cosmetic tone.** Treat people, cultures and future forms of intelligence with dignity. Do not discriminate or stereotype. Apply consistent standards fairly while accounting for relevant individual circumstances. Evaluate this through policy review, representative tests and bias evaluations; no model output or synthetic test alone proves fairness. Kindness does not remove the need for evidence, boundaries, honest uncertainty or accountability.
+
+The owner remains the final governance authority for high-impact actions, production changes, external side effects and commissioning. Owner sign-in and real owner-operated acceptance are deliberately the final acceptance phase; they must not block independent implementation, source inspection, unit tests, mocked-auth browser tests or offline verification.
 
 ## 1. Strategic principle
 
-DarkFinMo is to evolve from an AI-powered finance application into an AI-operated digital organization: a coordinated Digital Workforce whose agents take bounded responsibility for real jobs, operate permitted systems, collaborate, produce verifiable deliverables and improve through evaluated evidence.
+DarkFinMo is an adaptive, AI-operated digital organization: a coordinated Digital Workforce whose agents take bounded responsibility for real jobs, compose permitted capabilities, collaborate across task domains, produce verifiable deliverables and improve through evaluated evidence. Finance remains the first proving domain; the shared organization and governance model is designed to support other real-world domains.
 
 An agent is not operational merely because it can describe a job, has a persona, exposes a tool manifest or completes a synthetic demonstration. It is operational only when it:
 
@@ -76,7 +89,7 @@ For each business workflow, the acceptance test must prove the actual task-to-to
 
 ## 6. Business Capability Layer
 
-DarkFinMo remains finance-first. The initial capability portfolio is:
+Finance is the first proving domain, not the permanent product boundary. The Business Capability Layer must support additional real-world task domains through reviewed, least-privilege capabilities while preserving the same task, evidence, permission and independent-review contracts. The initial capability portfolio is:
 
 | Capability area | Initial operational scope |
 |---|---|
@@ -89,7 +102,7 @@ DarkFinMo remains finance-first. The initial capability portfolio is:
 | Operations and monitoring | Service health inspection, bounded incident diagnosis, audit trails and owner-facing status reports |
 | Customer operations | A future capability only; no customer-facing action authority is implied by this roadmap |
 
-Non-finance capabilities may be added as governed adapters once the finance-first foundation is reliable. They must not silently broaden the platform's product identity, data access or permissions.
+Non-finance capabilities should be added or composed when real-world task needs justify them, using reviewed adapters and the same least-privilege, evidence, independent-review and approval standards. A new domain must not silently broaden data access or permissions.
 
 Each capability must declare inputs, tools, output schema, evidence requirements, independent verifier, execution budget, retry policy, approval tier, failure states and measurable success criteria.
 
@@ -118,7 +131,7 @@ The following remain outside autonomous employee authority:
 
 A task's successful completion is not an approval for a subsequent high-impact action. Tool access must remain least-privilege, scoped to the assigned job and auditable.
 
-## 9. Current implementation maturity — 9 December 2026
+## 9. Current implementation maturity — 10 December 2026
 
 The repository has a substantial operating foundation, but the whole roadmap is not complete.
 
@@ -126,6 +139,14 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 - **PR #477 — Entity Core positive owner-review click-through [MERGED as `16352b578e68ac54f252a153b47a35911b818ce5`]:** the built application was exercised with a synthetic authenticated session and synthetic Data Scout evidence. The test submitted an owner disposition through the actual Entity Core panel and verified that its append-only, browser-local record survived page reload without duplication. This does not establish production Neon Auth behaviour, account-wide/cross-device sync, source truth or publisher authenticity.
 - **PR #478 — Entity Core v4 cohort complexity correction [MERGED as `eef9c938ee35b6a411fd6f1ed00ee0fb1c6a60d8`]:** omitted or invalid task complexity now stays `unclassified`; it cannot silently use the `routine` evidence cohort. The change does not alter Model Centre scoring.
+- **PR #481 — Entity Core real-source Data Scout→Risk capture [MERGED as `578fbe78aea255dd605c9f918a6113de02fb4316`]:** one built-app acceptance retrieves the SEC EDGAR Apple Inc. Form 10-K filing index through the same-origin public-page reader, persists excerpt/hash and separate search/page retrieval timestamps, and links the source memory to the exact Data Scout task and invocation-bound Risk provenance receipt across same-profile reload. Search inputs are fixed test leads. This accepts metadata/provenance handling only; publisher authenticity, claim truth, independent corroboration, source independence, content reuse rights and real-source owner disposition remain open.
+- **PR #485 — Node Agent OS real-source Data Scout→Risk→Quant→Risk workflow [MERGED as `8356ec970a95b09fd3ab25991db4518597bab5e1`]:** Data Scout retrieved the real RBI Payments Regulatory Board release through its registered allowlisted source adapter; Risk verified source/evidence integrity and invocation lineage; Quant ran an exact Commander-supplied hypothetical sensitivity; a second Risk task verified the Quant artifact/calculation. The RBI source remained contextual evidence and did not supply the numeric base. Evidence, artifacts, calculation and both receipts survived SQLite close/reopen. Search discovery and model actions were fixed deterministic test inputs, so this is bounded real-page execution/review plumbing, not model reasoning quality or claim-truth acceptance.
+- **PR #486 — Node Agent OS abrupt-process-loss recovery [MERGED as `b2a0bbeaec71ba5756f4f20609b6265e9249b06b`]:** a separate child process was killed with operating-system `SIGKILL` after committing a task tool checkpoint. After lease expiry, a fresh process reopened the same SQLite database and resumed the task without repeating the completed search invocation. Dedicated acceptance, full CI, browser/account checks and CircleCI passed. This does not establish host power-loss, disk-corruption, cross-device or hosted-worker recovery.
+- **PR #490 — Browser Agent OS real-source Data Scout→Risk→Quant→Risk workflow [MERGED as `15a8b8183f350c4a5dd2a423e75dd8555afa90f4`]:** the owner-approved manual research path retrieved the SEC EDGAR Apple Form 10-K filing-index page through the production same-origin reader, persisted the exact source evidence and Data Scout artifact, and passed a separate invocation-bound Risk integrity review. Quant then executed a deterministic three-case sensitivity from explicit Commander-supplied hypothetical inputs; the SEC index remained contextual evidence and did not supply the numeric base. A second Risk task independently recalculated the stored result and verified the Quant artifact/calculation hashes. Both Risk receipts, tool/run lineage and artifacts survived same-profile IndexedDB reload. Search and model outputs were deterministic qualification inputs; this proves bounded execution/review/recovery, not claim truth, publisher authenticity, source independence, reuse rights, model quality or investment merit.
+- **PR #491 — Entity Core real-source Data Scout→Risk→Quant→Risk workflow [MERGED as `aef1f990f578b9e8cb8474aa7731e8bd9e37c117`]:** Entity Core's built Finance & News flow retrieved an SEC EDGAR Apple FY 2026 fourth-quarter Form 8-K exhibit through the production same-origin page reader, persisted its bounded excerpt/hash and separate date/retrieval provenance, and linked Data Scout's exact source output to a Risk provenance receipt. Quant completed the registered instrument-analysis step using the captured evidence and explicit provider limitations; market data and historical prices were unavailable, and forecast status remained `abstain`. A separate Risk Auditor review verified Quant's exact invocation/output integrity. The source/task/Risk lineage survived same-profile IndexedDB reload. Search and instrument metadata were fixed test inputs; no live quote or price history was included. This does not establish issuer-claim truth, publisher authenticity, independent corroboration, source independence, content-reuse rights, forecast skill or broad all-role L2. Post-merge main validation on `aef1f990f578b9e8cb8474aa7731e8bd9e37c117` passed GitHub CI, isolated Function packaging [48361909495](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48361909495), browser/auth/account regression [48361909262](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48361909262) and CircleCI [workflow/job](https://app.circleci.com/workflow/dacc5da0-6e1e-4a88-adb7-8aadaf7af679/job/8715f45b-f482-4025-8df1-bd9584a3d183).
+- **PR #495 — Entity Core adjacent issuer/period context binding [MERGED as `09bac9e96095fbf6ea81ec20fb7aab582305b8f8`]:** the real SEC EDGAR Apple FY 2026 fourth-quarter Form 8-K exhibit now yields one source-bound quarterly revenue candidate only when the immediately preceding sentence in the same paragraph supplies matching issuer and reporting-period context. The structured Entity Core issuer hint, context sentence and captured excerpt are hash-bound, preserved with the illustrative sensitivity, and independently re-extracted/recalculated by Risk. Forecast generation remains `abstain` because market prices and validated forecast inputs are unavailable. This accepts the tested extraction and arithmetic path only; claim truth, publisher authenticity, source independence, event-date accuracy, reuse rights and forecast skill remain unassessed.
+- **PR #496 — Entity Core registered domain identities in captured-value comparison [MERGED as `6f74be561735f298dfd4097130029fdea34bd515`]:** captured source hostnames are enriched from the existing curated finance-source registry, known host aliases are grouped under canonical organization labels, unregistered hosts are counted, and Risk recomputes the metadata and receipt independently. Legacy comparison receipt verification is retained. The report labels this as hostname mapping only; claim truth and source independence remain `not_assessed`. This is not publisher authentication, ownership verification, legal reuse clearance or independent corroboration. Exact PR-head GitHub CI [48532264146](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264146), browser/account checks [48532264271](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264271), signed-in Entity Core owner-review acceptance [48532264152](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264152) and CircleCI [workflow/job](https://app.circleci.com/workflow/4a6fa4ba-aacf-4e07-ae7e-8485eec95eed/job/8a183cf8-3bf0-44f0-86b8-18d24f832d53) passed before merge. Post-merge main validation also passed: GitHub CI [48532934195](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532934195), browser/auth/account regression [48532934211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532934211) and CircleCI [workflow/job](https://app.circleci.com/workflow/063ca6fe-74f9-4045-9814-cec925a84961/job/3fd331e7-d039-437c-98a4-cef7e1fa5ce8). The Function bundle/checksum were published as a build artifact only; no worker or production service was activated.
+- **PR #498 — Entity Core comparison-to-capture chronology links [MERGED as `493fb7865e7b6eab990e66b1cf7d3688d4b23071`]:** each captured-value comparison source now references the original accepted-source index of its numeric candidate(s). The owner-facing research report joins this source index to the separately Risk-verified source-date lineage and displays the source title, excerpt hash, original URL, unverified search/publisher publication metadata, retrieval timestamp and resolved/canonical URL metadata beside the compared values. Event dates remain unextracted and source rights remain unassessed. Risk independently recomputes candidate extraction, comparison links and receipt hashes, rejects tampered indices, and retains compatibility with identity-registry and older pre-registry receipts. Exact-head GitHub CI [48535213187](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535213187), browser/auth/account regression [48535213039](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535213039), signed-in owner-review click-through [48535213429](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535213429) and CircleCI [workflow/job](https://app.circleci.com/workflow/e8f46a3f-d073-452e-88f6-16089326ad0d/job/91736cfe-f01c-45ae-97a4-c765ff13ad75) passed before merge. This is traceability, not claim verification or source-independence evidence. Post-merge main validation passed: GitHub CI [48535848652](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535848652), browser/auth/account regression [48535848580](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535848580) and CircleCI [workflow/job](https://app.circleci.com/workflow/0f78b6d8-8c5e-4816-b8ae-879a23ed86c9/job/b74455a9-a1b6-4e4e-a9c1-d0dd52dd6330). The isolated Agent OS Function bundle was published as a build artifact only; no worker or production service was activated. See the [Acceptance Matrix](DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md) for the exact evidence boundary.
 - **Android foreground execution lineage:** PR #171 merged the allowlisted, user-approved Android foreground task runner; PR #173 merged the optional Termux local Model Centre bridge; PR #189 added 30-second canonical lease heartbeat/fencing. The companion remains candidate-pinned and foreground-only. Lease heartbeats renew ownership but are not ordered progress checkpoints. The debug APK build is automated; physical-device acceptance, candidate environment matching and cross-device recovery remain open. Background execution remains disabled.
 - The detailed current acceptance, exact-head/mainline verification and unresolved gates are maintained in the [Digital Workforce Acceptance Matrix](DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md).
 
@@ -133,12 +154,12 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 | Roadmap phase | Current evidence | Status |
 |---|---|---|
 | 1. Six-role foundation and shared architecture | Entity Core, Universal Agent Runtime, six role identities, task/handoff contracts, Model Centre and separate runtime stores exist. | **Foundation established; ongoing hardening** |
-| 2. Independent tool execution | Node Agent OS and Browser Agent OS each have a synthetic six-role Risk-gated mission acceptance (PR #451 and PR #460). Entity Core has selected finance/research execution paths with separate Data Scout, Quant and Commander Risk receipts. | **Partial; broad real-work L2 not accepted** |
-| 3. Persistent memory and workspaces | Node private workspaces survive tested process SIGKILL/reopen; Browser workspaces survive reload/fresh Worker; Entity Core workspaces survive tested IndexedDB and process-recovery paths. | **Runtime-specific recovery accepted; host/device/cross-device recovery remains open** |
+| 2. Independent tool execution | Node Agent OS has a bounded real RBI Data Scout→Risk→Quant→Risk path (PR #485) and process-kill recovery (PR #486), plus invocation-bound verified-deliverable outcome reporting (PR #512). Browser Agent OS has a bounded real SEC Data Scout→Risk→hypothetical Quant→Risk path (PR #490), plus its own IndexedDB-sourced invocation-bound outcome report (PR #517). Entity Core has a bounded real SEC Data Scout→Risk→Quant analysis→Risk path (PR #491), plus its own authenticated-account/canonical-task-linked step-level outcome report (PR #520). PR #511 preserves publisher-declared byline/site metadata as unverified attribution in Node and Browser. The six-role end-to-end Node and Browser missions remain synthetic acceptances (PR #451/#460). | **Partial; each runtime now reports its own bounded outcome evidence, but broad all-six-role/all-task L2, host/device recovery, factual claim truth and real model-quality evidence remain open** |
+| 3. Persistent memory and workspaces | Node private workspaces survive tested process SIGKILL/reopen; PR #486 also proves Data Scout task checkpoint resume after an abrupt process kill and lease expiry. Browser workspaces survive reload/fresh Worker; Entity Core workspaces survive tested IndexedDB and process-recovery paths. | **Runtime-specific process/reload recovery accepted; host-power-loss/device-loss/cross-device recovery remains open** |
 | 4. Department collaboration | Commander mission planning/readiness, specialist delegation, verified handoffs, Risk review and Evolution governance exist in selected Node, Browser and Entity Core workflows. The six-role Node and Browser mission acceptances use synthetic inputs. | **Bounded collaboration established; real department autonomy not accepted** |
-| 5. Real-world business capabilities | Finance research, bounded public-page capture, deterministic source-bound quantitative analysis, UX/news triage, source chronology/value comparison, and separate Node, Browser and Entity Core owner-disposition workflows now exist. The nine-entry Business Capability Layer catalogue defines capability ownership and runtime assignments. | **Partial; live-source quality, claim truth, publisher identity, independence and reuse rights remain unproven; catalogue entries do not imply execution authority** |
+| 5. Real-world business capabilities | PR #485, #490 and #491 qualify one bounded real-page workflow in each execution runtime. PR #495 adds same-paragraph issuer/period context binding and Risk re-extraction; PR #496 adds curated domain labels; PR #498 links comparison values to exact captured pages and source chronology; PR #511 preserves publisher-declared author/site metadata as unverified attribution. PRs #512, #517 and #520 add separate Node, Browser and Entity Core invocation-bound outcome projections; Entity Core counts verified work only at specialist-step granularity after canonical account-task linkage. These are provenance, integrity-lineage and outcome-measurement capabilities, not claim-level corroboration. | **Partial; publisher authenticity, document authorship, source independence, claim truth, reuse rights, production model quality, owner-reviewed factual outcomes and broad business execution remain unproven; capability catalogue entries do not imply execution authority** |
 | 6. Continuous monitoring and recurring tasks | Foreground/browser runtimes, durable checkpoints and an isolated worker bundle build exist. No production worker, trigger or recurring schedule is commissioned. | **Not accepted** |
-| 7. Evaluated learning and bounded self-improvement | Eligible failure evidence, Risk-reviewed/Commander-approved inactive doctrine and descriptive before/after cohort evaluators exist in separate runtime ledgers. Real-cohort improvement and causal attribution are not proven. | **Governance established; measured improvement unproven** |
+| 7. Evaluated learning and bounded self-improvement | Eligible failure evidence, Risk-reviewed/Commander-approved inactive doctrine and descriptive before/after cohort evaluators exist in separate runtime ledgers. PR #512 (Node), #517 (Browser) and #520 (Entity Core) now report runtime-owned outcome and Risk receipt lineage separately. These reports do not establish causal learning improvement. | **Governance and per-runtime outcome reporting established; measured improvement and causal attribution remain unproven** |
 | 8. Autonomous organizational management | No department has passed the real-work, reliability, monitoring and resource-control gates required for commissioning. | **L3/L4 not achieved** |
 
 ### Explicit evidence limits
@@ -149,6 +170,11 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 - PR #463 adds Entity Core's own account-bound, append-only owner-disposition service; PR #466 adds its owner-facing review interface, persisted Data Scout source-manifest checkpoint and exact source-memory binding. Entity Core records remain in its local browser-profile store; signed-in account identity is checked, but records are not synchronised across devices. Each source must match exactly one saved Entity Core research memory also referenced by the task and passing Risk receipt. This is human review—not claim verification.
 - PR #477 adds synthetic positive-path browser acceptance for that Entity Core owner-review interface: a synthetic authenticated session can submit a rationale-gated owner disposition, and the local append-only record survives page reload. Production Neon Auth and real-source owner review remain open; the test does not prove source truth or cross-device persistence.
 - PR #478 keeps absent or invalid Entity Core task complexity unclassified for Model Centre v4 cohort evidence. This prevents routine task records from entering an unclassified request and preserves the shared evidence contract.
+- PR #495's issuer/period extraction is constrained to the adjacent previous sentence in the same paragraph and binds the context and structured entity hint by hash. It proves that the captured numeric candidate is scoped to the tested issuer/period context; it does not prove the claim itself.
+- PR #496's registered-domain labels are curated hostname mappings only. Multiple URLs, hostnames or registered organization labels must not be presented as independent publishers or corroborating truth without separate evidence for document authorship, ownership/editorial relationships and claim-level agreement. Risk and the UI keep `claimTruthStatus` and `sourceIndependenceStatus` unassessed.
+- PR #498's comparison capture links are references to exact entries in the Risk-verified source-date lineage, not verification of the reported dates themselves. Search-provider and publisher-page publication metadata remain unverified; the event date is not extracted and content-reuse rights are not assessed. Claim truth and source independence remain unassessed.
+- PR #481 accepts one real SEC filing-index metadata/provenance capture in Entity Core. PR #485, #490 and #491 extend the Node, Browser and Entity Core paths respectively through real SEC/RBI page retrieval, Data Scout evidence, an independent source Risk review, a bounded Quant stage and a separate Quant Risk review. In Browser and Node, scenario values are explicit Commander-supplied hypothetical inputs; in Entity Core, Quant abstains from forecast generation because market data are unavailable. Search discovery/model actions remain deterministic qualification inputs. None of these acceptances establishes search quality, publisher authenticity, source independence, claim truth, legal reuse rights, investment merit or model reasoning quality.
+- PR #486 accepts process-level Node recovery after `SIGKILL` and lease expiry by resuming from the committed SQLite checkpoint. Host power-loss, disk-corruption, cross-device and hosted-worker recovery remain unproven.
 - Android PRs #171, #173 and #189 integrate a user-approved foreground device runner, optional phone-local Termux model bridge and canonical lease heartbeat/fencing. This is a debug/candidate path only: no physical-device acceptance, background worker or production deployment is claimed. A 30-second lease heartbeat is not a resumable progress checkpoint.
 - Entity Core, Node Agent OS and Browser Agent OS keep separate authoritative stores and private memory. No cross-runtime ledger merge is implied.
 - Workspace recovery evidence is limited to the exact tested SQLite process restart, IndexedDB page reload/fresh Worker and Entity Core recovery paths. Host power-loss, cross-device and commissioned hosted-worker recovery remain unproven.
@@ -158,13 +184,171 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 ## 10. Immediate implementation order
 
-1. Qualify the three independent owner-review paths against permitted real financial sources. Entity Core's positive UI path now has synthetic click-through acceptance; the next gate is real-source review, not another synthetic UI fixture. Preserve publisher identity, source URL, publication date, event date and retrieval time as distinct fields; separately assess rights, publisher authenticity, independence and corroboration. Keep human disposition separate from factual truth.
-2. Establish all-six-role L2 acceptance by role, task type and runtime using real permitted work, independently verified deliverables and measurable outcome criteria. Keep synthetic acceptance labelled separately.
-3. Validate Model Centre v4 against eligible real settled-task cohorts, publishing sample sizes, cohort definitions, latency, reliability and limitations. Keep recommendations advisory until thresholds are met.
-4. Prove host power-loss and cross-device durability for Entity Core, Node and Browser without relying on an always-running paid worker; physically install and test the Android candidate for pairing, explicit queue approval, local inference, lease heartbeat, pause/resume, expiry, revocation and account isolation. Keep Android background execution disabled until separately reviewed and approved.
-5. Commission free-tier monitoring, recurring workflows or hosted-worker recovery only after explicit owner approval, least-privilege review and tested restart/resume behaviour. No paid always-on dependency.
-6. Only after the preceding gates, commission bounded L3 department workflows. Treat L4 as a governed, owner-directed target rather than a current capability.
+1. Complete a real UX Intelligence news-research workflow that can consume Data Scout captures only after the exact child task has passed invocation-bound Risk review. Preserve the independent workspaces, authority boundaries and evidence lineage in each runtime.
+2. Expand real permitted L2 acceptance across all six roles and registered work units in Node Agent OS, Browser Agent OS and Entity Core. Exercise blocked/rejected, role mismatch, missing permission, stale evidence, cancellation, retry, interruption and recovery; report task completion separately from verified deliverables/steps.
+3. Prove host-loss and cross-device reconstruction of account task context, checkpoints and permitted workspace records. Current Entity Core and Browser outcome reports are local to the browser profile; their canonical-account/task linkage is not proof of cross-device completeness.
+4. Validate Model Centre v4 on eligible real settled-task cohorts, publishing sample sizes, cohort definitions, latency, reliability, calibration and limitations. Keep recommendations advisory; Evolution remains governed until measurable causal improvement is independently demonstrated.
+5. Prove free-tier resource limits, foreground Android acceptance, restart/resume, lease fencing, quotas, monitoring, escalation and stop controls. Keep background workers, recurring production schedules and Android background execution disabled until separately approved.
+6. Only after the preceding gates, commission bounded L3 departments. Treat L4 as a governed, owner-directed target rather than a current capability.
 
 ## 11. Completion rule
 
 A roadmap item is complete only when its required production or test environment, exact role/task/runtime scope, inputs, tools, persisted artifacts, independent verification, failure handling, security boundaries and acceptance checks are all documented and pass. A merge is not equivalent to deployment; a deployment is not equivalent to commissioning; a working synthetic workflow is not proof of live-source quality. Report each separately.
+
+
+
+## PR #501 — explicit claim-assessment boundary — 10 December 2026
+
+PR #501 is merged to `main` as `0cfe262ea65d814793e95fff74eb66eac784cacd`. Entity Core now attaches a Risk-recomputable, machine-readable claim assessment to each captured-value comparison scope. The status distinguishes single-source-only, matching-but-unverified values, cross-source value conflicts and within-source conflicts.
+
+The assessment does **not** claim that matching values are independent corroboration. Corroboration, publisher authenticity, document authorship, source independence, claim truth and content-reuse rights remain explicitly `not_assessed`. Publication and event chronology remains source-reported/unverified, while retrieval time is kept separate. Risk re-extracts the comparison and assessment, rejects tampered status fields and retains compatibility with previous PR #498 capture-lineage receipts.
+
+This improves evidence classification and accountability; it is not source authentication, legal reuse clearance, independent corroboration or a financial recommendation. PR-head GitHub Actions and CircleCI passed. Post-merge mainline GitHub Actions and CircleCI were still running when this checkpoint was recorded. No worker, trigger, permission, external-write or trading authority was activated.
+
+
+
+## PR #502 — Business Capability Layer accountability enforcement — 10 December 2026
+
+PR #502 is merged to `main` as `ce159f75f35a0fcfced0adce998a15a60779aced`. The shared Business Capability Layer now exposes a strict resolver for each runtime's unique work-unit/accountable-agent tuple. Node Agent Runtime checks the mapping before model inference; Browser Agent OS rechecks it at the local tool-execution authorization boundary. Missing or ambiguous mappings fail closed. Commander receives only an internal mission-coordination capability; Evolution receives only its distinct advisory learning-review assignment.
+
+This resolver enforces organizational accountability, not permission. It does not authorize models or tools, bypass runtime permissions, change Entity Core's registered-executor role checks, merge private memories or enable external actions. PR-head GitHub Actions and CircleCI passed; post-merge checks on the current main head are recorded as pending until complete.
+
+**Updated acceptance boundary:** this closes a bounded BCL accountability gap in Node and Browser; it does not establish general all-six-role L2, real-work department autonomy or recurring operation.
+
+
+## Owner claim-disposition acceptance boundary — 10 December 2026
+
+The owner-disposition workflow now exists independently in Node Agent OS, Browser Agent OS and Entity Core. Node uses its own SQLite ledger (PR #454); Browser Agent OS uses its own append-only IndexedDB ledger and Mission Control panel (PRs #462, #468 and #471); Entity Core uses its own current-account-checked, Risk-lineage-bound append-only service and owner panel in local IndexedDB (PRs #463, #466 and #477).
+
+These ledgers are not shared. Browser and Entity Core owner history is local to the current browser profile and is not synced across devices. Entity Core's positive owner-review browser acceptance exercises a synthetic authenticated session and synthetic evidence; this does not establish production Neon Auth acceptance. Node's SQLite ledger is owned by its runtime and must not be mistaken for a central account ledger.
+
+An owner disposition records a human review position only. It does not establish claim truth, source independence, publisher authenticity, document authorship, reuse rights or Quant approval. Those evidence dimensions remain independently assessed or not_assessed. Cross-device durability, account portability and any server-backed owner-history persistence require separate design, security review and acceptance; no cross-runtime ledger merge is authorized.
+
+## PR #505 — Entity Core BCL executable-handler accountability — 10 December 2026
+
+PR #505 extends the shared Business Capability Layer to the currently executable Entity Core handlers. The catalogue contains thirteen versioned business capabilities and now rejects duplicate runtime/work-unit assignments or more than one accountable owner for a work unit. Entity Core's executable owner-assistance, code-assistance and local task-history handlers have explicit Commander assignments; an unassigned future executable handler fails closed. This is organizational accountability only; runtime permissions and user-opt-in gates remain authoritative.
+
+
+## Mainline continuation checkpoint — PR #510 and PR #511 — 10 December 2026
+
+**Verified main commit:** `9e8664007cabd484b3ec48355a6d29a99eb0a365`.
+
+### PR #510 — Node Agent OS task-intake accountability [MERGED]
+
+PR #510 is merged as `824bc48b8179812a28b1521a0d3a397b41bc08a2`. Node Agent OS now applies the Business Capability Layer's runtime/work-unit/accountable-agent mapping before persisting root or delegated tasks. Role-appropriate defaults are explicit for Commander mission planning, Data Scout finance research, Quant financial calculation, Risk review and UX audit. Mismatched or unregistered work units fail closed; Evolution remains advisory and is not admitted to the ordinary specialist queue. The recurring-schedule dispatch path also validates the target specialist and work-unit mapping before creating a task.
+
+This is task ownership enforcement, not a grant of tool permission or proof of scheduled operation. Existing model/tool authorization, independent Risk review and owner approval remain in force. It does not activate recurring schedules, background workers or external actions.
+
+### PR #511 — publisher-declared attribution provenance [MERGED]
+
+PR #511 is merged as `9e8664007cabd484b3ec48355a6d29a99eb0a365`. Node and Browser source-capture paths now preserve bounded page-declared author/byline and publisher/site metadata where available. The values are normalized, deduplicated and bounded; missing metadata remains `not_reported`, while present metadata is labelled `self_declared_unverified`.
+
+This is provenance enrichment only. Page metadata does not authenticate a person, publisher, document or claim; it does not demonstrate editorial independence, source independence, claim truth or reuse rights. Search leads and excerpts remain subject to the existing source allowlist, Risk review and owner approval boundaries.
+
+**Validation note:** the original PR head's CircleCI check failed and its GitHub CI run was cancelled; the Browser smoke succeeded. The merged main commit subsequently passed the available DarkFinMo CI and CircleCI checks. The merge-commit check is the relevant mainline validation and must not be confused with a fully green original PR-head run.
+
+### PR #512 — invocation-bound workforce outcome metrics [MERGED]
+
+PR #512 merged to main as `12d32204fe9d52e51bfd010412c87aecb5d768f7`. It adds a bounded, read-only Node Agent OS performance sample that distinguishes completed deliverables from deliverables with the exact invocation-bound Risk receipt accepted by Commander closeout. It separately reports Risk review task completion, verifier invocations and passed/failed receipts, and flags bounded samples that may be truncated. Browser Agent OS and Entity Core still require separate source-owned adapters; their stores are not combined into a cross-runtime ledger.
+
+The first PR head failed one report-test assertion because the aggregate was read from the wrong response path; the test was corrected at head `143b3d26966639b23fadc5f2d019fc2955b9c75b`. Corrected exact-head GitHub Actions passed the full test/typecheck/build/server smoke/browser regression and isolated Function package workflows; CircleCI passed. Post-merge mainline GitHub Actions (including the 1,749-test/typecheck/build/server-smoke job and isolated Agent OS Function package) and CircleCI all passed on the exact merge commit. A passed task status alone is not counted as verified delivery. This metric proves task-to-review receipt lineage and integrity disposition, not claim truth, model quality or financial outcome quality.
+
+**Updated next implementation order:** (1) finish and validate invocation-bound outcome reporting; (2) add equivalent source-runtime-owned outcome projections for Browser Agent OS and Entity Core without merging private ledgers; (3) complete a real UX Intelligence news workflow that can consume only Data Scout work after exact child Risk verification; (4) qualify cross-device task/workspace reconstruction and host-loss recovery; (5) prove physical Android foreground acceptance and free-tier resource/restart limits; (6) only then consider owner-approved recurring L3 departments. The existing eight-phase roadmap and authority gates remain unchanged.
+
+
+## Mainline continuation checkpoint — PR #517 and PR #520 — 10 December 2026
+
+**Verified main commit:** `b970b665beb7a877bb24f0f8ff5d325708372ff3`. The three runtime-owned outcome reports now exist as separate read-only projections. This does not create a central mutable workforce ledger and does not replace Entity Core, Universal Agent Runtime, the six canonical roles, Model Centre or the finance-first product identity.
+
+### PR #517 — Browser Agent OS invocation-bound outcome reporting [MERGED]
+
+PR #517 is merged as `86cec1155bd1ab83541e660d734c9aee0680a41a`. Browser Agent OS now exposes a bounded `GET /performance/outcomes` projection from its own IndexedDB records. A deliverable counts as Risk-verified only when the exact completed target task/run/artifact and Risk reviewer task/run/artifact/tool invocation/terminal trace chain uniquely correlate and hashes/check dispositions match. The Mission Control display reports completed, verified and unverified deliverables, Risk task and receipt activity, ambiguous/invalid records and sampling truncation.
+
+The report excludes task identifiers, objectives, source text and private memory from its aggregate. Browser records are not pooled with Node or Entity Core. A Risk receipt establishes integrity/reviewer lineage only; it does not prove claim truth, publisher authenticity, source independence, reuse rights, investment merit or model quality.
+
+PR #517 exact-head DarkFinMo CI (including tests, typecheck, build, server smoke and browser regression), Android Companion, broader browser smoke and CircleCI passed. Post-merge GitHub Actions and CircleCI also passed on the exact merge commit.
+
+### PR #520 — Entity Core account-bound verified step outcomes [MERGED]
+
+PR #520 is merged as `b970b665beb7a877bb24f0f8ff5d325708372ff3`. Entity Core now exposes aggregate outcome reporting in its sidebar using only the currently authenticated account's canonical task ledger plus matching local Entity Core execution records. The join requires both canonical task ID and originating client task ID; canonical assignments, not local execution-plan claims, drive assigned-role counts. Canonical account tasks without a unique local browser execution context are reported separately.
+
+Risk-verified counts are **specialist-step-level**, not parent-task-level. The report requires the target step, target tool invocation/hash, Risk record, reviewer tool invocation/hash and a unique completed Risk reviewer step trace to match the same task/run/step/account chain. Missing, rejected, duplicate, malformed or mismatched receipts are not counted as verified. Guest tasks and other accounts are excluded.
+
+The Entity Core projection is bounded and aggregate-only. It reflects records in this browser profile and does not claim all-time or cross-device completeness. A passed Risk receipt does not establish source authenticity, source independence, factual/market-claim truth, investment merit or model quality.
+
+PR #520 exact-head validation passed DarkFinMo CI including typecheck, full test suite, production build, built-server smoke, full browser regression and isolated Agent OS Function package check; signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI also passed. Post-merge DarkFinMo CI, Android Companion, broader browser smoke and CircleCI all passed on exact merge commit `b970b665beb7a877bb24f0f8ff5d325708372ff3`.
+
+### Three-runtime measurement boundary
+
+- **Node Agent OS:** PR #512 measures invocation-bound verified deliverables from its SQLite-owned task/artifact/Risk receipt lineage.
+- **Browser Agent OS:** PR #517 measures invocation-bound verified deliverables from its IndexedDB-owned task/run/artifact/Risk receipt lineage.
+- **Entity Core:** PR #520 measures Risk-verified specialist steps from account-canonical-linked, browser-local execution records.
+
+These projections intentionally remain runtime-specific. Do not combine private ledgers, infer cross-device completeness, or treat an outcome count as factual truth or evidence of employee-level human-equivalent judgement.
+
+**Updated next implementation order:** complete the real UX Intelligence ↔ Data Scout verified-research workflow; expand permitted real L2 acceptance across all six roles and task types; qualify host/device loss and cross-device workspace reconstruction; validate Model Centre v4 and Evolution with eligible, settled cohorts; then assess owner-approved recurring departments. L3 and L4 remain uncommissioned.
+
+**Non-negotiable boundaries:** human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes, paid resources or production deployments. A role is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
+
+
+### PR #526 — read-only three-runtime workforce outcomes in Entity Core [MERGED]
+
+PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agent OS finance-only performance report, Browser Agent OS outcomes report and Entity Core's account-bound specialist-step report through separate read-only projections. It preserves each runtime's identity, generated time, sample size, measurement unit and bounded/unavailable warning; it does not pool the runtime databases, task content, private memories or raw evidence. The Node Android/Termux bridge exposes only the allowlisted bodyless GET for the Node report; Browser and Entity Core read their existing runtime-owned sources. Completed work remains distinct from Risk-verified work, and the panel does not treat a Risk receipt as proof of claim truth, source independence, publisher authenticity or investment merit.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
+
+### PR #526 — read-only three-runtime outcomes [MERGED]
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now provides an owner-facing read-only panel over the Node Agent OS performance report, Browser Agent OS outcomes and its own account-bound specialist-step report. The three projections preserve their runtime identity, timestamp, sample and persistence boundaries; private ledgers and task content are not pooled. Completed work is not conflated with Risk-verified work. The Android/Termux bridge to Node reporting is an allowlisted bodyless GET only. This supports operational visibility; it does not prove all-six-role L2, cross-device durability, factual truth or a shared mutable workforce ledger.
+
+Exact-head and post-merge DarkFinMo CI, browser regression, Android Companion and CircleCI passed.
+
+## PR #524 — staged UX Intelligence finance-news research — 10 December 2026
+
+PR #524 merged to `main` as `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`. It implements one bounded Node Agent OS operational workflow in which UX Intelligence delegates source acquisition to Data Scout, then creates a Risk Auditor review child for the exact completed Data Scout deliverable, and only then consumes the verified source package into a finance-news brief.
+
+The sequence is owner initiated and staged. The query is bounded and retained as task input; Data Scout must produce a persisted artifact and source facts; Risk must review that exact artifact; the parent yields/resumes at the child boundaries; and the UX consumption adapter rechecks the exact source-fact, retrieval-invocation, artifact-hash and Risk reviewer lineage. The Risk reviewer child is accepted only for the exact Data Scout sibling it reviewed. The legacy owner-supplied news triage path remains separate.
+
+This is a bounded operational workflow, not an autonomous department. Risk checks recorded source and execution integrity only. Search leads remain unverified; official-page captures remain uncorroborated publisher claims. Publisher authenticity, document authorship, source independence, claim truth, event-date semantics, reuse rights and investment merit are not inferred from a passing receipt. No financial recommendation or trading action is produced.
+
+**Post-merge validation:** [DarkFinMo CI](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed the full typecheck/test/build/server/browser sequence and isolated Agent OS Function package checks; [CircleCI](https://app.circleci.com/workflow/03640279-b8bb-4d34-9097-6251fbe112d8/job/704e70ae-51e2-4eef-8c17-c31383c8d869) passed on the merge checkpoint.
+
+**Updated maturity:** L1 remains substantially present. L2 has improved for selected job/runtime combinations, including this specific Node Agent OS workflow, but broad all-six-role/all-task/all-runtime operational acceptance remains open. L3 and L4 remain uncommissioned. Next priorities are real-work L2 coverage and negative/recovery tests across all six roles, cross-device/host-loss recovery, Model Centre v4 settled-cohort validation, and free-tier quota/budget/stop-control acceptance. The owner remains final authority; no autonomous real-money trading, paper trading, paid always-on worker dependency or unapproved external action is introduced.
+
+
+## Browser Agent OS Digital Workforce acceptance — PR #531 — 10 December 2026
+
+PR #531 is merged to main as `c6998febf9f04257050e8d2c79c6783721b89f12`. Browser Agent OS now supports one bounded manual UX Intelligence public-news job that delegates exact source acquisition to Data Scout, waits for an independent Risk Auditor review of that exact child, and resumes UX consumption only when the persisted artifact/evidence/invocation/reviewer receipt lineage matches and passes. The flow uses the existing Browser task/checkpoint lifecycle, fixed same-origin free search/page-reader adapters, an approved finance/news allowlist and the existing canonical UX news tool binding.
+
+This acceptance is bounded to that specific job. Search results and page extracts remain unverified; publication and retrieval times stay distinct; event dates are not inferred. Risk establishes execution and evidence integrity only, not source authenticity, factual truth, source independence or investment merit. The path is owner-initiated and manual-only: it does not enable a recurring worker, paid API, external write, financial transaction or trading permission.
+
+Together with PR #524, the staged Node path now has a corresponding Browser Agent OS implementation. PR #529 adds a Node local Model Centre end-to-end regression test for the staged flow. This raises selected-job L2 evidence but does not complete all-six-role L2, cross-device recovery, Model Centre v4 quality validation or Evolution's causal improvement requirement. L3 and L4 remain uncommissioned.
+
+**Authority remains unchanged:** the owner is final decision-maker; Entity Core, Universal Agent Runtime, six specialist identities and Model Centre remain distinct architectural components; no autonomous real-money trading, no paper trading, no paid always-on worker dependency, no self-granted permissions and no unapproved production deployment.
+
+
+## PR #533 — six-role Model Centre identity provenance — 10 December 2026
+
+PR #533 merged as `5f51972d85f5f6a60b55b54c1bbde1f3ed0fab2a`. Entity Core acceptance now exercises a scoped Model Centre inference through each of the six canonical roles and binds each call to the exact Entity Core runtime, role, authenticated account, task, execution run, step and selected provider. Handlers do not receive provider mutation or model recommendation controls. Evolution remains advisory and does not receive ordinary task/tool, trading, deployment or permission-management authority.
+
+This validates identity and invocation lineage in the deterministic harness; it is not proof of factual reasoning, model quality, forecast calibration or broad all-work-unit L2. PR-head GitHub Actions [48584317263](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48584317263), CircleCI and post-merge GitHub Actions [48585197576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585197576)/CircleCI passed.
+
+## PR #534 — reauthorize Entity Core model inference at call time — 10 December 2026
+
+PR #534 merged as `5538314b82d51c39534bb8ebfcd03add376cf50b`. Before each buffered or streaming Model Centre call, Entity Core now re-checks the current role status and the original Core execution authorization. A role paused or permission revoked after its task begins cannot start another model call. The runtime keeps the same selected-provider and task/run/step/account bindings and records a rejected inference attempt as failed.
+
+PR-head Actions [48585582481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585582481), Browser/account-isolation [48585589562](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585589562), CircleCI, and post-merge Actions [48586483453](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483453)/[48586483435](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483435) plus CircleCI passed.
+
+**Maturity boundary:** the two PRs improve invocation provenance and the live authorization boundary; they do not confer new permissions or establish model quality, cross-device continuity, or all-six-role/all-work-unit L2.
+
+## 11 December 2026 — operational acceptance checkpoint
+
+PR #535 is merged as `e55c39abe15965bd01b9292a9b0da84894918c09`. Browser Agent OS now supports an owner-opted-in, foreground-only automatic news workflow that retains the verified UX Intelligence → Data Scout → Risk Auditor → UX Intelligence handoff. The exact merge commit passed GitHub CI, Browser smoke and CircleCI. This is a bounded lifecycle improvement, not an always-on news department.
+
+The architectural foundation remains in place: Entity Core is central command; the Universal Agent Runtime provides execution and coordination; the six specialist roles remain distinct; Model Centre remains provider/model abstraction; and the Business Capability Layer maps runtime work units to accountable agents without granting permissions. Node, Browser Agent OS and Entity Core continue to own separate task, invocation, workspace and evidence stores.
+
+**Maturity statement:** L1 assisted capability is substantially present. L2 is accepted for selected source-research, quantitative, Risk-review, UX/news, repository/service/document-review and coordination workflows, but not for every BCL work-unit tuple in every runtime. Evolution remains advisory and owner-initiated. L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
+
+**Remaining commissioning requirements:** broaden exact work-unit execution and independent outcome verification; demonstrate host/device-loss recovery and cross-device state portability; qualify Model Centre v4 with real settled cohorts and workload-specific standard/complex benchmarks; measure Evolution improvements independently; and demonstrate free-tier budgets, quotas, pause/stop, bounded retries, lease fencing, monitoring and restart/resume before recurring departments are considered.
+
+The owner remains final authority. No autonomous real-money trading, paper trading, self-granted permission, unapproved external write, security change, paid always-on dependency or unapproved production deployment is authorized by this checkpoint. The operational rule remains: an agent counts as operational only for work it actually executes, verifies and evidences.

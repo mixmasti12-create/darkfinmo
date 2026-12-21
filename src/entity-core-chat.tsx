@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
-import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
+import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
+import type { EntityDocumentAnalysis } from "./entity-core-documents";
+import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
@@ -12,17 +15,23 @@ import {
   type EntityCapabilityCheckpointQuantitativeSynthesis,
 } from "./autonomous-entity-core";
 import {
-  loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
+  loadEntityState, loadEntityAgentOperationalState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
   listEntityModelInvocations,
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
+  listEntityCoreTaskBenchmarkReceipts,
+  recordEntityCoreTaskBenchmarkReceipt,
 } from "./autonomous-entity-store";
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
+import { createBrowserModelPreflight } from "./browser-model-preflight.mjs";
+import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
+import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -31,6 +40,12 @@ import {
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import {
+  filterEntityCoreAgentWorkspaces,
+  filterEntityCoreTaskTraceByAccount,
+  filterEntityCoreTasksByAccount,
+  normalizeEntityCoreAccountScope,
+} from "./entity-core-account-scope.mjs";
+import {
   detectEntityConnectorIntent,
   getEntityConnectorAvailability,
   runEntityConnectorRead,
@@ -38,24 +53,28 @@ import {
   runEntityRenderReadOnly,
   type EntityConnectorReadResult,
 } from "./entity-chat-connectors";
-import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+
 import {
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
-import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
+
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
-import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
+import {
+  hashTaskBenchmarkArtifact,
+  TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+} from "../agent-os/task-benchmark-receipt-contract.mjs";
+import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact } from "./entity-core-evolution-presentation.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
   correlateBrowserAgentMissionReceipts,
   createEntityCoreMissionTerminalReceipt,
 } from "./entity-core-handoff-receipt-correlation.mjs";
-import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
-import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import type { EntityCoreSpecialistRuntimeBridgeOptions } from "./entity-core-specialist-runtime-bridge.mjs";
+import { isEntityCoreInstrumentResearchRequest } from "./entity-core-instrument-request.mjs";
+
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
   createBrowserWebLLMProvider,
@@ -63,6 +82,7 @@ import {
   createLocalAgentOSModelProvider,
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+
 import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
@@ -73,25 +93,23 @@ import {
   claimCanonicalEntityCoreTaskExecution,
   renewCanonicalEntityCoreTaskExecutionClaim,
   releaseCanonicalEntityCoreTaskExecutionClaim,
+  readCanonicalEntityCoreTaskRecoveryBundle,
 } from "./entity-core-task-ledger.ts";
-import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
+import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
-import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
+
+import type { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import {
-  createEntityCoreQuantitativeReviewMaterial,
-  reviewEntityCoreQuantitativeOutput,
-} from "./entity-core-quantitative-review.mjs";
-import {
-  assessEntityCoreQuantSourceCandidates,
-  createEntityCoreQuantSourceSensitivity,
-  reviewEntityCoreQuantSourceSensitivity,
-  sanitizeEntityCoreCapturedPageExcerpt,
-  sha256EntityCoreSourceText,
-} from "./entity-core-quant-source-candidates.mjs";
+  ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+} from "./entity-core-quant-benchmark-contract.mjs";
 import type {
   EntityCoreQuantSourceCandidateReview,
   EntityCoreQuantSourceSensitivity,
 } from "./entity-core-quant-source-candidates.mjs";
+import type { EntityCoreSourceDiversity } from "./entity-core-source-diversity.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -100,27 +118,19 @@ import {
   createQuantStrategistSynthesisRequest,
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
-import { reviewFirstPartyExperience } from "./entity-core-experience-review";
-import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
-import {
-  buildEntityCoreConnectorReportText,
-  createEntityCoreConnectorEvidenceManifest,
-  verifyEntityCoreConnectorReport,
-} from "./entity-core-connector-report-audit.mjs";
+import type { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import type { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
+import type { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
 import type {
   EntityCoreConnectorEvidenceManifest,
   EntityCoreConnectorProvider,
+  verifyEntityCoreConnectorReport,
 } from "./entity-core-connector-report-audit.mjs";
-import {
-  buildEntityCoreLocalDocumentReportText,
-  createEntityCoreLocalDocumentManifest,
+import type {
+  EntityCoreLocalDocumentManifestEntry,
   verifyEntityCoreLocalDocumentReport,
 } from "./entity-core-local-document-report-audit.mjs";
-import type { EntityCoreLocalDocumentManifestEntry } from "./entity-core-local-document-report-audit.mjs";
-import {
-  buildEntityCorePublicResearchReportText,
-  verifyEntityCorePublicResearchReport,
-} from "./entity-core-public-research-report-audit.mjs";
+import type { verifyEntityCorePublicResearchReport } from "./entity-core-public-research-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -211,6 +221,7 @@ const ENTITY_TASK_CANONICAL_STATUS: Record<string, string> = {
   completed: "completed",
   failed: "failed",
   interrupted: "interrupted",
+  cancelled: "cancelled",
 };
 const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
   created: "task_created",
@@ -221,6 +232,7 @@ const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
   completed: "task_completed",
   failed: "task_failed",
   interrupted: "task_interrupted",
+  cancelled: "task_cancelled",
 };
 
 const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
@@ -334,7 +346,12 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "task-history": 60,
   "ux-review": 60,
   "model-synthesis": 70,
-  "chat-result-saved": 80,
+  // Reserve the final Finance & News milestones beyond generic stage-90 work so
+  // the 32-checkpoint cap cannot evict the owner's published deliverable receipt.
+  "finance-report-ux-review": 100,
+  "commander-report-risk-review": 110,
+  "finance-report-published": 120,
+  "chat-result-saved": 130,
 };
 
 function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocumentAnalysis[]): string {
@@ -365,18 +382,26 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         const result = await model.generate(messages, {
           temperature: options.temperature,
           maxTokens: options.maxTokens,
-          system: "entity-core",
+          system: options.system === "agent-os" ? "agent-os" : "entity-core",
         });
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId,
+          modelAttestation: result.modelAttestation,
+        };
       },
       generateStreaming: async (messages, options, onPartialText) => {
         const model = await loadEntityBrowserModelKernel();
         const result = await model.generateStreaming(messages, {
           temperature: options.temperature,
           maxTokens: options.maxTokens,
-          system: "entity-core",
+          system: options.system === "agent-os" ? "agent-os" : "entity-core",
         }, onPartialText);
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId,
+          modelAttestation: result.modelAttestation,
+        };
       },
     }),
     createLocalAgentOSModelProvider({
@@ -459,6 +484,7 @@ const CODE_ASSISTANCE_SYSTEM_PROMPT = [
 type ModelReply = { answer: string; needs: string[]; followUpQuestion: string };
 type ResearchResponse = {
   sources: EntityChatSource[];
+  sourceDiversity?: EntityCoreSourceDiversity;
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
@@ -554,18 +580,43 @@ function parseModelReply(raw: string): ModelReply {
   if (!text) throw new Error("The local model returned an empty response.");
   return { answer: text, needs: [], followUpQuestion: "" };
 }
-async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise<ResearchResponse> {
+function createForwardedResearchAbortController(parentSignal?: AbortSignal) {
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(
+    parentSignal?.reason ?? new Error("Parent task cancelled public research."),
+  );
+  if (parentSignal?.aborted) abortFromParent();
+  else parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  return {
+    controller,
+    cleanup: () => parentSignal?.removeEventListener("abort", abortFromParent),
+  };
+}
+
+async function retrievePublicResearchPages(
+  sources: EntityChatSource[],
+  parentSignal?: AbortSignal,
+): Promise<ResearchResponse> {
   if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
   const pageWarnings: string[] = [];
   for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
+    const linkedAbort = createForwardedResearchAbortController(parentSignal);
     try {
-      const pageResponse = await fetch("/api/v1/research/page", {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ url: source.url }),
+      const { pageResponse, pageBody } = await runWithTimeout(async () => {
+        const pageResponse = await fetch("/api/v1/research/page", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ url: source.url }),
+          signal: linkedAbort.controller.signal,
+        });
+        const pageBody: unknown = await pageResponse.json().catch(() => null);
+        return { pageResponse, pageBody };
+      }, {
+        timeoutMs: 15_000,
+        errorMessage: "Public source page retrieval timed out after 15 seconds.",
+        onTimeout: () => linkedAbort.controller.abort(),
       });
-      const pageBody: unknown = await pageResponse.json().catch(() => null);
       if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
         const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
           ? (pageBody as Record<string, unknown>).message
@@ -600,12 +651,16 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageCanonicalUrl = pageCanonicalUrl;
       source.pageCanonicalUrlStatus = !canonicalUrlDeclared ? "not_reported"
         : pageCanonicalUrl ? "declared_unverified" : "declared_unusable";
-      const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
+      const { sanitizeEntityCoreCapturedPageExcerpt } = await import("./entity-core-quant-source-candidates.mjs");
+       const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
       source.pageExcerpt = pageExcerpt;
       source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
     } catch (caught) {
+      if (parentSignal?.aborted) throw caught;
       pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
+    } finally {
+      linkedAbort.cleanup();
     }
   }
   const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
@@ -619,12 +674,27 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
   };
 }
 
-async function runPublicResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 25_000,
+      errorMessage: "Entity Core public research timed out after 25 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
+    });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
@@ -654,7 +724,7 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
       pageStatus: "search-snippet-only",
     }];
   });
-  const result = await retrievePublicResearchPages(sources);
+  const result = await retrievePublicResearchPages(sources, parentSignal);
   return {
     ...result,
     warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
@@ -662,12 +732,27 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
   };
 }
 
-async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+async function runStockIntelligenceResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 45_000,
+      errorMessage: "Entity Core financial research timed out after 45 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
+    });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
   }
@@ -678,6 +763,14 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
   const retrievedAt = typeof research.retrievedAt === "string" && Number.isFinite(Date.parse(research.retrievedAt))
     ? new Date(research.retrievedAt).toISOString()
     : null;
+  const resolution = recordForResearch(data.resolution);
+  const resolvedInstrument = recordForResearch(resolution?.instrument);
+  const resolvedEntityName = textValueForResearch(resolvedInstrument?.name, 120);
+  // This is reference metadata only. The candidate extractor will accept it
+  // solely when the exact company alias appears in the hash-matched page text.
+  const entityContextHint = resolvedEntityName
+    && /\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC)$/i.test(resolvedEntityName)
+    ? resolvedEntityName : null;
   const rows = Array.isArray(research.results) ? research.results.slice(0, MAX_RESEARCH_SOURCES) : [];
   const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || !retrievedAt) return [];
@@ -700,10 +793,11 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
       pagePublishedAt: null,
       pageRetrievedAt: null,
       pageExcerpt: null,
+      ...(entityContextHint ? { entityContextHint } : {}),
       pageStatus: "search-snippet-only",
     }];
   });
-  const pageResult = await retrievePublicResearchPages(sources);
+  const pageResult = await retrievePublicResearchPages(sources, parentSignal);
   const searchError = recordForResearch(research.error);
   const warningParts = [
     pageResult.warning,
@@ -711,11 +805,15 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     textValueForResearch(research.warning, 220),
     rows.length && !retrievedAt ? "Instrument search results were omitted because the provider did not return a valid retrieval timestamp." : "",
   ].filter(Boolean);
+  const { summarizeInstrumentIntelligence } = await import("./entity-core-finance-summary");
   return {
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
-    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial(data, sources.length),
+    quantitativeReviewMaterial: await (async () => {
+      const { createEntityCoreQuantitativeReviewMaterial } = await import("./entity-core-quantitative-review.mjs");
+      return createEntityCoreQuantitativeReviewMaterial(data, sources.length);
+    })(),
   };
 }
 
@@ -737,20 +835,38 @@ function requestsCommanderHandoff(query: string): boolean {
     || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
     || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
 }
-function buildFinanceResearchAnswer(
+async function buildFinanceResearchAnswer(
   query: string,
   research: ResearchResponse,
   quantitativeReviewSummary?: string | null,
-): string {
+): Promise<string> {
   const sections = [
     "Finance & News research report",
     "",
     "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
     "",
+    "Page capture coverage (not source verification)",
+    (() => {
+      const rows = research.sources.slice(0, MAX_RESEARCH_SOURCES);
+      const retrieved = research.sourceDiversity?.retrievedPageCount
+        ?? rows.filter((source) => source.pageStatus === "retrieved-unverified").length;
+      const snippets = research.sourceDiversity?.snippetOnlyCount
+        ?? rows.filter((source) => source.pageStatus === "search-snippet-only").length;
+      const unclassified = research.sourceDiversity?.unclassifiedCount
+        ?? Math.max(0, rows.length - retrieved - snippets);
+      return retrieved + " source page(s) were retrieved but remain unverified; "
+        + snippets + " source lead(s) remained search-snippet-only; "
+        + unclassified + " source(s) have no classified page-capture status.";
+    })(),
+    "Retrieving page text does not independently verify its claims, publisher, authorship, source independence or reuse rights.",
+    "",
     research.analysis
       ? "Instrument and quantitative status\n" + research.analysis
       : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
   ];
+  const { formatEntityCoreSourceDiversitySummary } = await import("./entity-core-source-diversity.mjs");
+  const sourceIdentitySummary = formatEntityCoreSourceDiversitySummary(research.sourceDiversity);
+  if (sourceIdentitySummary) sections.push("", sourceIdentitySummary);
   if (research.dataScoutSynthesis?.status === "completed" && research.dataScoutSynthesis.reportText) {
     sections.push("", "Data Scout local-model synthesis", research.dataScoutSynthesis.reportText);
   } else if (research.dataScoutSynthesis?.status === "not_available") {
@@ -781,11 +897,66 @@ function buildFinanceResearchAnswer(
         (index + 1) + ". " + group.entityLabel + " / " + group.metricKey + " / " + group.reportingPeriodKey
         + " (" + group.unitKey + "): " + group.status
         + "; " + group.sourceCount + " distinct URL(s), " + group.distinctHostCount + " hostname(s)"
-        + "; normalized values: " + group.values.join(", ")),
+        + (sourceComparison.identityRegistryVersion === 1
+          ? "; " + group.registeredIdentityCount + " registered domain identity/identities; "
+            + group.unregisteredHostCount + " unregistered hostname(s)"
+          : "")
+        + "; normalized values: " + group.values.join(", ")
+        + (group.claimAssessment
+          ? "; claim-level assessment: " + group.claimAssessment.status
+            + "; corroboration status: not assessed (publisher authenticity, document authorship, source independence, claim truth and reuse rights remain unassessed)"
+          : "")),
       ...sourceComparison.groups.flatMap((group, groupIndex) => group.sources.map((source) =>
         "Scope " + (groupIndex + 1) + " source: " + source.sourceUrl
+        + (sourceComparison.identityRegistryVersion === 1
+          ? source.registeredDomainIdentity
+            ? " — registry label: " + source.registeredDomainIdentity.canonicalName
+              + " (" + source.registeredDomainIdentity.category + "; " + source.registeredDomainIdentity.domain + ")"
+            : " — no registered domain identity"
+          : "")
         + " — candidate value(s): " + source.normalizedValues.join(", "))),
+      ...(sourceComparison.captureLineageVersion === 1
+        ? sourceComparison.groups.flatMap((group, groupIndex) => group.sources.flatMap((source) =>
+          (source.sourceIndices ?? []).flatMap((sourceIndex) => {
+            const lineage = research.quantSourceCandidateReview?.sourceDateLineage
+              ?.find((item) => item.sourceIndex === sourceIndex);
+            if (!lineage) return [
+              "Scope " + (groupIndex + 1) + " capture " + (sourceIndex + 1)
+                + ": associated Risk-verified chronology record is unavailable; do not infer dates or reuse rights.",
+            ];
+            const dateLabel = (value: string | null, status: string) => value
+              ?? (status === "not_reported" ? "not reported" : "unparseable");
+            const eventDateText = lineage.eventDateStatus === "reported_unverified"
+              ? "Event date (source-reported, unverified; explicit event phrase): " + lineage.eventDate
+                + " · supporting sentence SHA-256: " + lineage.eventDateEvidenceHash
+              : lineage.eventDateStatus === "ambiguous"
+                ? "Event date: multiple explicit event-date phrases were found; no date was selected."
+                : lineage.eventDateStatus === "unparseable"
+                  ? "Event date: an explicit event-date phrase was found but could not be parsed; no date was selected."
+                  : "Event date: not extracted; publication dates and fiscal reporting periods are not used as substitutes.";
+            const sourceTitle = research.sources[sourceIndex]?.title ?? "source title unavailable";
+            return [
+              "Scope " + (groupIndex + 1) + " capture " + (sourceIndex + 1) + " title: " + sourceTitle,
+              "Capture excerpt SHA-256: " + (lineage.sourcePageHash ?? "unavailable"),
+              "Original source URL: " + lineage.sourceUrl,
+              "Search-provider publication date (unverified): "
+                + dateLabel(lineage.searchProviderPublicationDate, lineage.searchProviderPublicationDateStatus),
+              "Publisher-page publication metadata (unverified): "
+                + dateLabel(lineage.publisherPagePublicationDate, lineage.publisherPagePublicationDateStatus),
+              "Page retrieval timestamp: "
+                + dateLabel(lineage.retrievalTimestamp, lineage.retrievalTimestampStatus),
+              "Resolved page URL (unverified): " + (lineage.pageFinalUrl ?? lineage.pageFinalUrlStatus),
+              "Publisher-declared canonical URL (unverified): "
+                + (lineage.pageCanonicalUrl ?? lineage.pageCanonicalUrlStatus),
+              eventDateText,
+              "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
+            ];
+          })))
+        : []),
       "Matching values do not establish factual truth or independent corroboration. Different URLs or hostnames do not prove separate publisher ownership or editorial independence.",
+      ...(sourceComparison.identityRegistryVersion === 1
+        ? ["Registered domain identities are curated hostname labels only. They do not authenticate a publisher, document, beneficial owner or editorial relationship."]
+        : []),
       sourceComparison.coverageLimited ? "Comparison coverage is partial: the three-candidate extraction limit was reached." : "",
     );
   }
@@ -808,11 +979,19 @@ function buildFinanceResearchAnswer(
         ];
         const dateLabel = (value: string | null, status: string) => value
           ?? (status === "not_reported" ? "not reported" : "unparseable");
+        const eventDateText = lineage.eventDateStatus === "reported_unverified"
+          ? "Event date (source-reported, unverified; explicit event phrase): " + lineage.eventDate
+            + " · supporting sentence SHA-256: " + lineage.eventDateEvidenceHash
+          : lineage.eventDateStatus === "ambiguous"
+            ? "Event date: multiple explicit event-date phrases were found; no date was selected."
+            : lineage.eventDateStatus === "unparseable"
+              ? "Event date: an explicit event-date phrase was found but could not be parsed; no date was selected."
+              : "Event date: not extracted; publication dates and fiscal reporting periods are not used as substitutes.";
         return [
           "Search-provider publication date (unverified): " + dateLabel(lineage.searchProviderPublicationDate, lineage.searchProviderPublicationDateStatus),
           "Publisher-page publication metadata (unverified): " + dateLabel(lineage.publisherPagePublicationDate, lineage.publisherPagePublicationDateStatus),
           "Page retrieval timestamp: " + dateLabel(lineage.retrievalTimestamp, lineage.retrievalTimestampStatus),
-          "Event date: not extracted; not inferred from publication dates or the fiscal reporting period.",
+          eventDateText,
           "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
         ];
       })(),
@@ -867,12 +1046,27 @@ function buildFinanceResearchAnswer(
   );
   return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
-async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const linkedAbort = createForwardedResearchAbortController(parentSignal);
+  let searchResult: { response: Response; body: unknown };
+  try {
+    searchResult = await runWithTimeout(async () => {
+      const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: linkedAbort.controller.signal,
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return { response, body };
+    }, {
+      timeoutMs: 25_000,
+      errorMessage: "World Bank research timed out after 25 seconds.",
+      onTimeout: () => linkedAbort.controller.abort(),
+    });
+  } finally {
+    linkedAbort.cleanup();
+  }
+  const { response, body } = searchResult;
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("World Bank macro data returned HTTP " + response.status + ".");
   }
@@ -1127,7 +1321,12 @@ const LINKED_MISSION_TERMINAL_STATUSES = new Set([
 ]);
 
 function isEntityCoreEvolutionReviewAvailable(task: EntityTaskRecord): boolean {
-  if (["completed", "failed", "interrupted"].includes(task.status)) return true;
+  if (task.status === "completed" && (task.linkedMissionId || task.coordinationMessageId)) {
+    return Boolean(task.linkedMissionId && task.coordinationMessageId
+      && task.linkedMissionProgress?.terminalReceipt
+      && task.linkedMissionProgress?.receiptSummary?.closeoutAssessment?.ready === true);
+  }
+  if (["completed", "failed", "interrupted", "cancelled"].includes(task.status)) return true;
   const progress = task.linkedMissionProgress;
   return task.status === "delegated"
     && Boolean(task.linkedMissionId && task.coordinationMessageId && progress)
@@ -1140,8 +1339,11 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
   snapshot: Record<string, unknown>;
   fingerprint: string;
 }> {
-  if (task.status !== "delegated" || !task.linkedMissionId || !task.coordinationMessageId) {
-    throw new Error("A delegated Entity Core task with an accepted mission and coordination link is required.");
+  const delegatedSourceTask = task.status === "delegated";
+  const completedLinkedSourceTask = task.status === "completed"
+    && Boolean(task.linkedMissionId && task.coordinationMessageId && task.linkedMissionProgress?.terminalReceipt);
+  if ((!delegatedSourceTask && !completedLinkedSourceTask) || !task.linkedMissionId || !task.coordinationMessageId) {
+    throw new Error("A delegated task or a terminal-receipt-backed completed Entity Core task with an accepted mission link is required.");
   }
   const client = getBrowserAgentOSClient();
   await client.health();
@@ -1168,6 +1370,10 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
   if (missionTasks.some((item) => !LINKED_MISSION_TERMINAL_STATUSES.has(String(item.status ?? "")))) {
     throw new Error("The linked Finance mission still has queued, active or unfinished specialist tasks.");
   }
+  if (completedLinkedSourceTask && (!["running", "completed"].includes(String(mission.status)) || mission.scope !== "finance_only"
+    || missionTasks.some((item) => item.status !== "completed"))) {
+    throw new Error("The completed Entity Core handoff requires a closeout-eligible finance-only mission with no failed specialist tasks.");
+  }
   const encodedMissionId = encodeURIComponent(mission.missionId);
   const [runResult, traceResult, evidenceResult, calculationResult, artifactResult, verificationResult, vetoResult] = await Promise.all([
     client.request<{ runs: Array<Record<string, unknown>> }>("/runs?limit=100"),
@@ -1184,6 +1390,7 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
     mission: {
       missionId: mission.missionId,
       status: mission.status ?? "unknown",
+      scope: mission.scope ?? null,
       objective: mission.objective ?? "",
       sourceEntityTaskId: mission.sourceEntityTaskId,
       sourceCoordinationMessageId: mission.sourceCoordinationMessageId,
@@ -1475,6 +1682,8 @@ export function EntityCoreChat() {
   const [files, setFiles] = useState<EntityDocumentAnalysis[]>([]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cancellableTaskId, setCancellableTaskId] = useState<string | null>(null);
+  const [cancellationPending, setCancellationPending] = useState(false);
   const submitInFlightRef = useRef(false);
   const [streamingText, setStreamingText] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -1504,6 +1713,13 @@ export function EntityCoreChat() {
   const evolutionReviewInFlightRef = useRef<string | null>(null);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [taskRecoveryBundle, setTaskRecoveryBundle] = useState<EntityCoreTaskRecoveryBundle | null>(null);
+  const [taskRecoveryLoadingId, setTaskRecoveryLoadingId] = useState<string | null>(null);
+  const [taskRecoveryNotice, setTaskRecoveryNotice] = useState("");
+  const [entityOutcomeReport, setEntityOutcomeReport] = useState<EntityCoreOutcomeReportResult | null>(null);
+  const entityOutcomeRefreshGenerationRef = useRef(0);
+  const canonicalOutcomeTasksRef = useRef<EntityCoreTaskRecord[] | null>(null);
+  const canonicalOutcomeAccountIdRef = useRef<string | null>(null);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
   const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
@@ -1517,13 +1733,78 @@ export function EntityCoreChat() {
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
+  const activeEntityCoreAccountIdRef = useRef<string | null | undefined>(undefined);
   const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const taskRecoveryGenerationRef = useRef(0);
+  const entityOutcomeRefreshSequenceRef = useRef(0);
   const canonicalExecutionClaimsRef = useRef(new Map<string, { claimantId: string; generation: number; accountId: string }>());
   const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const canonicalTaskSyncDisabledRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
+  const activeTaskCancellationRef = useRef<(() => Promise<unknown>) | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    let accountScopeRequest = 0;
+    const applyAccountScope = (value: unknown) => {
+      const accountId = normalizeEntityCoreAccountScope(value);
+      activeEntityCoreAccountIdRef.current = accountId;
+      const state = entityStateRef.current;
+      setEntityTasks(filterEntityCoreTasksByAccount(state?.tasks, accountId));
+      setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state?.taskTrace, state?.tasks, accountId));
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(state?.agentWorkspaces, accountId));
+    };
+    const refreshAccountScope = async () => {
+      const requestId = ++accountScopeRequest;
+      if (!authConfigured || !neonClient) {
+        if (mounted && requestId === accountScopeRequest) applyAccountScope(null);
+        return;
+      }
+      try {
+        const session = await neonClient.auth.getSession();
+        if (!mounted || requestId !== accountScopeRequest) return;
+        applyAccountScope(session.error ? "" : session.data?.user?.id ?? null);
+      } catch {
+        if (mounted && requestId === accountScopeRequest) applyAccountScope("");
+      }
+    };
+    const onForeground = () => {
+      if (document.visibilityState === "visible") void refreshAccountScope();
+    };
+
+    // The configured Neon client exposes getSession, not a Supabase-style
+    // onAuthStateChange subscription. Refresh on foreground and cross-tab
+    // storage signals so account switches immediately clear stale local views.
+    void refreshAccountScope();
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("focus", onForeground);
+    window.addEventListener("storage", onForeground);
+
+    return () => {
+      mounted = false;
+      accountScopeRequest += 1;
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("focus", onForeground);
+      window.removeEventListener("storage", onForeground);
+    };
+  }, []);
+
+  const requestActiveTaskCancellation = useCallback(async () => {
+    const requestCancellation = activeTaskCancellationRef.current;
+    if (!requestCancellation || cancellationPending) return;
+    setCancellationPending(true);
+    setError("");
+    setStreamingText("Cancellation requested. The active step is settling; no later step will start.");
+    try {
+      await requestCancellation();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Entity Core could not confirm task cancellation.");
+    } finally {
+      setCancellationPending(false);
+    }
+  }, [cancellationPending]);
 
   const speechSupported = typeof window !== "undefined"
     && "speechSynthesis" in window
@@ -1849,24 +2130,90 @@ export function EntityCoreChat() {
     setFiles([]);
   }, [setCurrent]);
 
+  const refreshEntityOutcomeReport = useCallback(async (stateOverride?: EntityState | null) => {
+    const generation = ++entityOutcomeRefreshGenerationRef.current;
+    const setUnavailable = (reason: "signed_in_account_required" | "entity_state_unavailable" | "canonical_task_ledger_unavailable") => {
+      if (generation === entityOutcomeRefreshGenerationRef.current) {
+        setEntityOutcomeReport({ status: "unavailable", reason });
+      }
+    };
+    if (!authConfigured || !neonClient) {
+      setUnavailable("signed_in_account_required");
+      return;
+    }
+    try {
+      const sessionResult = await neonClient.auth.getSession();
+      const accountId = sessionResult.data?.user?.id;
+      if (sessionResult.error || typeof accountId !== "string" || !accountId) {
+        setUnavailable("signed_in_account_required");
+        return;
+      }
+      const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
+      const localCanonicalIds = new Set((state?.tasks ?? []).slice(-80)
+        .filter(task => typeof task.canonicalTaskId === "string"
+          && typeof task.canonicalAccountId === "string"
+          && task.canonicalAccountId.toLowerCase() === accountId.toLowerCase())
+        .map(task => task.canonicalTaskId as string));
+      let canonicalTasks = canonicalOutcomeAccountIdRef.current?.toLowerCase() === accountId.toLowerCase()
+        ? canonicalOutcomeTasksRef.current
+        : null;
+      const cacheCoversLocalTasks = Boolean(canonicalTasks)
+        && [...localCanonicalIds].every(taskId => canonicalTasks?.some(task => task.taskId === taskId));
+      if (!canonicalTasks || !cacheCoversLocalTasks) {
+        const canonicalResult = await listCanonicalEntityCoreTasks(100);
+        if (canonicalResult.status !== "listed"
+          || canonicalResult.accountId.toLowerCase() !== accountId.toLowerCase()) {
+          setUnavailable("canonical_task_ledger_unavailable");
+          return;
+        }
+        canonicalTasks = canonicalResult.tasks ?? [];
+        canonicalOutcomeTasksRef.current = canonicalTasks;
+        canonicalOutcomeAccountIdRef.current = canonicalResult.accountId;
+      }
+      const currentSession = await neonClient.auth.getSession();
+      const currentAccountId = currentSession.data?.user?.id;
+      if (generation !== entityOutcomeRefreshGenerationRef.current) return;
+      if (currentSession.error || typeof currentAccountId !== "string"
+        || currentAccountId.toLowerCase() !== accountId.toLowerCase()) {
+        setUnavailable("signed_in_account_required");
+        return;
+      }
+      setEntityOutcomeReport(createEntityCoreOutcomeReport({
+        state,
+        accountId,
+        canonicalTasks,
+        now: new Date(),
+      }));
+    } catch {
+      setUnavailable("entity_state_unavailable");
+    }
+  }, []);
   const refreshCanonicalTaskLedger = useCallback(async () => {
     setLoadingAccountTasks(true);
     try {
-      const result = await listCanonicalEntityCoreTasks(20);
+      const result = await listCanonicalEntityCoreTasks(100);
       if (result.status === "listed") {
         const tasks = result.tasks ?? [];
+        canonicalOutcomeTasksRef.current = tasks;
+        canonicalOutcomeAccountIdRef.current = result.accountId;
         setAccountTasks(tasks);
         setAccountTaskNotice(tasks.length
           ? "Showing " + tasks.length + " recent tasks from the signed-in account."
           : "No account-wide tasks have been recorded yet.");
       } else if (result.reason === "migration_not_installed") {
+        canonicalOutcomeTasksRef.current = null;
+        canonicalOutcomeAccountIdRef.current = null;
         setAccountTasks([]);
         setAccountTaskNotice("The shared task ledger is not installed on this deployment yet. Browser-local task history remains available.");
       } else {
+        canonicalOutcomeTasksRef.current = null;
+        canonicalOutcomeAccountIdRef.current = null;
         setAccountTasks([]);
         setAccountTaskNotice("Sign in to view tasks across the website and Android companion.");
       }
     } catch (error) {
+      canonicalOutcomeTasksRef.current = null;
+      canonicalOutcomeAccountIdRef.current = null;
       setAccountTaskNotice(error instanceof Error
         ? "Account task history could not be loaded: " + error.message.slice(0, 160)
         : "Account task history could not be loaded.");
@@ -1875,20 +2222,60 @@ export function EntityCoreChat() {
     }
   }, []);
 
+  const inspectCanonicalTaskRecovery = useCallback(async (taskId: string) => {
+    const generation = ++taskRecoveryGenerationRef.current;
+    setTaskRecoveryLoadingId(taskId);
+    setTaskRecoveryBundle(null);
+    setTaskRecoveryNotice("");
+    try {
+      const result = await readCanonicalEntityCoreTaskRecoveryBundle(taskId, { eventLimit: 100, checkpointLimit: 100 });
+      if (generation !== taskRecoveryGenerationRef.current) return;
+      if (result.status === "recovery_bundle") {
+        setTaskRecoveryBundle(result);
+      } else {
+        setTaskRecoveryNotice(result.reason === "migration_not_installed"
+          ? "The canonical task recovery ledger is not installed on this deployment."
+          : "Sign in again to inspect account-owned task recovery history.");
+      }
+    } catch (error) {
+      if (generation !== taskRecoveryGenerationRef.current) return;
+      setTaskRecoveryNotice(error instanceof Error
+        ? "Recovery history could not be read: " + error.message.slice(0, 180)
+        : "Recovery history could not be read.");
+    } finally {
+      if (generation === taskRecoveryGenerationRef.current) setTaskRecoveryLoadingId(null);
+    }
+  }, []);
+
   useEffect(() => {
-    const onSignedIn = () => { void refreshCanonicalTaskLedger(); };
+    const onSignedIn = () => {
+      taskRecoveryGenerationRef.current += 1;
+      setTaskRecoveryLoadingId(null);
+      setTaskRecoveryBundle(null);
+      setTaskRecoveryNotice("");
+      void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
+    };
     const onSignedOut = () => {
+      taskRecoveryGenerationRef.current += 1;
+      setTaskRecoveryBundle(null);
+      setTaskRecoveryLoadingId(null);
+      setTaskRecoveryNotice("");
+      entityOutcomeRefreshSequenceRef.current += 1;
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+      entityOutcomeRefreshGenerationRef.current += 1;
+      canonicalOutcomeTasksRef.current = null;
+      canonicalOutcomeAccountIdRef.current = null;
+      setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
-    void refreshCanonicalTaskLedger();
+    void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
     return () => {
       document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
       document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
     };
-  }, [refreshCanonicalTaskLedger]);
+  }, [refreshCanonicalTaskLedger, refreshEntityOutcomeReport]);
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     const previous = entityStateRef.current;
@@ -1950,9 +2337,10 @@ export function EntityCoreChat() {
     };
 
     entityStateRef.current = persistedState;
-    setEntityTasks(persistedState.tasks ?? []);
-    setEntityTaskTrace(next.taskTrace ?? []);
-    setEntityAgentWorkspaces(persistedState.agentWorkspaces ?? []);
+    const ownerAccountId = activeEntityCoreAccountIdRef.current;
+    setEntityTasks(filterEntityCoreTasksByAccount(persistedState.tasks, ownerAccountId));
+    setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(next.taskTrace, persistedState.tasks, ownerAccountId));
+    setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(persistedState.agentWorkspaces, ownerAccountId));
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
     if (!result.supported) {
@@ -2129,7 +2517,7 @@ export function EntityCoreChat() {
         };
         persistedState = mergedState;
         entityStateRef.current = mergedState;
-        setEntityTasks(mergedState.tasks ?? []);
+        setEntityTasks(filterEntityCoreTasksByAccount(mergedState.tasks, activeEntityCoreAccountIdRef.current));
         const mergedPersistence = await saveEntityState(mergedState);
         setTaskStorageNotice(mergedPersistence.message);
         if (!mergedPersistence.supported) {
@@ -2200,7 +2588,7 @@ export function EntityCoreChat() {
             const pendingEvents = [...(task.canonicalPendingEvents ?? [])];
             const currentCanonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
             const currentCanonicalEvent = ENTITY_TASK_CANONICAL_EVENT[task.status];
-            if (["completed", "failed", "interrupted", "delegated"].includes(task.status)
+            if (["completed", "failed", "interrupted", "cancelled", "delegated"].includes(task.status)
               && !pendingEvents.some((item) => item.status === "running")) {
               const startedIdempotencyKey = globalThis.crypto?.randomUUID?.();
               if (startedIdempotencyKey) pendingEvents.push({
@@ -2283,7 +2671,7 @@ export function EntityCoreChat() {
       }
       if (nextState !== state) {
         entityStateRef.current = nextState;
-        setEntityTasks(nextState.tasks ?? []);
+        setEntityTasks(filterEntityCoreTasksByAccount(nextState.tasks, activeEntityCoreAccountIdRef.current));
         await saveEntityState(nextState);
       }
         if (!canonicalTaskSyncDisabledRef.current) {
@@ -2307,7 +2695,11 @@ export function EntityCoreChat() {
   }, [persistSharedEntityState]);
 
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
+    let syncLock: { release: () => Promise<void> } | null = null;
     try {
+      // Perform cross-runtime reads before taking the Entity Core profile lock.
+      // These network calls are optional and may be slow; they must never block
+      // a foreground owner action from entering the single-writer lane.
       const [loadedState, inbox] = await Promise.all([
         stateOverride === undefined ? loadEntityState() : Promise.resolve(stateOverride),
         getBrowserCoordinationBusClient().request<{ messages: Array<{
@@ -2323,7 +2715,107 @@ export function EntityCoreChat() {
         }> }>("/messages?system=entity-core&limit=150"),
       ]);
       if (!loadedState) return null;
-      let next = loadedState;
+
+      const hasLinkedMission = (loadedState.tasks ?? []).some((task) =>
+        task.status === "delegated" && typeof task.linkedMissionId === "string" && task.linkedMissionId,
+      );
+      const hasAcceptedMissionHandoff = (inbox.messages ?? []).some((message) =>
+        message.senderSystem === "entity-core"
+        && message.recipientSystem === "agent-os"
+        && message.recipientId === "commander"
+        && message.messageType === "handoff"
+        && message.status === "completed"
+        && typeof message.entityTaskRef === "string"
+        && Boolean(message.entityTaskRef)
+        && typeof message.missionRef === "string"
+        && Boolean(message.missionRef),
+      );
+      let missionData: {
+        missions: Array<{
+          missionId: string;
+          scope?: string;
+          sourceEntityTaskId?: string | null;
+          sourceCoordinationMessageId?: string | null;
+          status?: string;
+          updatedAt?: string;
+          tasks?: Array<{
+            taskId: string;
+            status: string;
+            summary?: string | null;
+            createdAt?: string;
+            updatedAt?: string;
+            completedAt?: string | null;
+          }>;
+        }>;
+      } | null = null;
+      let handoffProjection: Record<string, unknown> | null = null;
+      if (hasLinkedMission || hasAcceptedMissionHandoff) {
+        try {
+          const agentClient = getBrowserAgentOSClient();
+          await agentClient.health();
+          missionData = await agentClient.request<{
+            missions: Array<{
+              missionId: string;
+              scope?: string;
+              sourceEntityTaskId?: string | null;
+              sourceCoordinationMessageId?: string | null;
+              status?: string;
+              updatedAt?: string;
+              tasks?: Array<{
+                taskId: string;
+                status: string;
+                summary?: string | null;
+                createdAt?: string;
+                updatedAt?: string;
+                completedAt?: string | null;
+              }>;
+            }>;
+          }>("/missions?limit=200");
+          try {
+            handoffProjection = await agentClient.request<Record<string, unknown>>(
+              "/handoffs?limit=250&taskLimit=1000",
+            );
+          } catch {
+            // Mission counts remain useful when the optional read-only receipt projection is unavailable.
+          }
+        } catch {
+          // Agent OS may be unavailable; inbox acceptance can still be reconciled safely.
+          missionData = null;
+        }
+      }
+
+      const hasInboxTransition = (loadedState.tasks ?? []).some((task) =>
+        task.status === "waiting-for-approval" && (inbox.messages ?? []).some((message) =>
+          message.entityTaskRef === task.taskId
+          && message.senderSystem === "entity-core"
+          && message.recipientSystem === "agent-os"
+          && message.recipientId === "commander"
+          && message.messageType === "handoff"
+          && (message.status === "rejected" || message.status === "expired"
+            || (message.status === "completed" && Boolean(message.missionRef))),
+        ),
+      );
+      const hasMissionProgressToApply = (loadedState.tasks ?? []).some((task) =>
+        task.status === "delegated"
+        && typeof task.linkedMissionId === "string"
+        && missionData?.missions.some((mission) => mission.missionId === task.linkedMissionId),
+      );
+      if (!hasInboxTransition && !hasMissionProgressToApply) {
+        // Most ordinary Entity Core chats have no linked Agent OS mission.
+        // Return the latest read-only snapshot without taking the write lock.
+        return await loadEntityState() ?? loadedState;
+      }
+
+      // Rejoin the profile-wide single-writer lane only after network reads have
+      // completed. Reload the authoritative local snapshot under the lock so a
+      // foreground task that ran during those reads cannot be overwritten.
+      syncLock = await acquireEntityTaskExecutionLock(
+        { taskId: "entity-core-finance-handoff-sync", traceId: "entity-core-finance-handoff-sync" },
+        undefined,
+        { waitForAvailable: true },
+      );
+      const currentState = await loadEntityState() ?? loadedState;
+      let next = currentState;
       let hasUnsavedChanges = false;
       for (const message of inbox.messages ?? []) {
         if (message.senderSystem !== "entity-core"
@@ -2353,140 +2845,108 @@ export function EntityCoreChat() {
           });
         }
       }
-      hasUnsavedChanges = next !== loadedState;
-      if (hasUnsavedChanges) {
-        next = await persistSharedEntityState(next);
-        hasUnsavedChanges = false;
-      }
+      hasUnsavedChanges = next !== currentState;
 
-      // Read-only bridge: mirror mission progress into the originating Entity Core
-      // task, without claiming that the delegated investigation is complete.
+      // Apply the remote mission snapshot only to still-linked tasks in the
+      // freshly loaded Entity Core state. The runtime stores remain separate.
       const linkedTasks = (next.tasks ?? []).filter((task) =>
         task.status === "delegated" && typeof task.linkedMissionId === "string" && task.linkedMissionId,
       );
-      if (linkedTasks.length) {
-        try {
-          const agentClient = getBrowserAgentOSClient();
-          await agentClient.health();
-          const missionData = await agentClient.request<{ missions: Array<{
-            missionId: string;
-            scope?: string;
-            sourceEntityTaskId?: string | null;
-            sourceCoordinationMessageId?: string | null;
-            status?: string;
-            updatedAt?: string;
-            tasks?: Array<{
-              taskId: string;
-              status: string;
-              summary?: string | null;
-              createdAt?: string;
-              updatedAt?: string;
-              completedAt?: string | null;
-            }>;
-          }> }>("/missions?limit=200");
-          let handoffProjection: Record<string, unknown> | null = null;
-          try {
-            handoffProjection = await agentClient.request<Record<string, unknown>>(
-              "/handoffs?limit=250&taskLimit=1000",
-            );
-          } catch {
-            // Mission counts remain useful when the optional read-only receipt projection is unavailable.
+      if (linkedTasks.length && missionData) {
+        for (const entityTask of linkedTasks) {
+          const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
+          if (!mission) continue;
+          const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+          const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(
+            mission as unknown as Record<string, unknown> & {
+              missionId: string;
+              tasks: readonly Record<string, unknown>[];
+            },
+            "browser-agent-os",
+          );
+          const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
+          const failedTasks = failureDiagnostics.failedTaskCount;
+          const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);
+          const latestTask = missionTasks
+            .filter((item) => typeof item.summary === "string" && item.summary.trim())
+            .slice()
+            .sort((a, b) => String(b.updatedAt ?? b.completedAt ?? b.createdAt ?? "")
+              .localeCompare(String(a.updatedAt ?? a.completedAt ?? a.createdAt ?? "")))[0];
+          const timestamps = [
+            mission.updatedAt,
+            ...missionTasks.flatMap((item) => [item.updatedAt, item.completedAt, item.createdAt]),
+          ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
+          const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+            ?? new Date().toISOString();
+          const acceptedMessage = (inbox.messages ?? []).find((item) =>
+            item.messageId === entityTask.coordinationMessageId,
+          );
+          let receiptSummary: ReturnType<typeof correlateBrowserAgentMissionReceipts> | null = null;
+          if (acceptedMessage && handoffProjection) {
+            try {
+              receiptSummary = correlateBrowserAgentMissionReceipts({
+                sourceTask: entityTask as unknown as Record<string, unknown>,
+                message: acceptedMessage as unknown as Record<string, unknown>,
+                mission: mission as unknown as Record<string, unknown>,
+                handoffProjection,
+              });
+            } catch {
+              // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
+            }
           }
-          for (const entityTask of linkedTasks) {
-            const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
-            if (!mission) continue;
-            const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-            const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(
-              mission as unknown as Record<string, unknown> & {
-                missionId: string;
-                tasks: readonly Record<string, unknown>[];
-              },
-              "browser-agent-os",
-            );
-            const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
-            const failedTasks = failureDiagnostics.failedTaskCount;
-            const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);
-            const latestTask = missionTasks
-              .filter((item) => typeof item.summary === "string" && item.summary.trim())
-              .slice()
-              .sort((a, b) => String(b.updatedAt ?? b.completedAt ?? b.createdAt ?? "")
-                .localeCompare(String(a.updatedAt ?? a.completedAt ?? a.createdAt ?? "")))[0];
-            const timestamps = [
-              mission.updatedAt,
-              ...missionTasks.flatMap((item) => [item.updatedAt, item.completedAt, item.createdAt]),
-            ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
-            const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
-              ?? new Date().toISOString();
-            const acceptedMessage = (inbox.messages ?? []).find((item) =>
-              item.messageId === entityTask.coordinationMessageId,
-            );
-            let receiptSummary: ReturnType<typeof correlateBrowserAgentMissionReceipts> | null = null;
-            if (acceptedMessage && handoffProjection) {
-              try {
-                receiptSummary = correlateBrowserAgentMissionReceipts({
-                  sourceTask: entityTask as unknown as Record<string, unknown>,
-                  message: acceptedMessage as unknown as Record<string, unknown>,
-                  mission: mission as unknown as Record<string, unknown>,
-                  handoffProjection,
-                });
-              } catch {
-                // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
-              }
+          let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
+          if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
+            try {
+              terminalReceipt = await createEntityCoreMissionTerminalReceipt({
+                sourceTaskId: entityTask.taskId,
+                coordinationMessageId: acceptedMessage.messageId,
+                missionId: mission.missionId,
+                receiptSummary,
+                recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
+                  ?? new Date().toISOString(),
+              });
+            } catch {
+              // Hashing or any incomplete closeout must leave the source task delegated.
             }
-            let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
-            if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
-              try {
-                terminalReceipt = await createEntityCoreMissionTerminalReceipt({
-                  sourceTaskId: entityTask.taskId,
-                  coordinationMessageId: acceptedMessage.messageId,
-                  missionId: mission.missionId,
-                  receiptSummary,
-                  recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
-                    ?? new Date().toISOString(),
-                });
-              } catch {
-                // Hashing or any incomplete closeout must leave the source task delegated.
-              }
-            }
-            const beforeProgress = next;
-            next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
-              missionStatus: typeof mission.status === "string" ? mission.status : "queued",
-              totalTasks: missionTasks.length,
-              completedTasks,
-              failedTasks,
-              activeTasks,
-              failureDiagnostics,
-              latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
-              ...(receiptSummary ? { receiptSummary } : {}),
-              ...(terminalReceipt ? { terminalReceipt } : {}),
-              updatedAt,
-            });
-            if (terminalReceipt) {
-              const updatedEntityTask = (next.tasks ?? []).find((item) => item.taskId === entityTask.taskId);
-              if (updatedEntityTask?.status === "delegated") {
-                next = transitionEntityTaskRecord(next, entityTask.taskId, "completed", {
-                  summary: "Finance & News mission " + mission.missionId
-                    + " completed with " + terminalReceipt.receiptCount
-                    + " terminal execution receipts and independent Risk Auditor verification. "
-                    + "Entity Core terminal receipt " + terminalReceipt.receiptId + ".",
-                  evidenceMemoryIds: entityTask.evidenceMemoryIds,
-                  coordinationMessageId: entityTask.coordinationMessageId,
-                  linkedMissionId: mission.missionId,
-                });
-              }
-            }
-            if (next !== beforeProgress) hasUnsavedChanges = true;
           }
-        } catch {
-          // Agent OS may be unavailable in this browser session. Keep the accepted
-          // handoff and any previously persisted progress snapshot intact.
+          const beforeProgress = next;
+          next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
+            missionStatus: typeof mission.status === "string" ? mission.status : "queued",
+            totalTasks: missionTasks.length,
+            completedTasks,
+            failedTasks,
+            activeTasks,
+            failureDiagnostics,
+            latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
+            ...(receiptSummary ? { receiptSummary } : {}),
+            ...(terminalReceipt ? { terminalReceipt } : {}),
+            updatedAt,
+          });
+          if (terminalReceipt) {
+            const updatedEntityTask = (next.tasks ?? []).find((item) => item.taskId === entityTask.taskId);
+            if (updatedEntityTask?.status === "delegated") {
+              next = transitionEntityTaskRecord(next, entityTask.taskId, "completed", {
+                summary: "Finance & News mission " + mission.missionId
+                  + " completed with " + terminalReceipt.receiptCount
+                  + " terminal execution receipts and independent Risk Auditor verification. "
+                  + "Entity Core terminal receipt " + terminalReceipt.receiptId + ".",
+                evidenceMemoryIds: entityTask.evidenceMemoryIds,
+                coordinationMessageId: entityTask.coordinationMessageId,
+                linkedMissionId: mission.missionId,
+              });
+            }
+          }
+          if (next !== beforeProgress) hasUnsavedChanges = true;
         }
       }
       return hasUnsavedChanges ? await persistSharedEntityState(next) : next;
     } catch {
-      // The coordination and Agent OS stores remain independent; bridge failures
-      // must not block ordinary chat or rewrite either side's records.
+      // Coordination failures must not block chat or rewrite either runtime's ledger.
       return stateOverride ?? await loadEntityState();
+    } finally {
+      if (syncLock) {
+        try { await syncLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
     }
   }, [persistSharedEntityState]);
 
@@ -2523,19 +2983,48 @@ export function EntityCoreChat() {
     const applyEntityState = (state: EntityState | null | undefined) => {
       if (!mounted) return;
       entityStateRef.current = state ?? null;
-      setEntityTasks(state?.tasks ?? []);
-      setEntityTaskTrace(state?.taskTrace ?? []);
-      setEntityAgentWorkspaces(state?.agentWorkspaces ?? []);
+      void refreshEntityOutcomeReport(state ?? null);
+      const ownerAccountId = activeEntityCoreAccountIdRef.current;
+      setEntityTasks(filterEntityCoreTasksByAccount(state?.tasks, ownerAccountId));
+      setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state?.taskTrace, state?.tasks, ownerAccountId));
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(state?.agentWorkspaces, ownerAccountId));
     };
     const onEntityStateChanged = (event: Event) => {
       const next = (event as CustomEvent<EntityState>).detail;
       if (next?.schemaVersion === 1) applyEntityState(next);
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
+    const unsubscribeRecoveryInvalidation = subscribeEntityCoreStateInvalidation(() => {
+      // Rejoin the same profile-wide execution lane before refreshing. If this
+      // tab is running a task, it finishes first and its current snapshot is
+      // never replaced by a mid-execution refresh.
+      void (async () => {
+        let refreshLock: { release: () => Promise<void> } | null = null;
+        try {
+          refreshLock = await acquireEntityTaskExecutionLock({
+            taskId: "entity-core-recovery-cross-tab-refresh",
+            traceId: executionSessionId,
+          }, undefined, { waitForAvailable: true });
+          const state = await loadEntityState();
+          if (!mounted) return;
+          applyEntityState(state);
+          setTaskStorageNotice("Entity Core state was refreshed after recovery in another tab.");
+        } catch {
+          if (mounted) setTaskStorageNotice("Entity Core recovery completed in another tab, but this tab could not refresh local state. Reload before continuing.");
+        } finally {
+          if (refreshLock) {
+            try { await refreshLock.release(); } catch {
+              if (mounted) setTaskStorageNotice("Entity Core state refreshed, but the browser profile lock did not confirm release. Reload before continuing.");
+            }
+          }
+        }
+      })();
+    });
     let markEntityStateReady!: () => void;
     const entityStateReady = new Promise<void>((resolve) => { markEntityStateReady = resolve; });
     void (async () => {
       let recoveryLock: { release: () => Promise<void> } | null = null;
+      let recovered: EntityState | null = null;
       try {
         // Read-only hydration can render while another tab is active. Reload
         // under the profile lock before any recovery or reconciliation write.
@@ -2551,36 +3040,44 @@ export function EntityCoreChat() {
         );
         const state = await loadEntityState();
         entityStateRef.current = state;
-        let recovered = state;
+        recovered = state;
         if (state) {
           const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true);
           if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
         }
-        // Surface the durable browser snapshot before optional cross-runtime handoff reconciliation.
+        // Surface the durable browser snapshot before optional cross-runtime reconciliation.
         applyEntityState(recovered);
-        // Conversation selection can use the recovered local snapshot now; do not
-        // make it wait for the optional cross-runtime handoff reconciliation read.
-        markEntityStateReady();
-        const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
-        const current = synchronized ?? recovered;
-        applyEntityState(current);
-        setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
       } catch (caught) {
         if (caught instanceof EntityTaskExecutionLockError && caught.code === "already_running") {
           // Read-only hydration is safe while another tab owns the profile lock.
-          const state = await loadEntityState().catch(() => null);
-          applyEntityState(state);
+          recovered = await loadEntityState().catch(() => null);
+          applyEntityState(recovered);
           setTaskStorageNotice("Another tab is currently working in this browser profile. Shared task recovery and updates are paused until it finishes.");
         } else {
           setTaskStorageNotice("Shared task history is temporarily unavailable: "
             + (caught instanceof Error ? caught.message.slice(0, 140) : "local storage unavailable"));
         }
       } finally {
+        // Release the local snapshot lock before optional coordination-bus or
+        // Browser Agent OS reads. Those network requests have their own failure
+        // boundaries and must not hold up owner-initiated foreground work.
         if (recoveryLock) {
           try { await recoveryLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
         }
         if (mounted) setLoadingEntityState(false);
         markEntityStateReady();
+      }
+      if (!mounted) return;
+      try {
+        const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
+        const current = synchronized ?? recovered;
+        applyEntityState(current);
+        setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
+      } catch (caught) {
+        if (mounted) {
+          setTaskStorageNotice("Shared task history is available locally; cross-runtime handoff refresh is paused: "
+            + (caught instanceof Error ? caught.message.slice(0, 120) : "coordination unavailable"));
+        }
       }
     })();
     void listEntityChatConversations().then(async (initialRows) => {
@@ -2630,9 +3127,10 @@ export function EntityCoreChat() {
     return () => {
       mounted = false;
       unsubscribe();
+      unsubscribeRecoveryInvalidation();
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     };
-  }, [executionSessionId, persist, persistSharedEntityState, setCurrent, synchronizeAcceptedFinanceHandoffs]);
+  }, [executionSessionId, persist, persistSharedEntityState, refreshEntityOutcomeReport, setCurrent, synchronizeAcceptedFinanceHandoffs]);
 
   useEffect(() => {
     let mounted = true;
@@ -2687,28 +3185,21 @@ export function EntityCoreChat() {
       if (!mounted || refreshing || document.visibilityState !== "visible") return;
       refreshing = true;
       void (async () => {
-        let refreshLock: { release: () => Promise<void> } | null = null;
         try {
-          refreshLock = await acquireEntityTaskExecutionLock({
-            taskId: "entity-core-finance-mission-refresh",
-            traceId: executionSessionId,
-          });
+          // The synchronizer fetches remote mission state before taking the
+          // profile lock and commits only after reloading the latest local state.
           const state = await synchronizeAcceptedFinanceHandoffs();
           if (mounted && state) {
             entityStateRef.current = state;
-            setEntityTasks(state.tasks ?? []);
-            setEntityTaskTrace(state.taskTrace ?? []);
+            const ownerAccountId = activeEntityCoreAccountIdRef.current;
+            setEntityTasks(filterEntityCoreTasksByAccount(state.tasks, ownerAccountId));
+            setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state.taskTrace, state.tasks, ownerAccountId));
           }
         } catch (caught) {
-          if (!(caught instanceof EntityTaskExecutionLockError && caught.code === "already_running")) {
-            setTaskStorageNotice(caught instanceof Error
-              ? "Finance mission refresh is paused: " + caught.message.slice(0, 120)
-              : "Finance mission refresh is paused.");
-          }
+          setTaskStorageNotice(caught instanceof Error
+            ? "Finance mission refresh is paused: " + caught.message.slice(0, 120)
+            : "Finance mission refresh is paused.");
         } finally {
-          if (refreshLock) {
-            try { await refreshLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
-          }
           refreshing = false;
         }
       })();
@@ -2807,6 +3298,44 @@ export function EntityCoreChat() {
       if (!runtime.supported) {
         throw new Error(runtime.reason ?? "This browser or device does not support the local model runtime. Open DarkFinMo in a secure browser with WebGPU enabled.");
       }
+      const modelId = runtime.recommendedModelId;
+      let preflight = createBrowserModelPreflight({
+        modelId,
+        storageQuotaBytes: runtime.quotaBytes,
+        storageUsageBytes: runtime.usageBytes,
+        ownerConsent: false,
+      });
+      if (preflight.download.prerequisite === "owner_consent_required") {
+        const consentMessage = [
+          "DarkFinMo needs to download the complete pinned model artifact set before loading the local model.",
+          "",
+          "Model: " + modelId,
+          "Exact fresh-download estimate: " + (preflight.artifacts.exactByteCount === null
+            ? "unknown" : (preflight.artifacts.exactByteCount / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Current site storage available: " + (preflight.storage.availableBytes === null
+            ? "unknown" : (preflight.storage.availableBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "Required including safety reserve: " + (preflight.storage.requiredBytes === null
+            ? "unknown" : (preflight.storage.requiredBytes / (1024 * 1024)).toFixed(1) + " MiB"),
+          "WebLLM VRAM requirement is an estimate: about " + preflight.runtimeMemory.estimatedModelVramRequiredMb + " MB.",
+          "Available GPU memory, GPU headroom and runtime overhead are not exposed by this browser and remain unknown.",
+          "",
+          "Approve this browser-local model download? No model will be assigned and no paid/cloud fallback will be used.",
+        ].join("\n");
+        if (typeof window.confirm !== "function" || window.confirm(consentMessage) !== true) {
+          throw new Error("The model download was not approved. No model was loaded.");
+        }
+        preflight = createBrowserModelPreflight({
+          modelId,
+          storageQuotaBytes: runtime.quotaBytes,
+          storageUsageBytes: runtime.usageBytes,
+          ownerConsent: true,
+        });
+      }
+      if (preflight.download.prerequisite !== "storage_and_consent_satisfied") {
+        throw new Error("Model download preflight blocked loading: "
+          + preflight.download.prerequisite.replaceAll("_", " ")
+          + ". Check the browser's available site storage and retry. GPU headroom remains unknown.");
+      }
       const kernel = await loadEntityBrowserModelKernel();
       await kernel.load(runtime.recommendedModelId);
     } catch (caught) {
@@ -2817,6 +3346,7 @@ export function EntityCoreChat() {
   const addFiles = useCallback(async (selected: FileList | File[]) => {
     const incoming = Array.from(selected);
     if (!incoming.length) return;
+    const { analyzeEntityDocument } = await import("./entity-core-documents");
     const next = [...files];
     for (const file of incoming) {
       if (next.length >= MAX_ATTACHMENTS) throw new Error("Attach up to three files to one message.");
@@ -2841,9 +3371,9 @@ export function EntityCoreChat() {
     setError("");
   }, [files]);
 
-  const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string) => {
+  const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string, queryOverride?: string) => {
     event?.preventDefault();
-    const query = draft.trim();
+    const query = (queryOverride ?? draft).trim();
     let existing = activeRef.current;
     if (busy || submitInFlightRef.current || !existing) return;
     const conversationId = existing.conversationId;
@@ -2893,6 +3423,7 @@ export function EntityCoreChat() {
       connectorQuery = priorRecord!.query + "\nUser clarification: " + userText;
     }
     const attachmentsForPrompt = [...files];
+    const { planEntityCoreRequest } = await import("./entity-core-planner.mjs");
     const executionPlan = planEntityCoreRequest({
       query: userText,
       connectorIntent,
@@ -2915,11 +3446,22 @@ export function EntityCoreChat() {
 
     submitInFlightRef.current = true;
     setBusy(true);
+    activeTaskCancellationRef.current = null;
+    setCancellableTaskId(null);
+    setCancellationPending(false);
     setStreamingText("");
     setError("");
     let working: EntityChatConversation = existing;
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
+    let retireTaskScopedSpecialists: ((taskId: string, reason: "completed" | "failed" | "cancelled") => Promise<unknown>) | null = null;
+    let retireTaskScopedSpecialistsAfterOwnerSwitch: ((input: {
+      accountId: string;
+      taskBinding: { taskId: string; traceId: string; executionRunId: string };
+      executionSessionId: string;
+      reason: "completed" | "failed" | "cancelled";
+    }) => Promise<unknown>) | null = null;
+    let readSpecialistCloseoutOwnerId: (() => Promise<string | null>) | null = null;
     let heartbeatTimer: number | null = null;
     let canonicalLeaseTimer: number | null = null;
     let canonicalExecutionClaim: { taskId: string; claimantId: string; generation: number; accountId: string } | null = null;
@@ -3018,6 +3560,7 @@ export function EntityCoreChat() {
         );
         trackedTask = taskState.tasks?.find((task) => task.taskId === pendingTask.taskId) ?? trackedTask;
       } else {
+        const { createUniversalEntityTask } = await import("./entity-core-orchestrator.mjs");
         const universalTask = createUniversalEntityTask({
           query: userText,
           conversationId: conversationId,
@@ -3043,6 +3586,8 @@ export function EntityCoreChat() {
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
+          complexity: executionPlan.route === "entity-core-quant-complex-benchmark"
+            ? "complex" : executionPlan.route === "entity-core-quant-standard-benchmark" ? "standard" : undefined,
           executionPlan: coordinatedPlan,
         });
         trackedTask = created.task;
@@ -3224,36 +3769,6 @@ export function EntityCoreChat() {
         }).catch(() => undefined);
       }, 15_000) : null;
 
-      if (!pendingTask && !resumeTaskId) {
-        const gateLabel = executionPlan.approvalGate === "commander-human-review"
-          ? "Commander acceptance is required before a Finance mission is created."
-          : executionPlan.approvalGate === "local-model-opt-in"
-            ? "This route uses the browser-local model only after you load it."
-            : "This route is limited to the user-supplied or explicitly selected read-only inputs.";
-        const planMessage = createEntityChatMessage({
-          role: "assistant",
-          content: [
-            "Execution plan · " + executionPlan.route,
-            "Planned agent roles: " + (trackedTask.executionPlan?.selectedAgentIds ?? ["commander"]).join(", "),
-            ...((trackedTask.executionPlan?.steps ?? executionPlan.plan.steps).map((step, index) => (index + 1) + ". [" + (step.agentId ?? "commander") + "] " + step.instruction)),
-            "Approval boundary: " + gateLabel,
-            "These are planned steps, not completed operations.",
-          ].join("\n"),
-          taskId: trackedTask.taskId,
-          taskStatus: "running",
-          status: "running",
-        });
-        working = { ...working, messages: [...working.messages, planMessage].slice(-200) };
-      } else if (resumeTaskId) {
-        const resumeMessage = createEntityChatMessage({
-          role: "assistant",
-          content: "Resuming this interrupted request with the same task and trace IDs. Earlier saved evidence is retained. Read-only stages without a complete checkpoint may be repeated; any original local files had to be reattached before resuming.",
-          taskId: trackedTask!.taskId,
-          taskStatus: "running",
-          status: "running",
-        });
-        working = { ...working, messages: [...working.messages, resumeMessage].slice(-200) };
-      }
       working = {
         ...working,
         messages: working.messages.map((message) => message.messageId === userMessage.messageId
@@ -3275,11 +3790,18 @@ export function EntityCoreChat() {
         sources: EntityChatSource[];
         modelId: string | null;
         usage: unknown;
+        synthesisMode: "local-model" | "retrieval-only";
       } | null = null;
       let publicResearchCommanderReviewResult: ReturnType<typeof verifyEntityCorePublicResearchReport> | null = null;
       let publicResearchCommanderPublished = false;
       let financeResearchResult: ResearchResponse | null = null;
+      let financeNewsRiskReviewedChildBrief: Record<string, unknown> | null = null;
+      let entityCoreQuantBenchmarkResult: Record<string, unknown> | null = null;
+      let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
+      let entityCoreQuantComplexBenchmarkResult: Record<string, unknown> | null = null;
+      let entityCoreQuantComplexBenchmarkRiskResult: Record<string, unknown> | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
+      let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
@@ -3289,6 +3811,7 @@ export function EntityCoreChat() {
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
+        sourceDiversity?: EntityCoreSourceDiversity;
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -3333,17 +3856,29 @@ export function EntityCoreChat() {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
         const currentState = taskState ?? await loadEntityState() ?? createInitialEntityState();
-        taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
-          currentState,
-          trackedTask.taskId,
-          batch,
-        ));
+        const grouped = new Map<string, typeof batch>();
+        for (const event of batch) {
+          const eventTaskId = typeof event.taskId === "string" ? event.taskId : "";
+          const persisted = currentState.tasks?.find((item) => item.taskId === eventTaskId);
+          if (!persisted || persisted.traceId !== event.traceId
+            || (eventTaskId !== trackedTask.taskId && persisted.parentTaskId !== trackedTask.taskId)) {
+            throw new Error("Entity Core refused an orchestration event outside the active Commander task and its bounded child-task lineage.");
+          }
+          const rows = grouped.get(eventTaskId) ?? [];
+          rows.push(event);
+          grouped.set(eventTaskId, rows);
+        }
+        let nextState = currentState;
+        for (const [taskId, events] of grouped) {
+          nextState = appendEntityTaskExecutionEvents(nextState, taskId, events);
+        }
+        taskState = await persistSharedEntityState(nextState);
       };
 
       if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
-      const activeTask = trackedTask;
+      let activeTask = trackedTask;
       let activeState: EntityState = taskState;
-      let capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+      let capabilityInputFingerprint = fingerprintEntityCapabilityInput(activeTask.query, attachmentsForPrompt);
       const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
         activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
       );
@@ -3354,11 +3889,22 @@ export function EntityCoreChat() {
             "DarkFinMo lost the canonical execution lease. No further capability stage will be started.",
           );
         }
-        if (!taskState || !trackedTask || trackedTask.taskId !== activeTask.taskId) {
-          throw new Error("Entity Core task identity changed before capability execution.");
+        if (!taskState || !trackedTask) {
+          throw new Error("Entity Core task state changed before capability execution.");
         }
+        const persistedActiveTask = taskState.tasks?.find((item) => item.taskId === activeTask.taskId) ?? null;
+        if (!persistedActiveTask || persistedActiveTask.traceId !== activeTask.traceId
+          || persistedActiveTask.status !== "running"
+          || persistedActiveTask.capabilityId !== taskCapability
+          || persistedActiveTask.conversationId !== conversationId
+          || (activeTask.taskId !== trackedTask.taskId
+            && (persistedActiveTask.parentTaskId !== trackedTask.taskId
+              || !authorizedChildTaskIds.has(activeTask.taskId)))) {
+          throw new Error("Entity Core active task scope no longer matches its persisted Commander or bounded child-task identity.");
+        }
+        activeTask = persistedActiveTask;
         activeState = taskState;
-        capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+        capabilityInputFingerprint = fingerprintEntityCapabilityInput(activeTask.query, attachmentsForPrompt);
       };
       const restoreFinanceNewsExecutionState = (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
@@ -3369,7 +3915,7 @@ export function EntityCoreChat() {
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         const sourceRiskOutput = priorOutputs.find((item) =>
-          item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
         const savedQuantitativeSynthesis = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
@@ -3378,6 +3924,12 @@ export function EntityCoreChat() {
           ?? quantOutput?.output?.quantSourceSensitivity;
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+        const uxReviewOutput = priorOutputs.find((item) =>
+          item.stepId === "review-finance-report-ux" && item.agentId === "ux-intelligence");
+        const persistedUxReview = uxReviewOutput?.output?.financeReportUxReview;
+        if (persistedUxReview && typeof persistedUxReview === "object" && !Array.isArray(persistedUxReview)) {
+          financeReportUxReviewResult = persistedUxReview as ReturnType<typeof reviewEntityCoreFinanceReportPresentation>;
+        }
 
         if (!financeResearchResult) {
           const publicSearch = getSavedCheckpoint("public-search");
@@ -3385,6 +3937,7 @@ export function EntityCoreChat() {
           const instrumentResearch = getSavedCheckpoint("instrument-research");
           const savedReview = getSavedCheckpoint("risk-review");
           const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const savedAudit = (savedReview?.output?.audit ?? savedEvidence?.output?.audit) as Record<string, unknown> | undefined;
           const publicSources = Array.isArray(publicSearch?.output?.sources)
             ? publicSearch.output.sources as EntityChatSource[] : [];
           const macroSources = Array.isArray(macroData?.output?.sources)
@@ -3416,6 +3969,9 @@ export function EntityCoreChat() {
             sources: restoredSources,
             warning: warnings.join(" ") || null,
             analysis: savedAnalysis,
+            ...(savedAudit?.sourceDiversity && typeof savedAudit.sourceDiversity === "object"
+              ? { sourceDiversity: savedAudit.sourceDiversity as EntityCoreSourceDiversity }
+              : {}),
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
               ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
               : null,
@@ -3461,6 +4017,9 @@ export function EntityCoreChat() {
               reviewedSourceCount: Number.isSafeInteger(savedAudit?.reviewedSourceCount) ? Number(savedAudit?.reviewedSourceCount) : 0,
               acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : evidenceMemoryIds.length,
               rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
+              ...(savedAudit?.sourceDiversity && typeof savedAudit.sourceDiversity === "object"
+                ? { sourceDiversity: savedAudit.sourceDiversity as EntityCoreSourceDiversity }
+                : {}),
               evidenceMemoryIds,
             };
           }
@@ -3939,7 +4498,8 @@ export function EntityCoreChat() {
             return;
           }
           try {
-            const review = reviewFirstPartyExperience(observation);
+            const { reviewFirstPartyExperience: reviewExperience } = await import("./entity-core-experience-review");
+            const review = reviewExperience(observation);
             uxReviewResultRef.current = { observation, review };
             await recordCapabilityProgress(
               "ux-review",
@@ -4032,7 +4592,7 @@ export function EntityCoreChat() {
                 "Data Scout is searching public finance and news sources.",
               );
               try {
-                research = await runPublicResearch(userText);
+                research = await runPublicResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "public-search",
                   "data-scout",
@@ -4043,6 +4603,7 @@ export function EntityCoreChat() {
                   research,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = caught instanceof Error ? caught.message : "The public finance/news research adapter is unavailable.";
                 await recordCapabilityProgress(
                   "public-search",
@@ -4085,7 +4646,7 @@ export function EntityCoreChat() {
                 "Data Scout is collecting instrument, issuer and structured quantitative source material.",
               );
               try {
-                instrument = await runStockIntelligenceResearch(userText);
+                instrument = await runStockIntelligenceResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "instrument-research",
                   "data-scout",
@@ -4096,6 +4657,7 @@ export function EntityCoreChat() {
                   instrument,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 instrument = {
                   sources: [],
                   warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
@@ -4146,7 +4708,7 @@ export function EntityCoreChat() {
                 "Data Scout is retrieving the relevant public macroeconomic series.",
               );
               try {
-                const structured = await runWorldBankResearch(userText);
+                const structured = await runWorldBankResearch(userText, input.signal);
                 research = {
                   sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                   warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
@@ -4163,6 +4725,7 @@ export function EntityCoreChat() {
                   structured,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
                   .filter(Boolean).join(" ");
                 await recordCapabilityProgress(
@@ -4194,6 +4757,19 @@ export function EntityCoreChat() {
               dataScoutSynthesis,
             },
           );
+          await recordCapabilityProgress(
+            "collect-finance-evidence",
+            "data-scout",
+            "entity-core-finance-news",
+            dataScoutSummary,
+            [],
+            "completed",
+            {
+              sources: research.sources,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+              dataScoutSynthesis,
+            },
+          );
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -4205,12 +4781,86 @@ export function EntityCoreChat() {
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
         try {
+          if (taskCapability === "finance-news.direct-research"
+            && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID) {
+            const { runEntityCoreQuantStandardBenchmark } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
+             const result = await runEntityCoreQuantStandardBenchmark({
+              task: input.task,
+              step: input.step,
+              context: input.context,
+              listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+            });
+            entityCoreQuantBenchmarkResult = result as unknown as Record<string, unknown>;
+            const artifact = result.quantStandardBenchmarkArtifact;
+            await recordCapabilityProgress(
+              "quant-standard-benchmark",
+              "quant-strategist",
+              activeCapabilityExecutorId,
+              result.summary,
+              [],
+              "completed",
+              {
+                quantStandardBenchmark: {
+                  status: result.quantStandardBenchmarkStatus,
+                  artifactHash: result.quantStandardBenchmarkArtifactHash,
+                  modelName: artifact.modelName,
+                  modelDigest: artifact.modelDigest,
+                  caseResults: artifact.caseResults.map((item) => ({
+                    caseId: item.caseId,
+                    status: item.status,
+                    checksPassed: item.checksPassed,
+                    checksTotal: item.checksTotal,
+                    invocationId: item.modelInvocation.invocationId,
+                    outputHash: item.modelInvocation.outputHash,
+                  })),
+                },
+              },
+            );
+            return;
+          }
+          if (taskCapability === "finance-news.direct-research"
+            && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID) {
+            const { runEntityCoreQuantComplexBenchmark } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
+             const result = await runEntityCoreQuantComplexBenchmark({
+              task: input.task,
+              step: input.step,
+              context: input.context,
+              listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+            });
+            entityCoreQuantComplexBenchmarkResult = result as unknown as Record<string, unknown>;
+            const artifact = result.quantComplexBenchmarkArtifact;
+            await recordCapabilityProgress(
+              "quant-complex-benchmark",
+              "quant-strategist",
+              activeCapabilityExecutorId,
+              result.summary,
+              [],
+              "completed",
+              {
+                quantComplexBenchmark: {
+                  status: result.quantComplexBenchmarkStatus,
+                  artifactHash: result.quantComplexBenchmarkArtifactHash,
+                  modelName: artifact.modelName,
+                  modelDigest: artifact.modelDigest,
+                  caseResults: artifact.caseResults.map((item) => ({
+                    caseId: item.caseId,
+                    status: item.status,
+                    checksPassed: item.checksPassed,
+                    checksTotal: item.checksTotal,
+                    invocationId: item.modelInvocation.invocationId,
+                    outputHash: item.modelInvocation.outputHash,
+                  })),
+                },
+              },
+            );
+            return;
+          }
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !isInstrumentResearchQuery(userText)) {
             throw new Error("Quant Strategist requires a completed Data Scout instrument intake and an instrument-specific request.");
           }
           const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+            item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
           if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed" || !researchAuditResult) {
             throw new Error("Quant Strategist is blocked until the exact Data Scout source-provenance Risk review passes.");
           }
@@ -4228,10 +4878,11 @@ export function EntityCoreChat() {
             financeResearchResult.quantitativeReviewMaterial,
             financeResearchResult.sources,
           );
-          const quantSourceSensitivity = quantSourceCandidateReview.status === "passed"
-            && quantSourceCandidateReview.candidate
-            ? await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate)
-            : null;
+          let quantSourceSensitivity = null;
+          if (quantSourceCandidateReview.status === "passed" && quantSourceCandidateReview.candidate) {
+            const { createEntityCoreQuantSourceSensitivity } = await import("./entity-core-quant-source-candidates.mjs");
+            quantSourceSensitivity = await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate);
+          }
           financeResearchResult = {
             ...financeResearchResult,
             quantitativeSynthesis,
@@ -4272,9 +4923,29 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const { assessEntityCoreQuantSourceCandidates } = await import("./entity-core-quant-source-candidates.mjs");
           const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
+          const { assessEntityCoreSourceDiversity } = await import("./entity-core-source-diversity.mjs");
+          const sourceDiversity = assessEntityCoreSourceDiversity(acceptedSources);
+          const sourceDiversitySummary = [
+            "Source diversity screen: " + sourceDiversity.sourceCount + " unique URL(s) across "
+              + sourceDiversity.uniqueHostCount + " hostname(s).",
+            sourceDiversity.registeredIdentityCount + " curated domain identity label(s) recognised ("
+              + sourceDiversity.registeredPublisherCount + " publisher label(s), "
+              + sourceDiversity.registeredOfficialCount + " official-entity label(s)); "
+              + sourceDiversity.unregisteredHostCount + " hostname(s) are not in the registry.",
+            sourceDiversity.registeredIdentities.length
+              ? "Recognised labels: " + sourceDiversity.registeredIdentities.map((item) => item.canonicalName).join(", ") + "."
+              : "No curated domain identity labels were recognised.",
+            "Page-capture coverage (not source verification): " + sourceDiversity.retrievedPageCount
+              + " page(s) retrieved but unverified, " + sourceDiversity.snippetOnlyCount
+              + " search-snippet-only lead(s), and " + sourceDiversity.unclassifiedCount
+              + " source(s) without a classified capture status.",
+            "This is a hostname and directory-label diversity screen only. Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed.",
+          ].join(" ");
           const auditSummary = [
             quantSourceCandidateReview.summary,
+            sourceDiversitySummary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
@@ -4285,6 +4956,7 @@ export function EntityCoreChat() {
           financeResearchResult = {
             ...financeResearchResult,
             sources: acceptedSources,
+            sourceDiversity,
             quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
@@ -4308,6 +4980,7 @@ export function EntityCoreChat() {
                 acceptedSourceCount: acceptedSources.length,
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
+                sourceDiversity,
               },
               quantSourceCandidateReview,
             },
@@ -4328,6 +5001,7 @@ export function EntityCoreChat() {
             acceptedSourceCount: acceptedSources.length,
             rejectedSourceCount,
             evidenceMemoryIds,
+            sourceDiversity,
           };
           await recordCapabilityProgress(
             "evidence-ledger",
@@ -4342,10 +5016,32 @@ export function EntityCoreChat() {
                 acceptedSourceCount: acceptedSources.length,
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
+                sourceDiversity,
               },
               evidenceMemoryIds,
             },
           );
+          if (activeTask.parentTaskId === trackedTask!.taskId) {
+            await recordCapabilityProgress(
+              "audit-finance-evidence",
+              "risk-auditor",
+              "entity-core-finance-news-risk-audit",
+              auditSummary,
+              evidenceMemoryIds,
+              "completed",
+              {
+                sources: acceptedSources,
+                audit: {
+                  reviewedSourceCount,
+                  acceptedSourceCount: acceptedSources.length,
+                  rejectedSourceCount,
+                  sourceClaimsIndependentlyVerified: false,
+                  sourceDiversity,
+                },
+                evidenceMemoryIds,
+              },
+            );
+          }
           taskState = activeState;
         } finally {
           taskState = activeState;
@@ -4356,8 +5052,64 @@ export function EntityCoreChat() {
         beginCapabilityExecution();
         const priorOutputs = input.priorOutputs ?? [];
         restoreFinanceNewsExecutionState(priorOutputs);
+        if (taskCapability === "finance-news.direct-research"
+          && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID) {
+          const { runEntityCoreQuantStandardBenchmarkRiskAudit } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
+           const result = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+            task: input.task,
+            step: input.step,
+            context: input.context,
+            priorOutputs,
+            listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+          });
+          entityCoreQuantBenchmarkRiskResult = result as unknown as Record<string, unknown>;
+          await recordCapabilityProgress(
+            "quant-standard-benchmark-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            result.summary,
+            [],
+            result.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              quantStandardBenchmarkRiskReview: {
+                status: result.quantStandardBenchmarkRiskReview.status,
+                checks: result.reviewChecks,
+                modelInvocation: result.quantStandardBenchmarkRiskReview.modelInvocation,
+              },
+            },
+          );
+          return;
+        }
+        if (taskCapability === "finance-news.direct-research"
+          && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID) {
+          const { runEntityCoreQuantComplexBenchmarkRiskAudit } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
+           const result = await runEntityCoreQuantComplexBenchmarkRiskAudit({
+            task: input.task,
+            step: input.step,
+            context: input.context,
+            priorOutputs,
+            listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+          });
+          entityCoreQuantComplexBenchmarkRiskResult = result as unknown as Record<string, unknown>;
+          await recordCapabilityProgress(
+            "quant-complex-benchmark-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            result.summary,
+            [],
+            result.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              quantComplexBenchmarkRiskReview: {
+                status: result.quantComplexBenchmarkRiskReview.status,
+                checks: result.reviewChecks,
+                modelInvocation: result.quantComplexBenchmarkRiskReview.modelInvocation,
+              },
+            },
+          );
+          return;
+        }
         const sourceRiskOutput = priorOutputs.find((item) =>
-          item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         if (taskCapability !== "finance-news.direct-research"
@@ -4375,7 +5127,8 @@ export function EntityCoreChat() {
           && ((rawReviewResearch as Record<string, unknown>).resultCount as number) <= 100
           ? (rawReviewResearch as Record<string, unknown>).resultCount as number
           : undefined;
-        const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
+        const { createEntityCoreQuantitativeReviewMaterial, reviewEntityCoreQuantitativeOutput } = await import("./entity-core-quantitative-review.mjs");
+         const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
           financeResearchResult.quantitativeReviewMaterial ?? null,
           acceptedResearchResultCount,
         );
@@ -4419,7 +5172,8 @@ export function EntityCoreChat() {
           ?? financeResearchResult.quantSourceSensitivity
           ?? null
         ) as EntityCoreQuantSourceSensitivity | null;
-        const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
+        const { reviewEntityCoreQuantSourceSensitivity } = await import("./entity-core-quant-source-candidates.mjs");
+         const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
           sources: financeResearchResult.sources,
           candidateReview: quantSourceCandidateReview,
           sensitivity: quantSourceSensitivity,
@@ -4462,7 +5216,7 @@ export function EntityCoreChat() {
             throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
           }
           const sourceRiskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+            item.stepId === "coordinate-finance-child-tasks" && item.agentId === "commander");
           const quantRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
           if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed") {
@@ -4564,7 +5318,7 @@ export function EntityCoreChat() {
           const quantitativeReviewSummary = riskOutput?.output?.quantitativeReviewStatus === "passed"
             && typeof riskOutput.output.summary === "string"
             ? riskOutput.output.summary : null;
-          const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
+          const answer = await buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
           financeSynthesisResult = {
             answer,
             evidenceMemoryIds: [...researchEvidence.memoryIds],
@@ -4581,6 +5335,72 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsUxReviewCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult
+            || !financeNewsRiskReviewedChildBrief) {
+            throw new Error("UX Intelligence requires a completed Commander draft, the Risk-reviewed evidence ledger and the validated persisted Data Scout/Risk child brief.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const commanderReport = commanderDraft?.output?.commanderReport as
+            { reportText?: unknown; evidenceRefs?: unknown } | null | undefined;
+          if (!commanderReport || typeof commanderReport !== "object"
+            || typeof commanderReport.reportText !== "string"
+            || commanderReport.reportText !== financeSynthesisResult.answer
+            || JSON.stringify(commanderReport.evidenceRefs) !== JSON.stringify(researchAuditResult.evidenceMemoryIds)) {
+            throw new Error("UX Intelligence could not bind its review to the exact Commander draft and accepted evidence references.");
+          }
+          const reportText = commanderReport.reportText;
+          const reportSha256 = await sha256EntityCoreSourceText(reportText);
+          if (!reportSha256) {
+            throw new Error("UX Intelligence could not compute a stable hash for the exact Commander report.");
+          }
+          const expectedRequest = userText.replace(/\s+/g, " ").trim().slice(0, 220);
+          const briefSources = Array.isArray(financeNewsRiskReviewedChildBrief.sources)
+            ? financeNewsRiskReviewedChildBrief.sources as Array<{ url?: unknown }> : [];
+          const acceptedSourceUrls = briefSources
+            .map((source) => typeof source.url === "string" ? safePublicUrl(source.url) : null)
+            .filter((url): url is string => Boolean(url && reportText.includes(url)));
+          const { reviewEntityCoreFinanceReportPresentation: reviewFinanceReportUx } = await import("./entity-core-finance-report-ux.mjs");
+           financeReportUxReviewResult = reviewFinanceReportUx({
+            reportText,
+            reportSha256,
+            expectedRequest,
+            acceptedSourceUrls,
+            evidenceRefs: researchAuditResult.evidenceMemoryIds,
+          });
+          await recordCapabilityProgress(
+            "finance-report-ux-review",
+            "ux-intelligence",
+            activeCapabilityExecutorId,
+            financeReportUxReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            financeReportUxReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              financeReportUxReview: {
+                reviewType: financeReportUxReviewResult.reviewType,
+                reportSha256: financeReportUxReviewResult.reportSha256,
+                verificationStatus: financeReportUxReviewResult.verificationStatus,
+                summary: financeReportUxReviewResult.summary,
+                evidenceRefs: [...financeReportUxReviewResult.evidenceRefs],
+                checks: financeReportUxReviewResult.checks.map((item) => ({
+                  checkId: item.checkId,
+                  status: item.status,
+                })),
+              },
+            },
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsCommanderRiskAuditCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
@@ -4595,12 +5415,14 @@ export function EntityCoreChat() {
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const uxReviewOutput = priorOutputs.find((item) =>
+            item.stepId === "review-finance-report-ux" && item.agentId === "ux-intelligence");
           const quantRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
           const quantitativeReviewSummary = quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
             && typeof quantRiskOutput.output.summary === "string"
             ? quantRiskOutput.output.summary : null;
-          const expectedReportText = buildFinanceResearchAnswer(
+          const expectedReportText = await buildFinanceResearchAnswer(
             userText,
             financeResearchResult,
             quantitativeReviewSummary,
@@ -4608,11 +5430,15 @@ export function EntityCoreChat() {
           const acceptedSourceUrls = financeResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url && expectedReportText.includes(url)));
-          financeCommanderReviewResult = verifyEntityCoreFinanceReport({
+          const { verifyEntityCoreFinanceReport: verifyFinanceReport } = await import("./entity-core-finance-report-audit.mjs");
+           financeCommanderReviewResult = verifyFinanceReport({
             commanderReport: commanderDraft?.output?.commanderReport ?? null,
             expectedReportText,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSourceUrls,
+            expectedReportSha256: await sha256EntityCoreSourceText(expectedReportText) ?? undefined,
+            financeReportUxReview: (uxReviewOutput?.output?.financeReportUxReview ?? null) as
+              NonNullable<Parameters<typeof verifyEntityCoreFinanceReport>[0]>["financeReportUxReview"],
           });
           await recordCapabilityProgress(
             "commander-report-risk-review",
@@ -4693,7 +5519,7 @@ export function EntityCoreChat() {
             && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
             && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
             && Array.isArray(item.reviewChecks)
-            && item.reviewChecks.length === 5
+            && item.reviewChecks.length === 6
             && item.reviewChecks.every((check) => check.status === "passed"));
           const verificationMatchesReceipts = verification
             && draftReceipt && riskReceipt
@@ -4704,15 +5530,6 @@ export function EntityCoreChat() {
           if (!verificationMatchesReceipts) {
             throw new Error("Commander publication requires a persisted passing Risk Auditor review bound to the exact draft and reviewer tool receipts.");
           }
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: financeSynthesisResult.answer.slice(0, 500),
-              evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
-            },
-          ));
           await recordCapabilityProgress(
             "finance-report-published",
             "commander",
@@ -4725,7 +5542,7 @@ export function EntityCoreChat() {
             role: "assistant",
             content: financeSynthesisResult.answer,
             taskId: activeTask.taskId,
-            taskStatus: "completed",
+            taskStatus: "running",
             status: "complete",
             sources: financeResearchResult?.sources ?? [],
           });
@@ -4739,6 +5556,7 @@ export function EntityCoreChat() {
             researchAuditResult.evidenceMemoryIds,
             "completed",
           );
+          return;
         } finally {
           taskState = activeState;
         }
@@ -4885,7 +5703,7 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeCodingAssistanceCapability = async () => {
+      const executeCodingAssistanceCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
           if (taskCapability !== "general.coding-assistance"
@@ -4936,7 +5754,7 @@ export function EntityCoreChat() {
                 "Data Scout is searching the explicitly requested current technical references.",
               );
               try {
-                research = await runPublicResearch(userText);
+                research = await runPublicResearch(userText, input.signal);
                 await recordCapabilityProgress(
                   "public-search",
                   "data-scout",
@@ -4947,6 +5765,7 @@ export function EntityCoreChat() {
                   research,
                 );
               } catch (caught) {
+                if (input.signal?.aborted) throw caught;
                 research.warning = caught instanceof Error ? caught.message : "Public technical documentation search is unavailable.";
                 await recordCapabilityProgress(
                   "public-search",
@@ -5247,7 +6066,55 @@ export function EntityCoreChat() {
       // A fresh session must not download its multi-megabyte runtime just to show
       // the existing 'load a model first' response.
       const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-      if (!isEntityCoreModelStatusReady(modelStatus)) {
+      const modelIsReady = isEntityCoreModelStatusReady(modelStatus);
+      const shouldUseRetrievalOnlyPublicReport = taskCapability === "general.public-web-research"
+        && Boolean(publicResearchResult && researchAuditResult)
+        && (!modelIsReady || publicResearchResult!.sources.length === 0);
+      if (shouldUseRetrievalOnlyPublicReport && publicResearchResult && researchAuditResult) {
+        const {
+          buildEntityCorePublicResearchRetrievalSummary,
+          buildEntityCorePublicResearchReportText,
+        } = await import("./entity-core-public-research-report-audit.mjs");
+        const acceptedSources = [...publicResearchResult.sources];
+        const draftAnswer = buildEntityCorePublicResearchRetrievalSummary({
+          query: userText,
+          sources: acceptedSources,
+          warning: publicResearchResult.warning,
+        });
+        const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
+        publicResearchCommanderDraft = {
+          reportText,
+          draftAnswer,
+          needs: [],
+          evidenceMemoryIds: [...researchAuditResult.evidenceMemoryIds],
+          sources: acceptedSources,
+          modelId: null,
+          usage: null,
+          synthesisMode: "retrieval-only",
+        };
+        const retrievalOnlyReason = acceptedSources.length === 0
+          ? "no usable public source leads passed Data Scout and Risk Auditor provenance checks"
+          : "no local generative model is loaded";
+        await recordCapabilityProgress(
+          "retrieval-summary",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared a deterministic retrieval-only summary because " + retrievalOnlyReason
+            + ". Generative synthesis was skipped so unsupported current facts are not invented. Source previews remain unverified and the report is still unpublished.",
+          researchAuditResult.evidenceMemoryIds,
+          "completed",
+        );
+        await recordCapabilityProgress(
+          "commander-report-draft",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared an unpublished retrieval summary for independent Risk Auditor report-integrity review.",
+          researchAuditResult.evidenceMemoryIds,
+          "completed",
+        );
+        return;
+      }
+      if (!modelIsReady) {
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -5359,7 +6226,8 @@ export function EntityCoreChat() {
       setStreamingText("");
       await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
       if (taskCapability === "general.public-web-research") {
-        const reportText = buildEntityCorePublicResearchReportText(reply.answer, responseSources);
+        const { buildEntityCorePublicResearchReportText } = await import("./entity-core-public-research-report-audit.mjs");
+         const reportText = buildEntityCorePublicResearchReportText(reply.answer, responseSources);
         publicResearchCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -5368,6 +6236,7 @@ export function EntityCoreChat() {
           sources: [...responseSources],
           modelId: typeof generated.modelId === "string" ? generated.modelId : null,
           usage: generated,
+          synthesisMode: "local-model",
         };
         await recordCapabilityProgress(
           "commander-report-draft",
@@ -5383,7 +6252,8 @@ export function EntityCoreChat() {
         if (!localDocumentResult) {
           throw new Error("Commander cannot draft a local-document report without the exact Data Scout intake manifest.");
         }
-        const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
+        const { buildEntityCoreLocalDocumentReportText } = await import("./entity-core-local-document-report-audit.mjs");
+         const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
         localDocumentCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -5406,7 +6276,8 @@ export function EntityCoreChat() {
         if (!connectorEvidenceManifest || connectorEvidenceManifest.provider !== provider) {
           throw new Error("Commander cannot draft a selected-resource report without the exact Data Scout provider/context manifest.");
         }
-        const reportText = buildEntityCoreConnectorReportText(reply.answer, connectorEvidenceManifest);
+        const { buildEntityCoreConnectorReportText } = await import("./entity-core-connector-report-audit.mjs");
+         const reportText = buildEntityCoreConnectorReportText(reply.answer, connectorEvidenceManifest);
         connectorCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -5554,7 +6425,8 @@ export function EntityCoreChat() {
           }
 
           const prompt = attachmentPrompt(usableFiles);
-          const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+          const { createEntityCoreLocalDocumentManifest } = await import("./entity-core-local-document-report-audit.mjs");
+           const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
           const fileSummaries = usableFiles.map((file) =>
             file.fileName + " (" + file.kind + ", " + file.fileSize + " bytes, "
               + file.chunks.reduce((total, chunk) => total + chunk.content.length, 0) + " extracted characters"
@@ -5666,7 +6538,8 @@ export function EntityCoreChat() {
           );
           return false;
         }
-        const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+        const { createEntityCoreLocalDocumentManifest } = await import("./entity-core-local-document-report-audit.mjs");
+           const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
         if (JSON.stringify(manifest) !== JSON.stringify(rawManifest)) {
           await waitForLocalDocumentReattachment(
             "The reattached files do not match the exact Data Scout manifest for this interrupted task. Start a new document-analysis request to review different file content.",
@@ -5722,7 +6595,8 @@ export function EntityCoreChat() {
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport ?? null;
-          localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
+          const { verifyEntityCoreLocalDocumentReport } = await import("./entity-core-local-document-report-audit.mjs");
+           localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
             commanderReport,
             expectedManifest: localDocumentResult!.manifest,
           });
@@ -5896,7 +6770,7 @@ export function EntityCoreChat() {
               "Data Scout is searching public sources.",
             );
             try {
-              research = await runPublicResearch(userText);
+              research = await runPublicResearch(userText, input.signal);
               await recordCapabilityProgress(
                 "public-search",
                 "data-scout",
@@ -5907,6 +6781,7 @@ export function EntityCoreChat() {
                 research,
               );
             } catch (caught) {
+              if (input.signal?.aborted) throw caught;
               research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
               await recordCapabilityProgress(
                 "public-search",
@@ -6123,7 +6998,8 @@ export function EntityCoreChat() {
           const acceptedSourceUrls = publicResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url));
-          publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
+          const { verifyEntityCorePublicResearchReport } = await import("./entity-core-public-research-report-audit.mjs");
+           publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
             commanderReport,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSources: publicResearchResult.sources,
@@ -6361,7 +7237,8 @@ export function EntityCoreChat() {
           await recordConnectorNeedsInput(refreshed.needsInput);
           return false;
         }
-        const freshManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, refreshed);
+        const { createEntityCoreConnectorEvidenceManifest } = await import("./entity-core-connector-report-audit.mjs");
+           const freshManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, refreshed);
         if (JSON.stringify(priorManifest) !== JSON.stringify(freshManifest)) {
           await waitForSelectedConnectorRefresh(
             expectedKind,
@@ -6415,7 +7292,8 @@ export function EntityCoreChat() {
             await recordConnectorNeedsInput(connectorRead.needsInput, checkpointStageId);
             return;
           }
-          connectorEvidenceManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, connectorRead);
+          const { createEntityCoreConnectorEvidenceManifest } = await import("./entity-core-connector-report-audit.mjs");
+           connectorEvidenceManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, connectorRead);
           await recordCapabilityProgress(
             checkpointStageId,
             "data-scout",
@@ -6470,7 +7348,8 @@ export function EntityCoreChat() {
             item.stepId === "synthesize-selected-resource-report" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport ?? null;
           connectorEvidenceManifest = freshDataScoutManifest;
-          connectorCommanderReviewResult = verifyEntityCoreConnectorReport({
+          const { verifyEntityCoreConnectorReport } = await import("./entity-core-connector-report-audit.mjs");
+           connectorCommanderReviewResult = verifyEntityCoreConnectorReport({
             expectedProvider: expectedKind,
             expectedManifest: freshDataScoutManifest ?? undefined,
             dataScoutManifest: dataScoutManifest ?? undefined,
@@ -6645,17 +7524,60 @@ export function EntityCoreChat() {
       // Each route has an explicit executor identity and lead role.
       // UX review, task history, public research, local documents, general and coding
       // assistance, Finance & News, GitHub and Render have dedicated handlers; remaining routes use the transitional completion pipeline.
-      const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
+      const {
+        createEntityCoreCapabilityDispatchPlan,
+        createEntityCoreFinanceNewsChildDispatchPlans,
+        createEntityCoreCapabilityExecutors,
+        getEntityCoreToolContracts,
+      } = await import("./entity-core-capability-dispatch.mjs");
+      const baseDispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
         query: userText,
         selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
       });
+      const financeNewsChildPlans = taskCapability === "finance-news.direct-research"
+        ? createEntityCoreFinanceNewsChildDispatchPlans(baseDispatcherPlan) : null;
+      const dispatcherPlan = financeNewsChildPlans?.parentPlan ?? baseDispatcherPlan;
+      const agentDispatchPlan = financeNewsChildPlans?.agentDispatchPlan ?? dispatcherPlan;
+      let executeFinanceNewsChildCoordinator: ((input: UniversalEntityExecutorInput) => Promise<void>) | null = null;
       const dispatcherExecutorId = dispatcherPlan.steps[0]?.executorId;
       if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
       activeCapabilityExecutorId = dispatcherExecutorId;
       activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
-      const plannedCapabilitySteps = new Map(dispatcherPlan.steps.map((step) => [step.stepId, step]));
+      const plannedCapabilitySteps = new Map(agentDispatchPlan.steps.map((step) => [step.stepId, step]));
+      const authorizedChildTaskIds = new Map<string, { traceId: string; executionRunId: string; stepIds: readonly string[] }>();
+      const isAuthorizedTaskStep = (
+        task: { taskId?: unknown; traceId?: unknown; executionRunId?: unknown; conversationId?: unknown; capabilityId?: unknown },
+        stepId: string,
+        context?: Record<string, unknown>,
+      ) => {
+        const plannedStep = plannedCapabilitySteps.get(stepId);
+        if (!plannedStep || task.conversationId !== conversationId || task.capabilityId !== taskCapability) return false;
+        const persisted = taskState?.tasks?.find((item) => item.taskId === task.taskId) ?? null;
+        if (!persisted || persisted.traceId !== task.traceId || persisted.executionRunId !== task.executionRunId
+          || persisted.status !== "running" || persisted.conversationId !== conversationId
+          || persisted.capabilityId !== taskCapability || persisted.domain !== domain) return false;
+        if (task.taskId === trackedTask!.taskId) {
+          return !persisted.parentTaskId && persisted.traceId === trackedTask!.traceId
+            && context?.entityCoreParentTaskId === undefined
+            && (context?.entityCoreCanonicalAccountId === undefined
+              || context.entityCoreCanonicalAccountId === trackedTask!.canonicalAccountId);
+        }
+        const childBinding = authorizedChildTaskIds.get(String(task.taskId));
+        const parent = taskState?.tasks?.find((item) => item.taskId === trackedTask!.taskId) ?? null;
+        return Boolean(childBinding
+          && childBinding.traceId === task.traceId
+          && childBinding.executionRunId === task.executionRunId
+          && childBinding.stepIds.includes(stepId)
+          && persisted.parentTaskId === trackedTask!.taskId
+          && parent?.status === "running"
+          && Array.isArray(parent.childTaskIds) && parent.childTaskIds.includes(persisted.taskId)
+          && !persisted.childTaskIds?.length
+          && persisted.canonicalAccountId === (trackedTask!.canonicalAccountId ?? null)
+          && context?.entityCoreParentTaskId === trackedTask!.taskId
+          && (context?.entityCoreCanonicalAccountId ?? null) === (trackedTask!.canonicalAccountId ?? null));
+      };
       let connectorAvailabilityPromise: ReturnType<typeof getEntityConnectorAvailability> | null = null;
       const setActiveCapabilityIdentity = (input: UniversalEntityExecutorInput) => {
         const executorId = input.step.executorId;
@@ -6684,7 +7606,10 @@ export function EntityCoreChat() {
               return executeLocalDocumentPublishCapability(input.priorOutputs);
             },
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
-            "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
+            "entity-core-coding-assistance": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeCodingAssistanceCapability(input);
+            },
             "entity-core-public-research": (input) => {
               setActiveCapabilityIdentity(input);
               return executePublicResearchCapability(input);
@@ -6715,13 +7640,24 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
-              return input.step.stepId === "audit-finance-quantitative-output"
+              return input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+                || input.step.stepId === "audit-finance-quantitative-output"
                 ? executeFinanceNewsQuantRiskAuditCapability(input)
                 : executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
-            "entity-core-finance-news-synthesis": (input) => {
+            "entity-core-finance-news-synthesis": async (input) => {
               setActiveCapabilityIdentity(input);
+              if (input.step.stepId === "coordinate-finance-child-tasks") {
+                if (!executeFinanceNewsChildCoordinator) {
+                  throw new Error("Commander child-task coordinator is unavailable; no specialist task was dispatched.");
+                }
+                return executeFinanceNewsChildCoordinator(input);
+              }
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
+            },
+            "entity-core-finance-news-ux-review": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsUxReviewCapability(input.priorOutputs);
             },
             "entity-core-finance-news-commander-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
@@ -6769,12 +7705,15 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeUxReviewRiskAuditCapability();
             },
+            "entity-core-evolution-review": () => {
+              throw new Error("Evolution review is owner-initiated through an eligible task's review control and is not an autonomous agent tool.");
+            },
       };
       const capabilityExecutors = createEntityCoreCapabilityExecutors({
         executeCapability: () => executeConversationCompletionPipeline(),
         handlers: capabilityHandlerImplementations,
         readOutcome: (input) => {
-            const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === input.task.taskId);
             if (taskCapability === "general.public-web-research"
               && input.step.executorId === "entity-core-public-research") {
               return publicResearchResult
@@ -6782,6 +7721,9 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: "Data Scout collected " + publicResearchResult.sources.length
                       + " public source lead(s)" + (publicResearchResult.warning ? " with a provider warning." : "."),
+                    sourceDisposition: publicResearchResult.sources.length === 0 ? "no_sources" : "sources_found",
+                    sourceCount: publicResearchResult.sources.length,
+                    sources: [...publicResearchResult.sources],
                     ...(publicResearchResult.dataScoutSynthesis
                       ? {
                           dataScoutSynthesis: publicResearchResult.dataScoutSynthesis,
@@ -6797,8 +7739,21 @@ export function EntityCoreChat() {
               return researchAuditResult
                 ? {
                     status: "completed",
+                    taskDisposition: "completed",
                     summary: researchAuditResult.summary,
+                    sourceDisposition: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? "no_sources" : "sources_reviewed",
+                    sources: researchAuditResult.reviewedSourceCount === 0
+                      && researchAuditResult.acceptedSourceCount === 0
+                      && researchAuditResult.rejectedSourceCount === 0
+                      ? [] : [...(publicResearchResult?.sources ?? [])],
+                    reviewedSourceCount: researchAuditResult.reviewedSourceCount,
+                    acceptedSourceCount: researchAuditResult.acceptedSourceCount,
+                    rejectedSourceCount: researchAuditResult.rejectedSourceCount,
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                    evidenceRefs: [...researchAuditResult.evidenceMemoryIds],
                   }
                 : currentTask;
             }
@@ -6814,6 +7769,7 @@ export function EntityCoreChat() {
                   draftAnswer: publicResearchCommanderDraft.draftAnswer,
                   needs: publicResearchCommanderDraft.needs,
                   modelId: publicResearchCommanderDraft.modelId ?? undefined,
+                  synthesisMode: publicResearchCommanderDraft.synthesisMode,
                   evidenceRefs: publicResearchCommanderDraft.evidenceMemoryIds,
                 },
               };
@@ -6955,6 +7911,55 @@ export function EntityCoreChat() {
               };
             }
             if (taskCapability === "finance-news.direct-research") {
+              if (input.step.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID && entityCoreQuantBenchmarkResult) {
+                return {
+                  status: "completed",
+                  summary: String(entityCoreQuantBenchmarkResult.summary ?? "Quant standard benchmark completed."),
+                  ...(entityCoreQuantBenchmarkResult.modelInvocation ? { modelInvocation: entityCoreQuantBenchmarkResult.modelInvocation } : {}),
+                  quantStandardBenchmarkArtifact: entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifact,
+                  quantStandardBenchmarkArtifactHash: entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifactHash,
+                  quantStandardBenchmarkStatus: entityCoreQuantBenchmarkResult.quantStandardBenchmarkStatus,
+                };
+              }
+              if (input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID && entityCoreQuantBenchmarkRiskResult) {
+                return {
+                  status: "completed",
+                  summary: String(entityCoreQuantBenchmarkRiskResult.summary ?? "Risk Auditor completed the standard Quant benchmark review."),
+                  quantStandardBenchmarkRiskReview: entityCoreQuantBenchmarkRiskResult.quantStandardBenchmarkRiskReview,
+                  reviewChecks: entityCoreQuantBenchmarkRiskResult.reviewChecks,
+                  verificationStatus: entityCoreQuantBenchmarkRiskResult.verificationStatus,
+                };
+              }
+              if (input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID && entityCoreQuantComplexBenchmarkResult) {
+                return {
+                  status: "completed",
+                  summary: String(entityCoreQuantComplexBenchmarkResult.summary ?? "Quant complex benchmark completed."),
+                  ...(entityCoreQuantComplexBenchmarkResult.modelInvocation ? { modelInvocation: entityCoreQuantComplexBenchmarkResult.modelInvocation } : {}),
+                  quantComplexBenchmarkArtifact: entityCoreQuantComplexBenchmarkResult.quantComplexBenchmarkArtifact,
+                  quantComplexBenchmarkArtifactHash: entityCoreQuantComplexBenchmarkResult.quantComplexBenchmarkArtifactHash,
+                  quantComplexBenchmarkStatus: entityCoreQuantComplexBenchmarkResult.quantComplexBenchmarkStatus,
+                };
+              }
+              if (input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID && entityCoreQuantComplexBenchmarkRiskResult) {
+                return {
+                  status: "completed",
+                  summary: String(entityCoreQuantComplexBenchmarkRiskResult.summary ?? "Risk Auditor completed the complex Quant benchmark review."),
+                  quantComplexBenchmarkRiskReview: entityCoreQuantComplexBenchmarkRiskResult.quantComplexBenchmarkRiskReview,
+                  reviewChecks: entityCoreQuantComplexBenchmarkRiskResult.reviewChecks,
+                  verificationStatus: entityCoreQuantComplexBenchmarkRiskResult.verificationStatus,
+                };
+              }
+              if (input.step.stepId === "coordinate-finance-child-tasks" && financeNewsRiskReviewedChildBrief) {
+                return {
+                  status: "completed",
+                  taskDisposition: "completed",
+                  summary: "Commander completed separate Data Scout and Risk Auditor child tasks and persisted a validated source-provenance brief.",
+                  sourceProvenanceStatus: "passed",
+                  quantSourceCandidateReview: financeResearchResult?.quantSourceCandidateReview ?? null,
+                  evidenceRefs: Array.isArray(financeNewsRiskReviewedChildBrief.evidenceRefs)
+                    ? financeNewsRiskReviewedChildBrief.evidenceRefs : [],
+                };
+              }
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
                 const savedDataScoutOutput = getSavedCheckpoint("data-scout-agent-output");
                 const savedOutput = savedDataScoutOutput?.output;
@@ -7008,6 +8013,7 @@ export function EntityCoreChat() {
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
                   quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
+                  acceptedSources: financeResearchResult.sources,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                   evidenceRefs: researchAuditResult.evidenceMemoryIds,
                 };
@@ -7023,6 +8029,24 @@ export function EntityCoreChat() {
                   },
                 };
               }
+              if (input.step.executorId === "entity-core-finance-news-ux-review" && financeReportUxReviewResult) {
+                return {
+                  status: financeReportUxReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+                  summary: financeReportUxReviewResult.summary,
+                  evidenceMemoryIds: financeReportUxReviewResult.evidenceRefs,
+                  financeReportUxReview: {
+                    reviewType: financeReportUxReviewResult.reviewType,
+                    reportSha256: financeReportUxReviewResult.reportSha256,
+                    verificationStatus: financeReportUxReviewResult.verificationStatus,
+                    summary: financeReportUxReviewResult.summary,
+                    evidenceRefs: [...financeReportUxReviewResult.evidenceRefs],
+                    checks: financeReportUxReviewResult.checks.map((item) => ({
+                      checkId: item.checkId,
+                      status: item.status,
+                    })),
+                  },
+                };
+              }
               if (input.step.executorId === "entity-core-finance-news-commander-risk-audit" && financeCommanderReviewResult) {
                 return {
                   status: "completed",
@@ -7031,12 +8055,26 @@ export function EntityCoreChat() {
                   commanderReportReview: { checks: financeCommanderReviewResult.checks },
                 };
               }
+              if (input.step.executorId === "entity-core-finance-news-publish"
+                && financeSynthesisResult
+                && financeCommanderReviewResult?.verificationStatus === "passed"
+                && currentTask?.status === "running"
+                && ["finance-report-published", "chat-result-saved"].every((stageId) =>
+                  currentTask.capabilityCheckpoints?.some((item) =>
+                    item.stageId === stageId && item.status === "completed"))) {
+                return {
+                  status: "completed",
+                  summary: "Commander completed the report publication checkpoints after Risk passed the exact report.",
+                  evidenceMemoryIds: financeSynthesisResult.evidenceMemoryIds,
+                };
+              }
             }
             return currentTask;
           },
         });
+      const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
-        executionPlan: dispatcherPlan,
+        executionPlan: agentDispatchPlan,
         capabilityExecutors,
         loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
         listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
@@ -7055,9 +8093,9 @@ export function EntityCoreChat() {
           activeState = nextState;
           taskState = nextState;
           entityStateRef.current = nextState;
-          setEntityTasks(nextState.tasks ?? []);
-          setEntityTaskTrace(nextState.taskTrace ?? []);
-          setEntityAgentWorkspaces(nextState.agentWorkspaces ?? []);
+          setEntityTasks(filterEntityCoreTasksByAccount(nextState.tasks, activeEntityCoreAccountIdRef.current));
+          setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(nextState.taskTrace, nextState.tasks, activeEntityCoreAccountIdRef.current));
+          setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(nextState.agentWorkspaces, activeEntityCoreAccountIdRef.current));
           const persistence = await saveEntityState(nextState);
           setTaskStorageNotice(persistence.message);
           if (!persistence.supported) {
@@ -7076,10 +8114,7 @@ export function EntityCoreChat() {
           const plannedStep = typeof step?.stepId === "string" ? plannedCapabilitySteps.get(step.stepId) : undefined;
           const capabilityExecutorId = context?.entityCoreCapabilityExecutorId;
           const identityMatches = context?.userInitiated === true
-            && task?.taskId === trackedTask!.taskId
-            && task?.traceId === trackedTask!.traceId
-            && task?.conversationId === conversationId
-            && task?.capabilityId === taskCapability
+            && isAuthorizedTaskStep(task ?? {}, typeof step?.stepId === "string" ? step.stepId : "", context)
             && plannedStep?.executorId === capabilityExecutorId
             && plannedStep?.agentId === agentId
             && step?.agentId === agentId
@@ -7146,27 +8181,772 @@ export function EntityCoreChat() {
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,
+        getAgentStatus: async (agentId: EntityCoreAgentId) => {
+          // Read the separate durable control record at every execution and
+          // inference boundary. Any storage/validation failure is fail-closed.
+          const operationalState = await loadEntityAgentOperationalState();
+          return getEntityAgentOperationalStatus(operationalState, agentId);
+        },
       });
+      const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
       const orchestrator = createUniversalEntityOrchestrator({
-        planner: () => dispatcherPlan,
+        planner: (request) => {
+          const child = taskState?.tasks?.find((item) =>
+            item.taskId === request.taskId && item.parentTaskId === trackedTask!.taskId);
+          return child?.executionPlan ?? dispatcherPlan;
+        },
         executors: agentDispatch.executors,
         authorize: ({ task, step, context }) => {
           const plannedStep = plannedCapabilitySteps.get(step.stepId);
           return context.userInitiated === true
-            && task.taskId === trackedTask!.taskId
-            && task.traceId === trackedTask!.traceId
-            && task.conversationId === conversationId
-            && task.capabilityId === taskCapability
+            && isAuthorizedTaskStep(task, step.stepId, context)
             && plannedStep?.executorId === step.executorId
             && plannedStep?.agentId === step.agentId;
         },
         onEvent: (event) => {
           if (event.type !== "task_planned") pendingOrchestrationEvents.push(event);
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
-          else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
+          else if (event.type === "step_started" && event.stepId === "expand-public-evidence") {
+            setStreamingText("Commander is running one bounded temporary public-source researcher…");
+          } else if (event.type === "step_completed" && event.stepId === "expand-public-evidence") {
+            setStreamingText("Supplementary public-source leads collected. Risk Auditor will review the combined evidence.");
+          } else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
         },
       });
+
+      // Dynamic specialists are used only for an explicitly requested deep
+      // public-research task. Ordinary research and every other capability keep
+      // the unchanged six-employee plan. The temporary researcher borrows one
+      // existing Data Scout-owned, read-only public-search contract; it does not
+      // gain a canonical employee identity or a broader permission set.
+      if (taskCapability === "general.public-web-research"
+        && executionPlan.route === "public-web-research"
+        && !pendingRecord
+        && !resumeCandidate
+        && shouldResearch
+        && !connectorIntent
+        && !isInstrumentResearchQuery(userText)) {
+        const [
+          { selectEntityCoreSpecialistRequirement, buildEntityCorePublicResearchExpansionQuery },
+          { createEntityCoreSpecialistFactory },
+          { createEntityCoreSpecialistRuntimeBridge },
+          { normalizeEntityCoreSpecialistResearchSources, reviewEntityCoreSpecialistResearchMetadata },
+        ] = await Promise.all([
+          import("./entity-core-specialist-planner.mjs"),
+          import("./entity-core-specialist-factory.mjs"),
+          import("./entity-core-specialist-runtime-bridge.mjs"),
+          import("./entity-core-specialist-research-contract.mjs"),
+        ]);
+        const requirement = selectEntityCoreSpecialistRequirement({
+          capabilityId: taskCapability,
+          route: executionPlan.route,
+          query: userText,
+        });
+        if (requirement) {
+          const readAuthenticatedOwnerId = async (): Promise<string | null> => {
+            if (!authConfigured || !neonClient) return null;
+            try {
+              const session = await neonClient.auth.getSession();
+              const id = !session.error && typeof session.data?.user?.id === "string"
+                ? session.data.user.id : null;
+              return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
+                ? id.toLowerCase() : null;
+            } catch {
+              return null;
+            }
+          };
+          readSpecialistCloseoutOwnerId = readAuthenticatedOwnerId;
+          const authenticatedOwnerId = await readAuthenticatedOwnerId();
+          const taskOwnerId = typeof trackedTask.canonicalAccountId === "string"
+            ? trackedTask.canonicalAccountId.toLowerCase() : null;
+          if (!authenticatedOwnerId || !taskOwnerId || authenticatedOwnerId !== taskOwnerId
+            || !trackedTask.executionRunId) {
+            setTaskStorageNotice(
+              "The temporary researcher was not created because this task has no matching authenticated owner and execution-run identity. Data Scout will continue with the standard public-research path.",
+            );
+          } else {
+            const specialistStores = agentDispatch.specialistRuntime as unknown as {
+              specialists: EntityCoreSpecialistRuntimeBridgeOptions["specialists"] & {
+                reserveSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                retireAfterOwnerSwitch(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+                recordRiskReview(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+              };
+              memory: EntityCoreSpecialistRuntimeBridgeOptions["memory"];
+              workspaces: EntityCoreSpecialistRuntimeBridgeOptions["workspaces"];
+            };
+            const readLivePublicResearchRegistry = async () => {
+              const liveCapabilities = getEntityCoreCapabilities({
+                indexedDbSupported: typeof indexedDB !== "undefined",
+                localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
+                browserWorkerSupported: typeof Worker !== "undefined",
+                fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
+              });
+              const registeredExecutorIds = Object.keys(capabilityHandlerImplementations);
+              const liveSkills = getEntityCoreSkills(liveCapabilities, registeredExecutorIds);
+              const publicResearchCapability = liveCapabilities.find((item) =>
+                item.id === "general.public-web-research"
+                && ["available", "session-only"].includes(item.status));
+              if (!publicResearchCapability) {
+                throw new Error("The public-research capability is not currently executable; no temporary researcher was created.");
+              }
+              const publicResearchSkill = liveSkills.find((item) =>
+                item.skillId === "general.public-web-research"
+                && item.capabilityId === "general.public-web-research"
+                && item.registered);
+              if (!publicResearchSkill) {
+                throw new Error("The public-research skill is not fully registered; no temporary researcher was created.");
+              }
+              return { liveCapabilities, registeredExecutorIds, liveSkills };
+            };
+            const specialistFactory = createEntityCoreSpecialistFactory({
+              listRegisteredSkillIds: async () => {
+                const live = await readLivePublicResearchRegistry();
+                return live.liveSkills.filter((item) => item.registered).map((item) => item.skillId);
+              },
+              listRegisteredCapabilityIds: async () => {
+                const live = await readLivePublicResearchRegistry();
+                return live.liveCapabilities
+                  .filter((item) => ["available", "session-only"].includes(item.status))
+                  .map((item) => item.id);
+              },
+              reserveSpecialist: async (input) => {
+                const receipt = await specialistStores.specialists.reserveSpecialist(input as unknown as Record<string, unknown>);
+                return receipt as unknown as
+                  | { accepted: true; persisted: true; activeCount: number }
+                  | { accepted: false; persisted: false; activeCount: number };
+              },
+              retireSpecialist: async (input) => {
+                const receipt = await specialistStores.specialists.retireSpecialist(input as unknown as Record<string, unknown>);
+                return receipt as unknown as {
+                  retired: boolean;
+                  privateMemoryPurged: boolean;
+                  privateWorkspacePurged: boolean;
+                };
+              },
+            });
+            const expansionQuery = buildEntityCorePublicResearchExpansionQuery(userText);
+            let registeredSpecialistExecutorId = "";
+            const specialistBridge = createEntityCoreSpecialistRuntimeBridge({
+              specialists: specialistStores.specialists,
+              memory: specialistStores.memory,
+              workspaces: specialistStores.workspaces,
+              getAuthenticatedAccountId: async () => {
+                const ownerId = await readAuthenticatedOwnerId();
+                if (!ownerId) throw new Error("A verified signed-in owner is required for temporary specialist execution.");
+                return ownerId;
+              },
+              tools: {
+                listContracts: async ({ accountId, capabilityIds }) => {
+                  const ownerNow = await readAuthenticatedOwnerId();
+                  if (!ownerNow || ownerNow !== accountId.toLowerCase()
+                    || accountId.toLowerCase() !== authenticatedOwnerId
+                    || !capabilityIds.includes("general.public-web-research")) return [];
+                  const live = await readLivePublicResearchRegistry();
+                  const contracts = getEntityCoreToolContracts(live.liveCapabilities, live.registeredExecutorIds);
+                  const scoutContract = contracts.find((contract) =>
+                    contract.executorId === "entity-core-public-research"
+                    && contract.ownerAgentIds.includes("data-scout")
+                    && contract.executableAgentIds.includes("data-scout")
+                    && contract.executable === true
+                    && ["enabled", "session-only"].includes(contract.registrationStatus)
+                    && contract.permissionKeys.includes("entity.research.read"));
+                  if (!scoutContract) return [];
+                  // Explicit Commander delegation narrows the existing Data Scout
+                  // contract to one public-read permission; it does not impersonate
+                  // Data Scout or expose the rest of the employee's tool scope.
+                  return [{
+                    runtime: "entity-core" as const,
+                    contractId: "entity-core:" + scoutContract.toolId,
+                    toolId: scoutContract.toolId,
+                    capabilityId: "general.public-web-research",
+                    permissionKeys: ["entity.research.read"],
+                    registrationStatus: scoutContract.registrationStatus as "enabled" | "session-only",
+                    executable: true,
+                    inputContractId: scoutContract.inputContractId,
+                    outputContractId: scoutContract.outputContractId,
+                    executorId: scoutContract.executorId,
+                    dataBoundary: scoutContract.dataBoundary,
+                  }];
+                },
+                invoke: async (input) => {
+                  const ownerNow = await readAuthenticatedOwnerId();
+                  const invocationTask = input.task as {
+                    ownerId?: unknown; taskId?: unknown; traceId?: unknown; executionRunId?: unknown;
+                    conversationId?: unknown; capabilityId?: unknown;
+                  } | undefined;
+                  const invocationStep = input.step as {
+                    stepId?: unknown; agentId?: unknown; executorId?: unknown;
+                  } | undefined;
+                  const invocationContract = input.contract as {
+                    executorId?: unknown; contractId?: unknown;
+                  } | undefined;
+                  const invocationParameters = input.input as Record<string, unknown> | undefined;
+                  const invocationContext = input.context as Record<string, unknown> | undefined;
+                  if (!ownerNow || ownerNow !== authenticatedOwnerId
+                    || input.accountId !== authenticatedOwnerId
+                    || invocationTask?.ownerId !== authenticatedOwnerId
+                    || invocationTask?.taskId !== trackedTask!.taskId
+                    || invocationTask?.traceId !== trackedTask!.traceId
+                    || invocationTask?.executionRunId !== trackedTask!.executionRunId
+                    || invocationStep?.stepId !== "expand-public-evidence"
+                    || invocationStep?.agentId !== "commander"
+                    || invocationStep?.executorId !== registeredSpecialistExecutorId
+                    || invocationContract?.executorId !== "entity-core-public-research"
+                    || invocationContract?.contractId !== "entity-core:entity-core-public-research"
+                    || invocationParameters?.query !== expansionQuery
+                    || input.signal?.aborted
+                    || !isAuthorizedTaskStep(
+                      invocationTask as Parameters<typeof isAuthorizedTaskStep>[0],
+                      "expand-public-evidence",
+                      invocationContext,
+                    )) {
+                    throw new Error("The temporary public researcher refused a stale, unowned, unplanned, or out-of-scope search invocation.");
+                  }
+                  const research = await runPublicResearch(expansionQuery, input.signal);
+                  const normalized = normalizeEntityCoreSpecialistResearchSources(research.sources);
+                  return {
+                    sources: normalized.sources,
+                    invalidSourceCount: normalized.invalidCount,
+                    warning: research.warning ?? null,
+                  };
+                },
+              },
+              authorizeToolInvocation: async (input) => {
+                const ownerNow = await readAuthenticatedOwnerId();
+                return ownerNow === authenticatedOwnerId
+                  && input.accountId === authenticatedOwnerId
+                  && input.task.ownerId === authenticatedOwnerId
+                  && input.task.taskId === trackedTask!.taskId
+                  && input.task.traceId === trackedTask!.traceId
+                  && input.task.executionRunId === trackedTask!.executionRunId
+                  && input.step.stepId === "expand-public-evidence"
+                  && input.step.agentId === "commander"
+                  && input.step.executorId === registeredSpecialistExecutorId
+                  && input.context.userInitiated === true
+                  && input.permissionKeys.length === 1
+                  && input.permissionKeys[0] === "entity.research.read"
+                  && input.toolContractId === "entity-core:entity-core-public-research"
+                  && isAuthorizedTaskStep(input.task, input.step.stepId, input.context);
+              },
+              plan: async ({ tools }) => {
+                const tool = tools.find((item) =>
+                  item.executorId === "entity-core-public-research"
+                  && item.contractId === "entity-core:entity-core-public-research");
+                if (tools.length !== 1 || !tool) {
+                  throw new Error("The temporary public researcher requires exactly one live, bounded public-search tool contract.");
+                }
+                return {
+                  summary: "Run one supplementary public-search pass for official reports and primary sources.",
+                  toolCalls: [{ toolContractId: tool.contractId, input: { query: expansionQuery } }],
+                };
+              },
+              synthesize: async ({ toolResults }) => {
+                if (toolResults.length !== 1 || !publicResearchResult) {
+                  throw new Error("The temporary public researcher requires its exact single tool result and the Data Scout baseline.");
+                }
+                const output = toolResults[0]?.output as Record<string, unknown> | undefined;
+                if (!output || !Array.isArray(output.sources)) {
+                  throw new Error("The temporary public researcher returned no bounded source manifest.");
+                }
+                const normalized = normalizeEntityCoreSpecialistResearchSources(output.sources);
+                const reportedInvalidSourceCount = output.invalidSourceCount;
+                const invalidSourceCount = (
+                  reportedInvalidSourceCount === undefined
+                    ? 0
+                    : typeof reportedInvalidSourceCount === "number"
+                      && Number.isSafeInteger(reportedInvalidSourceCount)
+                      && reportedInvalidSourceCount >= 0
+                      ? reportedInvalidSourceCount
+                      : 1
+                ) + normalized.invalidCount;
+                const seen = new Set(publicResearchResult.sources.map((item) => safePublicUrl(item.url)).filter(Boolean));
+                const supplementalSources = normalized.sources
+                  .filter((item) => !seen.has(item.url))
+                  .slice(0, 4);
+                const retainedDataScoutSources = publicResearchResult.sources.slice(
+                  0,
+                  Math.max(0, MAX_RESEARCH_SOURCES - supplementalSources.length),
+                );
+                publicResearchResult = {
+                  ...publicResearchResult,
+                  sources: [...retainedDataScoutSources, ...supplementalSources],
+                  warning: [
+                    publicResearchResult.warning,
+                    typeof output.warning === "string" ? output.warning : "",
+                    invalidSourceCount ? "The temporary researcher returned " + invalidSourceCount + " malformed or duplicate source lead(s); its integrity review will veto incomplete metadata." : "",
+                    "A bounded temporary public-source researcher supplemented Data Scout; source statements remain unverified.",
+                  ].filter(Boolean).join(" ") || null,
+                };
+                return {
+                  summary: "The temporary public-source researcher returned " + supplementalSources.length
+                    + " distinct supplementary lead(s); Data Scout's original source manifest remains separately recorded.",
+                  result: {
+                    sources: supplementalSources,
+                    invalidSourceCount,
+                    warning: typeof output.warning === "string" ? output.warning : null,
+                  },
+                };
+              },
+              riskReview: async (input) => {
+                const result = input.deliverable.result;
+                const reportedInvalidSourceCount = result.invalidSourceCount;
+                const invalidSourceCount = typeof reportedInvalidSourceCount === "number"
+                  && Number.isSafeInteger(reportedInvalidSourceCount)
+                  && reportedInvalidSourceCount >= 0
+                  ? reportedInvalidSourceCount
+                  : 1;
+                const integrity = reviewEntityCoreSpecialistResearchMetadata({
+                  sources: Array.isArray(result.sources) ? result.sources : [],
+                  invalidSourceCount,
+                  toolResults: input.toolResults,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                });
+                const receipt = await specialistStores.specialists.recordRiskReview({
+                  accountId: input.accountId,
+                  specialistId: input.specialistId,
+                  bindingId: input.bindingId,
+                  taskBinding: input.taskBinding,
+                  reviewerAgentId: "risk-auditor",
+                  status: integrity.status,
+                  deliverableHash: input.deliverableHash,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                  summary: integrity.summary,
+                  reviewChecks: integrity.checks,
+                });
+                if (receipt.persisted !== true || !["passed", "failed"].includes(String(receipt.status))
+                  || typeof receipt.receiptId !== "string" || typeof receipt.reviewOutputHash !== "string") {
+                  throw new Error("The host did not persist the exact temporary specialist Risk review receipt.");
+                }
+                return {
+                  persisted: true as const,
+                  reviewerAgentId: "risk-auditor" as const,
+                  passed: receipt.status === "passed",
+                  status: receipt.status === "passed" ? "passed" as const : "failed" as const,
+                  accountId: input.accountId,
+                  taskId: String(receipt.taskId),
+                  traceId: String(receipt.traceId),
+                  executionRunId: String(receipt.executionRunId),
+                  specialistId: input.specialistId,
+                  bindingId: input.bindingId,
+                  deliverableHash: String(receipt.deliverableHash),
+                  reviewOutputHash: receipt.reviewOutputHash,
+                  toolInvocationReceiptIds: input.toolInvocationReceiptIds,
+                  receiptId: receipt.receiptId,
+                };
+              },
+            });
+            // Retain the close-out handle before creation/binding. If any later
+            // step fails, outer task cleanup can still revoke and purge the record.
+            retireTaskScopedSpecialists = specialistBridge.retireForTask.bind(specialistBridge);
+            retireTaskScopedSpecialistsAfterOwnerSwitch = specialistBridge.retireForTaskAfterOwnerSwitch.bind(specialistBridge);
+            const specialist = await specialistFactory.create({
+              templateId: requirement.templateId,
+              taskBinding: {
+                taskId: trackedTask.taskId,
+                traceId: trackedTask.traceId,
+                executionRunId: trackedTask.executionRunId,
+              },
+              objective: requirement.objective,
+              scope: requirement.scope,
+              limits: {
+                maxToolInvocations: requirement.maxToolInvocations,
+                maxWallTimeMs: requirement.maxWallTimeMs,
+                maxOutputBytes: requirement.maxOutputBytes,
+                maxLifetimeMs: requirement.maxLifetimeMs,
+              },
+            });
+            const registration = await specialistBridge.registerWithOrchestrator(orchestrator, specialist);
+            registeredSpecialistExecutorId = registration.executorId;
+            const dataScoutIndex = dispatcherPlan.steps.findIndex((step) => step.stepId === "collect-public-evidence");
+            const riskIndex = dispatcherPlan.steps.findIndex((step) => step.stepId === "audit-public-evidence");
+            if (dataScoutIndex < 0 || riskIndex <= dataScoutIndex || dispatcherPlan.steps.length >= 12) {
+              throw new Error("The temporary public researcher cannot be inserted into an invalid or oversized public-research dependency graph.");
+            }
+            const specialistStep = {
+              stepId: "expand-public-evidence",
+              instruction: "Commander dispatches one reviewed task-scoped public-source researcher to supplement Data Scout with official reports and primary-source leads. It has one read-only search invocation and no ability to spawn, expand scope, write or publish.",
+              expectedOutcome: "A bounded supplemental source manifest with exact tool and persisted Risk metadata-integrity receipts. Source claims remain unverified until the canonical Risk Auditor source review.",
+              agentId: "commander" as const,
+              executorId: registration.executorId,
+              dependsOn: ["collect-public-evidence"],
+            };
+            dispatcherPlan.steps.splice(riskIndex, 0, specialistStep);
+            const canonicalRiskStep = dispatcherPlan.steps.find((step) => step.stepId === "audit-public-evidence");
+            if (!canonicalRiskStep) throw new Error("Canonical Risk Auditor source-review step disappeared during specialist plan expansion.");
+            canonicalRiskStep.dependsOn = [specialistStep.stepId];
+            plannedCapabilitySteps.set(specialistStep.stepId, specialistStep);
+            // Persist the expanded graph on the existing root Entity Core task
+            // before planning/execution so recovery cannot lose the delegation.
+            taskState = await persistSharedEntityState({
+              ...taskState!,
+              tasks: (taskState!.tasks ?? []).map((item) => item.taskId === trackedTask!.taskId
+                ? { ...item, executionPlan: dispatcherPlan as unknown as EntityExecutionPlan, updatedAt: new Date().toISOString() }
+                : item),
+            });
+            trackedTask = taskState?.tasks?.find((item) => item.taskId === trackedTask!.taskId) ?? trackedTask;
+          }
+        }
+      }
+
+      if (financeNewsChildPlans) {
+        executeFinanceNewsChildCoordinator = async (coordinatorInput: UniversalEntityExecutorInput) => {
+          beginCapabilityExecution();
+          const parentTaskId = trackedTask!.taskId;
+          const initialParent = taskState?.tasks?.find((item) => item.taskId === parentTaskId);
+          if (!initialParent || initialParent.status !== "running" || initialParent.parentTaskId) {
+            throw new Error("Commander cannot dispatch child specialists without the exact running root task.");
+          }
+          const childRoleFor = (child: EntityTaskRecord): EntityCoreAgentId | null => {
+            const steps = child.executionPlan?.steps ?? [];
+            if (steps.length !== 1) return null;
+            const step = steps[0];
+            if (step.stepId === "collect-finance-evidence"
+              && step.agentId === "data-scout" && step.executorId === "entity-core-finance-news") return "data-scout";
+            if (step.stepId === "audit-finance-evidence"
+              && step.agentId === "risk-auditor" && step.executorId === "entity-core-finance-news-risk-audit") return "risk-auditor";
+            return null;
+          };
+          const readDirectChildren = (parent: EntityTaskRecord, state: EntityState): EntityTaskRecord[] => {
+            const childIds = Array.isArray(parent.childTaskIds) ? parent.childTaskIds : [];
+            if (childIds.length > 2 || new Set(childIds).size !== childIds.length) {
+              throw new Error("Commander child recovery stopped because its bounded child-task index is invalid.");
+            }
+            const children = childIds.map((childId) =>
+              state.tasks?.find((item) => item.taskId === childId && item.parentTaskId === parent.taskId));
+            if (children.some((child) => !child)) {
+              throw new Error("Commander child recovery stopped because a direct child record is missing or has a mismatched parent.");
+            }
+            const rows = children as EntityTaskRecord[];
+            const roles = rows.map(childRoleFor);
+            if (roles.some((role) => role === null) || new Set(roles).size !== roles.length
+              || rows.some((child) => child.domain !== "finance-news"
+                || child.capabilityId !== parent.capabilityId
+                || child.conversationId !== parent.conversationId
+                || child.childTaskIds?.length)) {
+              throw new Error("Commander child recovery stopped because an existing child does not match the two immutable specialist bindings.");
+            }
+            const scout = rows.find((child) => childRoleFor(child) === "data-scout");
+            const risk = rows.find((child) => childRoleFor(child) === "risk-auditor");
+            if (risk && (!scout || scout.status !== "completed")) {
+              throw new Error("Commander child recovery stopped because the Risk Auditor child has no completed Data Scout prerequisite.");
+            }
+            if (rows.some((child) => child.status !== "completed" && child.status !== "interrupted")) {
+              throw new Error("Commander child recovery stopped because an existing specialist task is not safely reusable.");
+            }
+            return rows;
+          };
+          const initialChildren = readDirectChildren(initialParent, taskState!);
+          if (!initialChildren.length && (initialParent.childTaskIds ?? []).length) {
+            throw new Error("Commander child recovery stopped because the direct child ledger could not be reloaded.");
+          }
+          // Persist the actual capability dispatch plan on the existing root task.
+          // The intake plan can be broader; the child brief must validate the
+          // exact UX step that will run after both specialist children complete.
+          taskState = await persistSharedEntityState({
+            ...taskState!,
+            tasks: (taskState!.tasks ?? []).map((item) => item.taskId === parentTaskId
+              ? { ...item, executionPlan: dispatcherPlan as unknown as EntityExecutionPlan, updatedAt: new Date().toISOString() }
+              : item),
+          });
+          trackedTask = taskState?.tasks?.find((item) => item.taskId === parentTaskId) ?? trackedTask;
+          const runChild = async (
+            childPlan: EntityExecutionPlan,
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            executorId: string,
+            reviewedChild?: {
+              taskId: string;
+              traceId: string;
+              executionRunId: string;
+              stepId: string;
+              output: Record<string, unknown>;
+            },
+          ) => {
+            if (!taskState || !trackedTask) throw new Error("Entity Core child task state is unavailable.");
+            if (childPlan.steps.length !== 1 || childPlan.steps[0].stepId !== stepId
+              || childPlan.steps[0].agentId !== agentId || childPlan.steps[0].executorId !== executorId) {
+              throw new Error("Commander child dispatch refused a specialist plan that does not match its immutable role, step and executor binding.");
+            }
+            const parent = taskState.tasks?.find((item) => item.taskId === parentTaskId);
+            if (!parent || parent.status !== "running" || parent.parentTaskId) {
+              throw new Error("Commander child dispatch refused a changed parent.");
+            }
+            const directChildren = readDirectChildren(parent, taskState);
+            const matchingChildren = directChildren.filter((child) => childRoleFor(child) === agentId);
+            if (matchingChildren.length > 1) {
+              throw new Error("Commander child recovery stopped because a specialist role has duplicate direct child tasks.");
+            }
+            const priorScout = directChildren.find((child) => childRoleFor(child) === "data-scout");
+            const priorRisk = directChildren.find((child) => childRoleFor(child) === "risk-auditor");
+            if (agentId === "data-scout" && priorRisk) {
+              throw new Error("Commander cannot recover Data Scout after Risk Auditor has already started.");
+            }
+            if (agentId === "risk-auditor" && (!priorScout || priorScout.status !== "completed")) {
+              throw new Error("Risk Auditor child dispatch requires the exact completed Data Scout child.");
+            }
+
+            const existingChild = matchingChildren[0];
+            let childTask: EntityTaskRecord | undefined;
+            if (existingChild) {
+              const persistedStep = existingChild.executionPlan?.steps?.[0];
+              if (existingChild.executionPlan?.version !== 1
+                || existingChild.executionPlan.capabilityId !== "finance-news.direct-research"
+                || existingChild.executionPlan.steps.length !== 1
+                || persistedStep?.stepId !== stepId
+                || persistedStep.agentId !== agentId
+                || persistedStep.executorId !== executorId
+                || existingChild.canonicalAccountId !== (trackedTask.canonicalAccountId ?? null)) {
+                throw new Error("Commander child recovery refused an existing specialist record with altered plan or owner-account lineage.");
+              }
+              if (existingChild.status === "completed") {
+                const storedOutput = existingChild.completedChildOutput;
+                const serializedOutput = storedOutput && JSON.stringify(storedOutput);
+                const receipt = storedOutput?.entityCoreToolInvocation as
+                  | { invocationId?: unknown; outputHash?: unknown } | undefined;
+                const invocation = (taskState.executionToolInvocations ?? []).find((item) =>
+                  item.invocationId === receipt?.invocationId
+                  && item.taskId === existingChild.taskId
+                  && item.traceId === existingChild.traceId
+                  && item.executionRunId === existingChild.executionRunId
+                  && item.stepId === stepId
+                  && item.agentId === agentId
+                  && item.toolId === executorId
+                  && item.status === "succeeded"
+                  && item.resultDisposition === "completed"
+                  && item.outputHash === receipt?.outputHash);
+                if (!storedOutput || typeof storedOutput !== "object" || Array.isArray(storedOutput)
+                  || typeof serializedOutput !== "string" || serializedOutput.length > 32_000
+                  || storedOutput.taskDisposition !== "completed"
+                  || typeof receipt?.invocationId !== "string" || typeof receipt.outputHash !== "string"
+                  || !invocation || !existingChild.executionRunId) {
+                  throw new Error("Commander cannot reuse a completed specialist child without its exact bounded output and persisted invocation receipt.");
+                }
+                return { task: existingChild, output: storedOutput };
+              }
+              if (existingChild.status !== "interrupted") {
+                throw new Error("Commander can resume only a previously interrupted specialist child.");
+              }
+              taskState = resumeInterruptedEntityTask(
+                taskState,
+                existingChild.taskId,
+                conversationId,
+                new Date(),
+                undefined,
+                executionSessionId,
+              );
+              taskState = await persistSharedEntityState(taskState);
+              childTask = taskState.tasks?.find((item) => item.taskId === existingChild.taskId);
+            } else {
+              if (agentId === "data-scout" && directChildren.length !== 0) {
+                throw new Error("Commander cannot create Data Scout because the parent already contains unexpected specialist children.");
+              }
+              if (agentId === "risk-auditor"
+                && (directChildren.length !== 1 || !priorScout || priorScout.status !== "completed")) {
+                throw new Error("Commander cannot create Risk Auditor before exactly one completed Data Scout child exists.");
+              }
+              const created = createEntityTaskRecord(taskState, {
+                conversationId,
+                executionSessionId: parent.executionSessionId ?? undefined,
+                query: parent.query,
+                domain: "finance-news",
+                capabilityId: "finance-news.direct-research",
+                parentTaskId,
+                executionPlan: childPlan,
+              });
+              taskState = await persistSharedEntityState(created.state);
+              taskState = transitionEntityTaskRecord(taskState, created.task.taskId, "running", {
+                summary: agentId === "data-scout"
+                  ? "Data Scout child task is collecting the bounded Finance & News source manifest."
+                  : "Risk Auditor child task is independently reviewing the exact Data Scout child output.",
+              });
+              taskState = await persistSharedEntityState(taskState);
+              childTask = taskState.tasks?.find((item) => item.taskId === created.task.taskId);
+            }
+            if (!childTask?.executionRunId || childTask.status !== "running"
+              || childTask.parentTaskId !== parentTaskId
+              || childTask.canonicalAccountId !== (trackedTask.canonicalAccountId ?? null)) {
+              throw new Error("Entity Core child task did not persist its exact running task, trace, run and owner-account lineage.");
+            }
+            authorizedChildTaskIds.set(childTask.taskId, {
+              traceId: childTask.traceId,
+              executionRunId: childTask.executionRunId,
+              stepIds: [stepId],
+            });
+            const previousTask = activeTask;
+            const previousFingerprint = capabilityInputFingerprint;
+            activeTask = childTask;
+            activeState = taskState;
+            capabilityInputFingerprint = fingerprintEntityCapabilityInput(childTask.query, attachmentsForPrompt);
+            let cancellationSignal: AbortSignal | undefined;
+            let cancelChildExecution: (() => void) | null = null;
+            const abortChild = () => cancelChildExecution?.();
+            try {
+              const initialEventSequence = (taskState.taskTrace ?? []).reduce((maximum, event) =>
+                event.taskId === childTask.taskId ? Math.max(maximum, event.sequence ?? 0) : maximum, 0);
+              const planned = orchestrator.plan({
+                query: childTask.query,
+                taskId: childTask.taskId,
+                traceId: childTask.traceId,
+                executionRunId: childTask.executionRunId,
+                conversationId,
+                ownerId: childTask.canonicalAccountId ?? undefined,
+                initialEventSequence,
+              });
+              taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+                taskState!,
+                childTask.taskId,
+                planned.events,
+              ));
+              activeState = taskState;
+              cancellationSignal = coordinatorInput.context.signal as AbortSignal | undefined;
+              if (cancellationSignal?.aborted) {
+                throw new Error("Commander parent task was cancelled before child execution began.");
+              }
+              cancelChildExecution = () => orchestrator.cancelActive(
+                planned.task,
+                "The Commander parent task was cancelled by its owner.",
+              );
+              cancellationSignal?.addEventListener("abort", abortChild, { once: true });
+              const result = await orchestrator.execute(planned.task, {
+                userInitiated: true,
+                entityCoreParentTaskId: parentTaskId,
+                entityCoreCanonicalAccountId: trackedTask.canonicalAccountId ?? null,
+                ...(reviewedChild ? { entityCoreReviewedChildTask: reviewedChild } : {}),
+              });
+              await flushOrchestrationEvents();
+              const outputRow = result.outputs.find((item) => item.stepId === stepId && item.agentId === agentId);
+              const stepOutput = outputRow?.output
+                ?? result.task.steps.find((item) => item.stepId === stepId)?.output;
+              if (result.status !== "completed" || !stepOutput || typeof stepOutput !== "object"
+                || Array.isArray(stepOutput) || (stepOutput as Record<string, unknown>).taskDisposition !== "completed") {
+                const reason = typeof result.task.error === "string" ? result.task.error
+                  : "The specialist did not return a completed, structured child-task deliverable.";
+                const latestChild = taskState.tasks?.find((item) => item.taskId === childTask.taskId);
+                if (latestChild?.status === "running") {
+                  taskState = transitionEntityTaskRecord(taskState, childTask.taskId,
+                    result.status === "cancelled" ? "cancelled" : "failed", { summary: reason.slice(0, 480) });
+                  taskState = await persistSharedEntityState(taskState);
+                }
+                throw new Error(agentId + " child task did not complete: " + reason);
+              }
+              const output = stepOutput as Record<string, unknown>;
+              const serializedOutput = JSON.stringify(output);
+              const receipt = output.entityCoreToolInvocation as
+                | { invocationId?: unknown; outputHash?: unknown } | undefined;
+              const invocation = (taskState.executionToolInvocations ?? []).find((item) =>
+                item.invocationId === receipt?.invocationId
+                && item.taskId === childTask.taskId
+                && item.traceId === childTask.traceId
+                && item.executionRunId === childTask.executionRunId
+                && item.stepId === stepId
+                && item.agentId === agentId
+                && item.toolId === executorId
+                && item.status === "succeeded"
+                && item.resultDisposition === "completed"
+                && item.outputHash === receipt?.outputHash);
+              if (typeof serializedOutput !== "string" || serializedOutput.length > 32_000
+                || typeof receipt?.invocationId !== "string" || typeof receipt.outputHash !== "string"
+                || !invocation) {
+                throw new Error(agentId + " child output cannot be retained without a bounded exact invocation receipt.");
+              }
+              taskState = {
+                ...taskState,
+                tasks: (taskState.tasks ?? []).map((item) => item.taskId === childTask.taskId
+                  ? { ...item, completedChildOutput: output, updatedAt: new Date().toISOString() }
+                  : item),
+              };
+              taskState = await persistSharedEntityState(taskState);
+              taskState = transitionEntityTaskRecord(taskState, childTask.taskId, "completed", {
+                summary: typeof output.summary === "string" ? output.summary.slice(0, 480) : agentId + " child task completed.",
+                evidenceMemoryIds: Array.isArray(output.evidenceRefs)
+                  ? output.evidenceRefs.filter((item): item is string => typeof item === "string") : [],
+              });
+              taskState = await persistSharedEntityState(taskState);
+              const completedChild = taskState.tasks?.find((item) => item.taskId === childTask.taskId);
+              if (!completedChild || completedChild.status !== "completed") {
+                throw new Error(agentId + " child task completion was not durably recorded.");
+              }
+              return { task: completedChild, output };
+            } catch (error) {
+              const latestChild = taskState?.tasks?.find((item) => item.taskId === childTask.taskId);
+              if (latestChild?.status === "running") {
+                taskState = transitionEntityTaskRecord(taskState!, childTask.taskId, "failed", {
+                  summary: error instanceof Error ? error.message.slice(0, 480) : "Specialist child task failed.",
+                });
+                taskState = await persistSharedEntityState(taskState);
+              }
+              throw error;
+            } finally {
+              cancellationSignal?.removeEventListener("abort", abortChild);
+              authorizedChildTaskIds.delete(childTask.taskId);
+              activeTask = previousTask;
+              capabilityInputFingerprint = previousFingerprint;
+              activeState = taskState ?? activeState;
+            }
+          };
+
+          const scout = await runChild(
+            financeNewsChildPlans.dataScoutPlan as unknown as EntityExecutionPlan,
+            "collect-finance-evidence",
+            "data-scout",
+            "entity-core-finance-news",
+          );
+          const risk = await runChild(
+            financeNewsChildPlans.riskAuditorPlan as unknown as EntityExecutionPlan,
+            "audit-finance-evidence",
+            "risk-auditor",
+            "entity-core-finance-news-risk-audit",
+            {
+              taskId: scout.task.taskId,
+              traceId: scout.task.traceId,
+              executionRunId: scout.task.executionRunId!,
+              stepId: "collect-finance-evidence",
+              output: scout.output,
+            },
+          );
+          const completedState = taskState;
+          if (!completedState) throw new Error("Commander child task ledger was not available after specialist execution.");
+          const parentTask = completedState.tasks?.find((item) => item.taskId === parentTaskId);
+          const scoutTask = completedState.tasks?.find((item) => item.taskId === scout.task.taskId);
+          const riskTask = completedState.tasks?.find((item) => item.taskId === risk.task.taskId);
+          if (!parentTask || !scoutTask || !riskTask
+            || !parentTask.executionRunId || !scoutTask.executionRunId || !riskTask.executionRunId
+            || !parentTask.conversationId || !scoutTask.conversationId || !riskTask.conversationId) {
+            throw new Error("Commander could not reload both persisted specialist child task records with exact execution-run identities.");
+          }
+          const { createEntityCoreRiskReviewedChildBrief } = await import("./entity-core-risk-reviewed-child-brief.mjs");
+          const toRiskBriefTaskRecord = (task: EntityTaskRecord) => ({
+            ...task,
+            executionRunId: task.executionRunId!,
+            conversationId: task.conversationId!,
+            capabilityInputFingerprint: task.capabilityInputFingerprint ?? null,
+            capabilityCheckpoints: task.capabilityCheckpoints ?? [],
+            executionPlan: task.executionPlan ? {
+              steps: task.executionPlan.steps.map((step) => ({
+                stepId: step.stepId,
+                agentId: step.agentId ?? "",
+                executorId: step.executorId ?? "",
+              })),
+            } : null,
+          });
+          financeNewsRiskReviewedChildBrief = await createEntityCoreRiskReviewedChildBrief({
+            parentTask: toRiskBriefTaskRecord(parentTask),
+            dataScoutTask: toRiskBriefTaskRecord(scoutTask),
+            riskTask: toRiskBriefTaskRecord(riskTask),
+            dataScoutOutput: scout.output,
+            riskOutput: risk.output,
+            verifications: completedState.executionVerifications ?? [],
+            toolInvocations: completedState.executionToolInvocations ?? [],
+          }) as unknown as Record<string, unknown>;
+          if (!financeNewsRiskReviewedChildBrief || financeNewsRiskReviewedChildBrief.parentTaskId !== parentTaskId) {
+            throw new Error("Commander child brief did not validate against the exact persisted parent and specialist records.");
+          }
+          taskState = await persistSharedEntityState(completedState);
+        };
+      }
+
       const lastOrchestrationSequence = (taskState?.taskTrace ?? []).reduce((maximum, item) =>
         item.taskId === trackedTask!.taskId ? Math.max(maximum, item.sequence ?? 0) : maximum, 0);
       const dispatchedTask = orchestrator.plan({
@@ -7175,6 +8955,7 @@ export function EntityCoreChat() {
         traceId: trackedTask.traceId,
         executionRunId: trackedTask.executionRunId ?? null,
         conversationId: conversationId,
+        ownerId: trackedTask.canonicalAccountId ?? undefined,
         initialEventSequence: lastOrchestrationSequence,
       });
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
@@ -7182,6 +8963,11 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
+      activeTaskCancellationRef.current = () => orchestrator.cancelActive(
+        dispatchedTask.task,
+        "Owner requested cancellation from Entity Core.",
+      );
+      setCancellableTaskId(trackedTask.taskId);
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
         userInitiated: true,
         ...(typeof trackedTask!.canonicalAccountId === "string" && trackedTask!.canonicalAccountId.trim()
@@ -7190,10 +8976,589 @@ export function EntityCoreChat() {
         ...(typeof uxObservationForExecution === "string"
           ? { entityCoreUxObservation: uxObservationForExecution }
           : {}),
+        ...(executionPlan.route === "entity-core-quant-standard-benchmark"
+          ? {
+              entityCoreQuantStandardBenchmark: true,
+              entityCoreQuantStandardBenchmarkSuiteId: "entity-core.quant-strategist.finance-news.standard",
+            }
+          : {}),
+        ...(executionPlan.route === "entity-core-quant-complex-benchmark"
+          ? {
+              entityCoreQuantComplexBenchmark: true,
+              entityCoreQuantComplexBenchmarkSuiteId: "entity-core.quant-strategist.finance-news.complex",
+            }
+          : {}),
       });
+      activeTaskCancellationRef.current = null;
+      setCancellableTaskId(null);
+      setCancellationPending(false);
       await flushOrchestrationEvents();
+      if (dispatchResult.status === "cancelled") {
+        const latestState = taskState ?? await loadEntityState() ?? createInitialEntityState();
+        const latestTask = latestState.tasks?.find((item) => item.taskId === trackedTask!.taskId);
+        if (!latestTask) throw new Error("The cancelled Entity Core task could not be read back from its durable ledger.");
+        taskState = latestTask.status === "cancelled"
+          ? latestState
+          : await persistSharedEntityState(transitionEntityTaskRecord(
+              latestState,
+              trackedTask!.taskId,
+              "cancelled",
+              { summary: dispatchResult.task.error ?? "Cancelled by the owner at a safe execution boundary." },
+            ));
+        activeState = taskState;
+        const completedSteps = dispatchResult.task.steps.filter((step) => step.status === "completed").length;
+        const cancelledMessage = createEntityChatMessage({
+          role: "assistant",
+          content: "Task cancelled at a safe execution boundary. "
+            + completedSteps + " step(s) had already completed; their saved evidence and checkpoints remain available. "
+            + "No subsequent step was started. Any step already in flight was allowed to settle rather than being forcibly terminated.",
+          taskId: trackedTask!.taskId,
+          taskStatus: "cancelled",
+        });
+        working = { ...working, messages: [...working.messages, cancelledMessage].slice(-200) };
+        await persist(working);
+        setStreamingText("");
+        return;
+      }
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
+      }
+      if (taskCapability === "finance-news.direct-research" && dispatchResult.status === "completed") {
+        // A task is not terminal merely because the publisher capability wrote
+        // its report checkpoint. Wait until the Universal Agent Runtime has
+        // closed the publisher invocation and emitted step completion first.
+        const latestState = await loadEntityState();
+        if (!latestState) {
+          throw new Error("Entity Core could not reload the completed Finance & News execution receipts.");
+        }
+        const parent = latestState.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.parentTaskId == null
+          && item.status === "running"
+          && item.capabilityId === "finance-news.direct-research"
+          && item.conversationId === conversationId) ?? null;
+        const childTasks = parent
+          ? (latestState.tasks ?? []).filter((item) => item.parentTaskId === parent.taskId)
+          : [];
+        const roleForChild = (item: NonNullable<typeof childTasks[number]>) =>
+          item.executionPlan?.steps?.length === 1 ? item.executionPlan.steps[0].agentId : null;
+        const dataScoutChildren = childTasks.filter((item) => roleForChild(item) === "data-scout");
+        const riskAuditorChildren = childTasks.filter((item) => roleForChild(item) === "risk-auditor");
+        const expectedChildren = parent?.childTaskIds ?? [];
+        const childScopeValid = Boolean(parent)
+          && childTasks.length === 2
+          && expectedChildren.length === 2
+          && childTasks.every((item) => expectedChildren.includes(item.taskId)
+            && item.status === "completed"
+            && item.domain === parent!.domain
+            && item.capabilityId === parent!.capabilityId
+            && item.conversationId === parent!.conversationId
+            && (item.canonicalAccountId ?? null) === (parent!.canonicalAccountId ?? null))
+          && dataScoutChildren.length === 1
+          && riskAuditorChildren.length === 1
+          && dataScoutChildren[0].taskId !== riskAuditorChildren[0].taskId;
+        const dataScoutChildTask = dataScoutChildren[0] ?? null;
+        const riskAuditorChildTask = riskAuditorChildren[0] ?? null;
+        const childInvocations = latestState.executionToolInvocations ?? [];
+        const dataScoutChildInvocation = dataScoutChildTask
+          ? childInvocations.find((item) => item.taskId === dataScoutChildTask.taskId
+            && item.traceId === dataScoutChildTask.traceId
+            && item.executionRunId === dataScoutChildTask.executionRunId
+            && item.stepId === "collect-finance-evidence"
+            && item.agentId === "data-scout"
+            && item.toolId === "entity-core-finance-news"
+            && (item.accountId ?? null) === (dataScoutChildTask.canonicalAccountId ?? null)
+            && item.status === "succeeded" && item.resultDisposition === "completed")
+          : null;
+        const riskAuditorChildInvocation = riskAuditorChildTask
+          ? childInvocations.find((item) => item.taskId === riskAuditorChildTask.taskId
+            && item.traceId === riskAuditorChildTask.traceId
+            && item.executionRunId === riskAuditorChildTask.executionRunId
+            && item.stepId === "audit-finance-evidence"
+            && item.agentId === "risk-auditor"
+            && item.toolId === "entity-core-finance-news-risk-audit"
+            && (item.accountId ?? null) === (riskAuditorChildTask.canonicalAccountId ?? null)
+            && item.status === "succeeded" && item.resultDisposition === "completed")
+          : null;
+        const sourceRiskVerification = riskAuditorChildTask && dataScoutChildTask
+          ? (latestState.executionVerifications ?? []).find((item) =>
+              item.taskId === riskAuditorChildTask.taskId
+              && item.traceId === riskAuditorChildTask.traceId
+              && item.executionRunId === riskAuditorChildTask.executionRunId
+              && (item.accountId ?? null) === (riskAuditorChildTask.canonicalAccountId ?? null)
+              && item.reviewerAgentId === "risk-auditor"
+              && item.reviewedAgentId === "data-scout"
+              && item.reviewedStepId === "collect-finance-evidence"
+              && item.reviewerStepId === "audit-finance-evidence"
+              && item.reviewScope === "source-provenance"
+              && item.verificationStatus === "passed"
+              && item.reviewedTaskId === dataScoutChildTask.taskId
+              && item.reviewedTraceId === dataScoutChildTask.traceId
+              && item.reviewedExecutionRunId === dataScoutChildTask.executionRunId)
+          : null;
+        const sourceRiskReceiptValid = Boolean(sourceRiskVerification
+          && dataScoutChildInvocation && riskAuditorChildInvocation
+          && sourceRiskVerification.reviewedToolInvocationId === dataScoutChildInvocation.invocationId
+          && sourceRiskVerification.reviewedToolOutputHash === dataScoutChildInvocation.outputHash
+          && sourceRiskVerification.reviewerToolInvocationId === riskAuditorChildInvocation.invocationId
+          && sourceRiskVerification.reviewerToolOutputHash === riskAuditorChildInvocation.outputHash
+          && typeof sourceRiskVerification.reviewedOutputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(sourceRiskVerification.reviewedOutputHash)
+          && typeof sourceRiskVerification.reviewOutputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(sourceRiskVerification.reviewOutputHash));
+        const parentInvocations = (latestState.executionToolInvocations ?? []).filter((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && (item.accountId ?? null) === (trackedTask!.canonicalAccountId ?? null));
+        const publisherInvocation = parentInvocations.find((item) =>
+          item.stepId === "publish-finance-report"
+          && item.agentId === "commander"
+          && item.toolId === "entity-core-finance-news-publish"
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed"
+          && typeof item.outputHash === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+        const draftInvocation = parentInvocations.find((item) =>
+          item.stepId === "synthesize-finance-report"
+          && item.agentId === "commander"
+          && item.toolId === "entity-core-finance-news-synthesis"
+          && item.status === "succeeded");
+        const reportRiskInvocation = parentInvocations.find((item) =>
+          item.stepId === "audit-finance-report"
+          && item.agentId === "risk-auditor"
+          && item.toolId === "entity-core-finance-news-commander-risk-audit"
+          && item.status === "succeeded");
+        const reportRiskVerification = (latestState.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && (item.accountId ?? null) === (trackedTask!.canonicalAccountId ?? null)
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "commander"
+          && item.reviewedStepId === "synthesize-finance-report"
+          && item.reviewerStepId === "audit-finance-report"
+          && item.reviewScope === "commander-output-integrity"
+          && item.verificationStatus === "passed");
+        const parentCheckpoints = parent?.capabilityCheckpoints ?? [];
+        const publicationCheckpointsValid = ["finance-report-published", "chat-result-saved"].every((stageId) =>
+          parentCheckpoints.some((item) => item.stageId === stageId && item.status === "completed"));
+        if (!parent || !childScopeValid || !sourceRiskReceiptValid
+          || !publisherInvocation || !draftInvocation || !reportRiskInvocation
+          || !reportRiskVerification
+          || reportRiskVerification.reviewedToolInvocationId !== draftInvocation.invocationId
+          || reportRiskVerification.reviewedToolOutputHash !== draftInvocation.outputHash
+          || reportRiskVerification.reviewerToolInvocationId !== reportRiskInvocation.invocationId
+          || reportRiskVerification.reviewerToolOutputHash !== reportRiskInvocation.outputHash
+          || !publicationCheckpointsValid) {
+          throw new Error("Entity Core refused Commander completion because the final publisher receipt, direct specialist children, Risk verification or saved report checkpoint was incomplete.");
+        }
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          latestState,
+          parent.taskId,
+          "completed",
+          {
+            summary: (parentCheckpoints.find((item) => item.stageId === "finance-synthesis")?.summary
+              ?? "Finance & News report completed.").slice(0, 500),
+            evidenceMemoryIds: parent.evidenceMemoryIds ?? [],
+          },
+        ));
+        activeState = taskState;
+        trackedTask = taskState.tasks?.find((item) => item.taskId === parent.taskId) ?? trackedTask;
+        working = {
+          ...working,
+          messages: working.messages.map((message) => message.taskId === parent.taskId
+            && message.role === "assistant"
+            && /Finance & News research report/i.test(message.content)
+            ? { ...message, taskStatus: "completed" as const }
+            : message).slice(-200),
+        };
+        await persist(working);
+      }
+      if (executionPlan.route === "entity-core-quant-standard-benchmark") {
+        if (dispatchResult.status !== "completed"
+          || !trackedTask?.executionRunId
+          || !trackedTask.canonicalAccountId
+          || !entityCoreQuantBenchmarkResult
+          || !entityCoreQuantBenchmarkRiskResult) {
+          throw new Error("Entity Core standard Quant benchmark did not complete with an account-bound task, run and Risk review.");
+        }
+        const persistedState = await loadEntityState();
+        if (!persistedState) {
+          throw new Error("Entity Core could not reload its durable task and Risk verification records.");
+        }
+        const persistedTask = persistedState.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.canonicalAccountId === trackedTask!.canonicalAccountId
+          && item.complexity === "standard");
+        const quantToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
+          && item.agentId === "quant-strategist"
+          && item.toolId === "entity-core-finance-news-quant"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const riskToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+          && item.agentId === "risk-auditor"
+          && item.toolId === "entity-core-finance-news-risk-audit"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const verification = (persistedState.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "quant-strategist"
+          && item.reviewedStepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
+          && item.reviewerStepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+          && item.reviewScope === "quantitative-output-integrity"
+          && item.verificationStatus === "passed");
+        if (!persistedTask || !quantToolInvocation || !riskToolInvocation || !verification
+          || verification.reviewedToolInvocationId !== quantToolInvocation.invocationId
+          || verification.reviewedToolOutputHash !== quantToolInvocation.outputHash
+          || verification.reviewerToolInvocationId !== riskToolInvocation.invocationId
+          || verification.reviewerToolOutputHash !== riskToolInvocation.outputHash
+          || !Array.isArray(verification.reviewChecks)
+          || verification.reviewChecks.length === 0
+          || verification.reviewChecks.some((item) => item.status !== "passed")) {
+          throw new Error("Entity Core refuses to qualify the standard Quant benchmark without exact, persisted Quant and Risk tool receipts and a passing same-run verification.");
+        }
+
+        const benchmarkResult = entityCoreQuantBenchmarkResult as unknown as Record<string, unknown>;
+        const benchmarkArtifact = benchmarkResult.quantStandardBenchmarkArtifact as Record<string, unknown> | undefined;
+        if (!benchmarkArtifact) {
+          throw new Error("Entity Core standard Quant benchmark artifact was not returned by the Quant task.");
+        }
+        const artifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
+        if (benchmarkResult.quantStandardBenchmarkArtifactHash !== artifactHash
+          || benchmarkArtifact.modelPassed !== true
+          || benchmarkArtifact?.taskId !== persistedTask.taskId
+          || benchmarkArtifact?.traceId !== persistedTask.traceId
+          || benchmarkArtifact?.executionRunId !== persistedTask.executionRunId
+          || benchmarkArtifact?.accountId !== persistedTask.canonicalAccountId
+          || benchmarkArtifact?.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+          || benchmarkArtifact?.providerKind !== "browser_webllm") {
+          throw new Error("Entity Core refuses to qualify a failed, changed, or mismatched standard Quant artifact.");
+        }
+        const standardModelInvocations = await listEntityModelInvocations({
+          taskId: persistedTask.taskId,
+          limit: 500,
+        });
+        const standardRiskResult = entityCoreQuantBenchmarkRiskResult as unknown as Record<string, unknown> | null;
+        const standardRiskReview = standardRiskResult?.["quantStandardBenchmarkRiskReview"] as Record<string, unknown> | undefined;
+        const standardRiskModelInvocationRef = standardRiskReview?.["modelInvocation"] as Record<string, unknown> | undefined;
+        const standardRiskModelInvocation = standardModelInvocations.find((row) =>
+          row.invocationId === standardRiskModelInvocationRef?.invocationId);
+        const standardQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
+          && benchmarkArtifact.caseResults.length === 5
+          && benchmarkArtifact.caseResults.every((caseResult) => {
+            const invocation = caseResult?.modelInvocation;
+            const matches = standardModelInvocations.filter((row) => row.invocationId === invocation?.invocationId);
+            return matches.length === 1
+              && matches[0].agentId === "quant-strategist"
+              && matches[0].taskId === persistedTask.taskId
+              && matches[0].executionRunId === persistedTask.executionRunId
+              && matches[0].modelIdentityStatus === "verified"
+              && matches[0].modelArtifactIdentity?.modelDigest === benchmarkArtifact.modelDigest
+              && invocation.modelDigest === benchmarkArtifact.modelDigest
+              && matches[0].outputHash === invocation.outputHash;
+          });
+        if (!standardRiskModelInvocation
+          || standardRiskModelInvocation.agentId !== "risk-auditor"
+          || standardRiskModelInvocation.stepId !== ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+          || standardRiskModelInvocation.taskId !== persistedTask.taskId
+          || standardRiskModelInvocation.executionRunId !== persistedTask.executionRunId
+          || standardRiskModelInvocation.accountId !== persistedTask.canonicalAccountId
+          || standardRiskModelInvocation.status !== "succeeded"
+          || standardRiskModelInvocation.modelId !== benchmarkArtifact.modelName
+          || standardRiskModelInvocation.outputHash !== standardRiskModelInvocationRef?.outputHash
+          || standardRiskModelInvocationRef?.modelDigest !== benchmarkArtifact.modelDigest
+          || standardRiskModelInvocation.promptTemplateId !== benchmarkArtifact.suiteId + ".risk-audit.prompt.v1"
+          || standardRiskModelInvocation.modelIdentityStatus !== "verified"
+          || standardRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
+          || !standardQuantInvocationLineageValid) {
+          throw new Error("Entity Core refuses to qualify the standard Quant receipt without five attested Quant calls and the exact same-digest Risk invocation.");
+        }
+
+        const riskReview = {
+          status: "passed",
+          passed: true,
+          accountId: verification.accountId,
+          reviewerAgentId: "risk-auditor",
+          sourceRuntime: "entity-core",
+          reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+          targetTaskId: persistedTask.taskId,
+          targetRunId: persistedTask.executionRunId,
+          checksTotal: verification.reviewChecks.length,
+          checksPassed: verification.reviewChecks.filter((item) => item.status === "passed").length,
+          verificationId: verification.verificationId,
+          reviewerTaskId: verification.taskId,
+          reviewerRunId: verification.executionRunId,
+          reviewerInvocationId: standardRiskModelInvocation.invocationId,
+          reviewerOutputHash: standardRiskModelInvocation.outputHash,
+          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity?.modelDigest,
+          targetArtifactHash: artifactHash,
+          reviewedAt: verification.recordedAtUtc,
+        };
+        const receipt = await recordEntityCoreTaskBenchmarkReceipt({
+          accountId: persistedTask.canonicalAccountId,
+          suiteId: benchmarkArtifact.suiteId,
+          suiteVersion: benchmarkArtifact.suiteVersion,
+          sourceRuntime: "entity-core",
+          agentId: "quant-strategist",
+          taskType: null,
+          capabilityId: benchmarkArtifact.capabilityId,
+          workUnitType: benchmarkArtifact.workUnitType,
+          taskProfileId: benchmarkArtifact.taskProfileId,
+          complexity: "standard",
+          modelName: benchmarkArtifact.modelName,
+          modelDigest: benchmarkArtifact.modelDigest,
+          providerId: BROWSER_WEBLLM_PROVIDER_ID,
+          providerKind: "browser_webllm",
+          syntheticDataOnly: true,
+          modelPassed: true,
+          benchmarkTaskId: persistedTask.taskId,
+          benchmarkRunId: persistedTask.executionRunId,
+          recordedAt: benchmarkArtifact.recordedAt,
+          reviewedAt: verification.recordedAtUtc,
+          artifactHash,
+          artifact: benchmarkArtifact,
+          riskReview,
+        });
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          persistedState,
+          persistedTask.taskId,
+          "completed",
+          { summary: "Entity Core Quant standard benchmark passed all five synthetic cases and received a persisted same-run Risk Auditor verification." },
+        ));
+        activeState = taskState;
+        setEntityModelCommissioningNotice(
+          "Qualified Entity Core standard Quant receipt saved for " + receipt.modelName
+          + ". Model Centre v4 may now consider this exact role, profile, model and local benchmark receipt.",
+        );
+        const answer = [
+          "Entity Core standard Quant benchmark",
+          "",
+          "Model: " + receipt.modelName,
+          "Cases passed: 5/5",
+          "Risk Auditor: independent same-run verification passed.",
+          "Model Centre v4 receipt: qualified and saved in this browser's private Entity Core store.",
+          "",
+          "The benchmark used five synthetic finance-calculation prompts only. It did not retrieve market data, call finance tools, generate a live forecast, issue an investment recommendation or place trades. Qualification is a narrow benchmark gate, not proof of financial accuracy or profitability.",
+        ].join("\n");
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: persistedTask.taskId,
+          taskStatus: "completed",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+      }
+      if (executionPlan.route === "entity-core-quant-complex-benchmark") {
+        if (dispatchResult.status !== "completed"
+          || !trackedTask?.executionRunId
+          || !trackedTask.canonicalAccountId
+          || !entityCoreQuantComplexBenchmarkResult
+          || !entityCoreQuantComplexBenchmarkRiskResult) {
+          throw new Error("Entity Core complex Quant benchmark did not complete with an account-bound task, run and Risk review.");
+        }
+        const persistedState = await loadEntityState();
+        if (!persistedState) {
+          throw new Error("Entity Core could not reload its durable task and Risk verification records.");
+        }
+        const persistedTask = persistedState.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.canonicalAccountId === trackedTask!.canonicalAccountId
+          && item.complexity === "complex");
+        const quantToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
+          && item.agentId === "quant-strategist"
+          && item.toolId === "entity-core-finance-news-quant"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const riskToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
+          && item.agentId === "risk-auditor"
+          && item.toolId === "entity-core-finance-news-risk-audit"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const verification = (persistedState.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "quant-strategist"
+          && item.reviewedStepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
+          && item.reviewerStepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
+          && item.reviewScope === "quantitative-output-integrity"
+          && item.verificationStatus === "passed");
+        if (!persistedTask || !quantToolInvocation || !riskToolInvocation || !verification
+          || verification.reviewedToolInvocationId !== quantToolInvocation.invocationId
+          || verification.reviewedToolOutputHash !== quantToolInvocation.outputHash
+          || verification.reviewerToolInvocationId !== riskToolInvocation.invocationId
+          || verification.reviewerToolOutputHash !== riskToolInvocation.outputHash
+          || !Array.isArray(verification.reviewChecks)
+          || verification.reviewChecks.length === 0
+          || verification.reviewChecks.some((item) => item.status !== "passed")) {
+          throw new Error("Entity Core refuses to qualify the complex Quant benchmark without exact, persisted Quant and Risk tool receipts and a passing same-run verification.");
+        }
+
+        const benchmarkResult = entityCoreQuantComplexBenchmarkResult as unknown as Record<string, unknown>;
+        const benchmarkArtifact = benchmarkResult.quantComplexBenchmarkArtifact as Record<string, unknown> | undefined;
+        if (!benchmarkArtifact) {
+          throw new Error("Entity Core complex Quant benchmark artifact was not returned by the Quant task.");
+        }
+        const artifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
+        if (benchmarkResult.quantComplexBenchmarkArtifactHash !== artifactHash
+          || benchmarkArtifact.modelPassed !== true
+          || benchmarkArtifact?.taskId !== persistedTask.taskId
+          || benchmarkArtifact?.traceId !== persistedTask.traceId
+          || benchmarkArtifact?.executionRunId !== persistedTask.executionRunId
+          || benchmarkArtifact?.accountId !== persistedTask.canonicalAccountId
+          || benchmarkArtifact?.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+          || benchmarkArtifact?.providerKind !== "browser_webllm") {
+          throw new Error("Entity Core refuses to qualify a failed, changed, or mismatched complex Quant artifact.");
+        }
+        const complexModelInvocations = await listEntityModelInvocations({
+          taskId: persistedTask.taskId,
+          limit: 500,
+        });
+        const complexRiskResult = entityCoreQuantComplexBenchmarkRiskResult as unknown as Record<string, unknown> | null;
+        const complexRiskReview = complexRiskResult?.["quantComplexBenchmarkRiskReview"] as Record<string, unknown> | undefined;
+        const complexRiskModelInvocationRef = complexRiskReview?.["modelInvocation"] as Record<string, unknown> | undefined;
+        const complexRiskModelInvocation = complexModelInvocations.find((row) =>
+          row.invocationId === complexRiskModelInvocationRef?.invocationId);
+        const complexQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
+          && benchmarkArtifact.caseResults.length === 5
+          && benchmarkArtifact.caseResults.every((caseResult) => {
+            const invocation = caseResult?.modelInvocation;
+            const matches = complexModelInvocations.filter((row) => row.invocationId === invocation?.invocationId);
+            return matches.length === 1
+              && matches[0].agentId === "quant-strategist"
+              && matches[0].taskId === persistedTask.taskId
+              && matches[0].executionRunId === persistedTask.executionRunId
+              && matches[0].modelIdentityStatus === "verified"
+              && matches[0].modelArtifactIdentity?.modelDigest === benchmarkArtifact.modelDigest
+              && invocation.modelDigest === benchmarkArtifact.modelDigest
+              && matches[0].outputHash === invocation.outputHash;
+          });
+        if (!complexRiskModelInvocation
+          || complexRiskModelInvocation.agentId !== "risk-auditor"
+          || complexRiskModelInvocation.stepId !== ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
+          || complexRiskModelInvocation.taskId !== persistedTask.taskId
+          || complexRiskModelInvocation.executionRunId !== persistedTask.executionRunId
+          || complexRiskModelInvocation.accountId !== persistedTask.canonicalAccountId
+          || complexRiskModelInvocation.status !== "succeeded"
+          || complexRiskModelInvocation.modelId !== benchmarkArtifact.modelName
+          || complexRiskModelInvocation.outputHash !== complexRiskModelInvocationRef?.outputHash
+          || complexRiskModelInvocationRef?.modelDigest !== benchmarkArtifact.modelDigest
+          || complexRiskModelInvocation.promptTemplateId !== benchmarkArtifact.suiteId + ".risk-audit.prompt.v1"
+          || complexRiskModelInvocation.modelIdentityStatus !== "verified"
+          || complexRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
+          || !complexQuantInvocationLineageValid) {
+          throw new Error("Entity Core refuses to qualify the complex Quant receipt without five attested Quant calls and the exact same-digest Risk invocation.");
+        }
+
+        const riskReview = {
+          status: "passed",
+          passed: true,
+          accountId: verification.accountId,
+          reviewerAgentId: "risk-auditor",
+          sourceRuntime: "entity-core",
+          reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+          targetTaskId: persistedTask.taskId,
+          targetRunId: persistedTask.executionRunId,
+          checksTotal: verification.reviewChecks.length,
+          checksPassed: verification.reviewChecks.filter((item) => item.status === "passed").length,
+          verificationId: verification.verificationId,
+          reviewerTaskId: verification.taskId,
+          reviewerRunId: verification.executionRunId,
+          reviewerInvocationId: complexRiskModelInvocation.invocationId,
+          reviewerOutputHash: complexRiskModelInvocation.outputHash,
+          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity?.modelDigest,
+          targetArtifactHash: artifactHash,
+          reviewedAt: verification.recordedAtUtc,
+        };
+        const receipt = await recordEntityCoreTaskBenchmarkReceipt({
+          accountId: persistedTask.canonicalAccountId,
+          suiteId: benchmarkArtifact.suiteId,
+          suiteVersion: benchmarkArtifact.suiteVersion,
+          sourceRuntime: "entity-core",
+          agentId: "quant-strategist",
+          taskType: null,
+          capabilityId: benchmarkArtifact.capabilityId,
+          workUnitType: benchmarkArtifact.workUnitType,
+          taskProfileId: benchmarkArtifact.taskProfileId,
+          complexity: "complex",
+          modelName: benchmarkArtifact.modelName,
+          modelDigest: benchmarkArtifact.modelDigest,
+          providerId: BROWSER_WEBLLM_PROVIDER_ID,
+          providerKind: "browser_webllm",
+          syntheticDataOnly: true,
+          modelPassed: true,
+          benchmarkTaskId: persistedTask.taskId,
+          benchmarkRunId: persistedTask.executionRunId,
+          recordedAt: benchmarkArtifact.recordedAt,
+          reviewedAt: verification.recordedAtUtc,
+          artifactHash,
+          artifact: benchmarkArtifact,
+          riskReview,
+        });
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          persistedState,
+          persistedTask.taskId,
+          "completed",
+          { summary: "Entity Core Quant complex benchmark passed all five synthetic cases and received a persisted same-run Risk Auditor verification." },
+        ));
+        activeState = taskState;
+        setEntityModelCommissioningNotice(
+          "Qualified Entity Core complex Quant receipt saved for " + receipt.modelName
+          + ". Model Centre v4 remains blocked for complex profiles; the other runtime-owned complex receipts and real settled-task quality evidence are still required.",
+        );
+        const answer = [
+          "Entity Core complex Quant benchmark",
+          "",
+          "Model: " + receipt.modelName,
+          "Cases passed: 5/5",
+          "Risk Auditor: independent same-run verification passed.",
+          "Same-runtime Risk receipt: qualified and saved in this browser's private Entity Core store.",
+          "Model Centre v4: complex recommendation remains blocked pending all runtime receipts and real settled-task quality evidence.",
+          "",
+          "The benchmark used five synthetic finance-calculation prompts only. It did not retrieve market data, call finance tools, generate a live forecast, issue an investment recommendation or place trades. Qualification is a narrow benchmark gate, not proof of financial accuracy or profitability.",
+        ].join("\n");
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: persistedTask.taskId,
+          taskStatus: "completed",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
       }
       if (taskCapability === "general.first-party-experience-review"
         && dispatchResult.status === "waiting_for_input") {
@@ -7270,16 +9635,17 @@ export function EntityCoreChat() {
           if (latestState && latestTask) {
             taskState = latestState;
             entityStateRef.current = latestState;
-            setEntityTasks(latestState.tasks ?? []);
-            setEntityTaskTrace(latestState.taskTrace ?? []);
-            setEntityAgentWorkspaces(latestState.agentWorkspaces ?? []);
+            const ownerAccountId = activeEntityCoreAccountIdRef.current;
+            setEntityTasks(filterEntityCoreTasksByAccount(latestState.tasks, ownerAccountId));
+            setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(latestState.taskTrace, latestState.tasks, ownerAccountId));
+            setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(latestState.agentWorkspaces, ownerAccountId));
           }
         } catch { /* The active tab remains the task owner; do not create a local failure. */ }
         return;
       }
       if (trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
-        if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
+        if (currentTask && !["completed", "failed", "interrupted", "cancelled"].includes(currentTask.status)) {
           try {
             taskState = await persistSharedEntityState(transitionEntityTaskRecord(
               taskState, trackedTask.taskId, "failed", { summary: message.slice(0, 500) },
@@ -7297,6 +9663,50 @@ export function EntityCoreChat() {
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
     } finally {
+      if (retireTaskScopedSpecialists && trackedTask) {
+        try {
+          const finalState = taskState ?? await loadEntityState();
+          const finalTask = finalState?.tasks?.find((item) => item.taskId === trackedTask!.taskId);
+          if (finalTask && ["completed", "failed", "interrupted", "cancelled"].includes(finalTask.status)) {
+            const reason = finalTask.status === "completed" ? "completed"
+              : finalTask.status === "failed" ? "failed" : "cancelled";
+            const originalOwnerId = typeof finalTask.canonicalAccountId === "string"
+              ? finalTask.canonicalAccountId.toLowerCase() : null;
+            const activeOwnerId = readSpecialistCloseoutOwnerId
+              ? await readSpecialistCloseoutOwnerId().catch(() => null)
+              : null;
+            if (originalOwnerId && activeOwnerId
+              && originalOwnerId !== activeOwnerId.toLowerCase()) {
+              if (!retireTaskScopedSpecialistsAfterOwnerSwitch
+                || typeof finalTask.executionSessionId !== "string"
+                || !finalTask.executionSessionId.trim()
+                || typeof finalTask.executionRunId !== "string"
+                || !finalTask.executionRunId.trim()) {
+                throw new Error("The owner changed, but the exact former-owner task session was unavailable for safe local cleanup.");
+              }
+              await retireTaskScopedSpecialistsAfterOwnerSwitch({
+                accountId: originalOwnerId,
+                taskBinding: {
+                  taskId: finalTask.taskId,
+                  traceId: finalTask.traceId,
+                  executionRunId: finalTask.executionRunId,
+                },
+                executionSessionId: finalTask.executionSessionId,
+                reason,
+              });
+              setTaskStorageNotice(
+                "The original owner session changed. Entity Core discarded any unfinished specialist invocation and purged that task's temporary local specialist data; no result was transferred to the new account.",
+              );
+            } else {
+              await retireTaskScopedSpecialists(trackedTask.taskId, reason);
+            }
+          }
+        } catch (caught) {
+          setTaskStorageNotice("Temporary specialist retirement or private-data purge was not confirmed: "
+            + (caught instanceof Error ? caught.message.slice(0, 180) : "the owner-bound close-out failed")
+            + ". Its short-lived runtime binding remains fail-closed and expires under the reviewed lifetime limit.");
+        }
+      }
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
       if (canonicalLeaseTimer !== null && typeof window !== "undefined") window.clearInterval(canonicalLeaseTimer);
       if (canonicalExecutionClaim) {
@@ -7320,6 +9730,9 @@ export function EntityCoreChat() {
         try { await release(); } catch { /* A closed document will cause the browser to release its Web Lock. */ }
       }
       submitInFlightRef.current = false;
+      activeTaskCancellationRef.current = null;
+      setCancellableTaskId(null);
+      setCancellationPending(false);
       setStreamingText("");
       setBusy(false);
       setResearchEnabled(false);
@@ -7339,53 +9752,119 @@ export function EntityCoreChat() {
       });
       const sourceState = entityStateRef.current ?? await loadEntityState();
       const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
-      const standaloneTerminal = Boolean(task && ["completed", "failed", "interrupted"].includes(task.status));
+      const standaloneTerminal = Boolean(task && ["completed", "failed", "interrupted", "cancelled"].includes(task.status));
       const delegatedMissionTask = task?.status === "delegated";
+      const completedLinkedMissionTask = Boolean(task?.status === "completed"
+        && (task.linkedMissionId || task.coordinationMessageId));
+      const linkedMissionTask = delegatedMissionTask || completedLinkedMissionTask;
       if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
         throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
+      }
+      const { resolveBusinessCapabilityTaskAssignment } = await import("../shared/business-capability-contract.mjs");
+      const evolutionAssignment = resolveBusinessCapabilityTaskAssignment({
+        runtime: "entity-core",
+        workUnitType: "entity-core-evolution-review",
+        agentId: "evolution-agent",
+      });
+      if (!evolutionAssignment.allowed
+        || evolutionAssignment.capabilityId !== "organization.performance-improvement"
+        || evolutionAssignment.executionMode !== "advisory"
+        || evolutionAssignment.approvalGate !== "commander-human-review"
+        || evolutionAssignment.externalWriteAllowed !== false) {
+        throw new Error("The Business Capability Layer denied the owner-initiated Evolution review work unit.");
       }
       if (getBrowserModelKernelStatus().loaded !== true) {
         throw new Error("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
       }
       let linkedMission: { snapshot: Record<string, unknown>; fingerprint: string } | null = null;
-      if (delegatedMissionTask) linkedMission = await loadLinkedMissionEvolutionSnapshot(task);
+      if (linkedMissionTask) linkedMission = await loadLinkedMissionEvolutionSnapshot(task);
+      let sourceAccountId: string | null = null;
+      if (authConfigured && neonClient) {
+        const session = await neonClient.auth.getSession();
+        if (session.error) throw new Error("The current account could not be verified for this Evolution review.");
+        const resolvedAccountId = normalizeEntityCoreAccountScope(session.data?.user?.id ?? null);
+        if (resolvedAccountId === "") throw new Error("The signed-in account identity is invalid. Evolution review was not saved.");
+        sourceAccountId = resolvedAccountId ?? null;
+      }
+      if (normalizeEntityCoreAccountScope(task.canonicalAccountId ?? null) !== sourceAccountId) {
+        throw new Error("This Entity Core task is not owned by the current signed-in account.");
+      }
       const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
         workspace.agentId === "evolution-agent"
         && workspace.taskId === task.taskId
-        && workspace.traceId === task.traceId)?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
+        && workspace.traceId === task.traceId
+        && normalizeEntityCoreAccountScope(workspace.accountId ?? null) === sourceAccountId
+      )?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
       if (existingReview) throw new Error("This task already has an Evolution review saved. The saved findings remain in its task workspace.");
-      const model = await loadEntityBrowserModelKernel();
-      if (model.getStatus().loaded !== true) {
-        throw new Error("The browser-local model is no longer loaded. No review was run.");
+      const modelStatus = await sharedEntityCoreModelCentre.getProviderStatus(BROWSER_WEBLLM_PROVIDER_ID);
+      if (modelStatus.loaded !== true) {
+        throw new Error("The browser-local Model Centre provider is no longer loaded. No review was run.");
       }
       const traceEvents = (sourceState?.taskTrace ?? []).filter((event) =>
         event.taskId === task.taskId && event.traceId === task.traceId);
-      const review = await runEntityCoreEvolutionReview({
-        task, traceEvents, model,
+      const randomRunId = globalThis.crypto?.randomUUID?.();
+      if (typeof randomRunId !== "string" || !randomRunId.trim()) {
+        throw new Error("A secure Evolution review run identity could not be created.");
+      }
+      const { runEntityCoreEvolutionReview } = await import("./entity-core-evolution-review.mjs");
+         const review = await runEntityCoreEvolutionReview({
+        task,
+        traceEvents,
+        model: sharedEntityCoreModelCentre,
+        providerId: BROWSER_WEBLLM_PROVIDER_ID,
+        executionRunId: "entity-core-evolution-review-" + randomRunId,
+        ...(sourceAccountId ? { accountId: sourceAccountId } : {}),
         ...(linkedMission ? { linkedMissionSnapshot: linkedMission.snapshot } : {}),
       });
+      const persistedModelInvocations = await listEntityModelInvocations({ taskId: task.taskId, limit: 100 });
+      const missingModelInvocations = review.modelInvocations.filter((invocation: {
+        agentId: string; stepId: string; invocationId: string; outputHash: string;
+      }) => !persistedModelInvocations.some((record) =>
+        record.agentId === invocation.agentId
+        && record.stepId === invocation.stepId
+        && record.invocationId === invocation.invocationId
+        && record.executionRunId === review.executionRunId
+        && record.outputHash === invocation.outputHash));
+      if (missingModelInvocations.length) {
+        throw new Error("Evolution review model-call provenance could not be read back from Model Centre storage. The review was not saved.");
+      }
       const latestState = entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState();
       const latestTask = latestState.tasks?.find((item) => item.taskId === task.taskId);
       const taskUnchanged = latestTask !== undefined
         && latestTask.traceId === task.traceId
-        && (delegatedMissionTask
-          ? latestTask.status === "delegated"
+        && (linkedMissionTask
+          ? latestTask.status === task.status
             && latestTask.linkedMissionId === task.linkedMissionId
             && latestTask.coordinationMessageId === task.coordinationMessageId
-          : ["completed", "failed", "interrupted"].includes(latestTask.status));
+            && (delegatedMissionTask
+              || (latestTask.linkedMissionProgress?.terminalReceipt?.receiptId
+                === task.linkedMissionProgress?.terminalReceipt?.receiptId
+                && latestTask.linkedMissionProgress?.terminalReceipt?.resultHash
+                  === task.linkedMissionProgress?.terminalReceipt?.resultHash))
+          : ["completed", "failed", "interrupted", "cancelled"].includes(latestTask.status));
       if (!latestTask || !taskUnchanged) {
         throw new Error("The task changed while the review was running. Review output was not saved.");
       }
-      if (delegatedMissionTask && linkedMission) {
+      if (linkedMissionTask && linkedMission) {
         const latestLinkedMission = await loadLinkedMissionEvolutionSnapshot(latestTask);
         if (latestLinkedMission.fingerprint !== linkedMission.fingerprint) {
           throw new Error("The linked Finance mission changed while the review was running. Review output was not saved.");
+        }
+      }
+      if (authConfigured && neonClient) {
+        const currentSession = await neonClient.auth.getSession();
+        const currentAccountId = currentSession.error
+          ? ""
+          : normalizeEntityCoreAccountScope(currentSession.data?.user?.id ?? null);
+        if (currentAccountId !== sourceAccountId) {
+          throw new Error("The signed-in account changed while Evolution was reviewing this task. Review output was not saved.");
         }
       }
       const alreadySaved = latestState.agentWorkspaces?.some((workspace) =>
         workspace.agentId === "evolution-agent"
         && workspace.taskId === task.taskId
         && workspace.traceId === task.traceId
+        && normalizeEntityCoreAccountScope(workspace.accountId ?? null) === sourceAccountId
         && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"));
       if (alreadySaved) throw new Error("An Evolution review for this task was saved in another tab. No duplicate was written.");
       const nextState = recordEntityAgentWorkspaceArtifacts(latestState, {
@@ -7394,9 +9873,10 @@ export function EntityCoreChat() {
         traceId: task.traceId,
         stepId: "evolution-review",
         entries: review.artifacts,
+        accountId: sourceAccountId,
       });
       const persisted = await persistSharedEntityState(nextState);
-      setEntityAgentWorkspaces(persisted.agentWorkspaces ?? []);
+      setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(persisted.agentWorkspaces, activeEntityCoreAccountIdRef.current));
       setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Evolution review could not be saved.");
@@ -7470,7 +9950,23 @@ export function EntityCoreChat() {
       if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
         throw new Error("Load an approved browser-local model in Model Centre before requesting an Entity Core v4 recommendation.");
       }
-      const [readinessRows, taskEvidence] = await Promise.all([
+      const modelAttestation = await verifyBrowserModelLoaderAttestation(
+        runtimeStatus.modelAttestation,
+        runtimeStatus.modelId,
+      );
+      let benchmarkAccountId: string | null = null;
+      if (entityModelRecommendationAgentId === "quant-strategist") {
+        if (!authConfigured || !neonClient) {
+          throw new Error("Entity Core standard Quant receipts are private to a signed-in account; sign in before requesting this recommendation.");
+        }
+        const session = await neonClient.auth.getSession();
+        const accountId = !session.error ? session.data?.user?.id : null;
+        if (typeof accountId !== "string" || !accountId.trim() || accountId.length > 80) {
+          throw new Error("The current signed-in account could not be verified for Entity Core standard Quant receipt lookup.");
+        }
+        benchmarkAccountId = accountId;
+      }
+      const [readinessRows, taskEvidence, taskBenchmarkReceipts] = await Promise.all([
         listEntityModelBenchmarks({
           agentId: entityModelRecommendationAgentId,
           modelName: runtimeStatus.modelId,
@@ -7487,6 +9983,15 @@ export function EntityCoreChat() {
           taskLimit: 100,
           now: new Date(),
         }),
+        entityModelRecommendationAgentId === "quant-strategist"
+          ? listEntityCoreTaskBenchmarkReceipts({
+              accountId: benchmarkAccountId!,
+              agentId: "quant-strategist",
+              modelName: runtimeStatus.modelId,
+              taskProfileId: "entity-core-capability:" + entityModelRecommendationCapabilityId,
+              limit: 30,
+            })
+          : Promise.resolve([]),
       ]);
       if (taskEvidence.status !== "evidence") {
         throw new Error("Entity Core's signed-in canonical task ledger is unavailable: " + taskEvidence.reason + ".");
@@ -7499,6 +10004,7 @@ export function EntityCoreChat() {
         family: modelCatalog?.family ?? null,
         parameterSize: modelCatalog?.parameterSize ?? null,
         quantizationLevel: modelCatalog?.quantizationLevel ?? null,
+        digest: modelAttestation.modelDigest,
       }];
       const taskProfileV4 = {
         sourceRuntime: "entity-core" as const,
@@ -7509,6 +10015,7 @@ export function EntityCoreChat() {
         ...(taskProfile.maxMedianLatencyMs !== undefined
           ? { maxMedianLatencyMs: taskProfile.maxMedianLatencyMs } : {}),
       };
+      const { recommendTaskModelsV4 } = await import("../agent-os/model-selection-policy-v4.mjs");
       const recommendation = recommendTaskModelsV4({
         agentId: entityModelRecommendationAgentId,
         taskProfile: taskProfileV4,
@@ -7518,6 +10025,7 @@ export function EntityCoreChat() {
             ? [{ ...readinessRows[0] }] : [],
         },
         taskEvidenceRecords: taskEvidence.records.map((record) => ({ ...record })),
+        taskBenchmarkReceipts: taskBenchmarkReceipts.map((receipt) => ({ ...receipt })),
         now: new Date(),
         maxEvidenceAgeDays: 30,
       });
@@ -7526,7 +10034,8 @@ export function EntityCoreChat() {
         scopeLimitations: [
           ...recommendation.scopeLimitations,
           "Entity Core readiness and invocation evidence is stored locally in this browser profile; it is not shared with Node Agent OS or Browser Agent OS.",
-          "A task counts only after a same-run Risk Auditor review of the same employee's output. This is not proof that the model caused the task outcome.",
+          "A standard-profile candidate counts only after this Entity Core profile has a fresh five-case synthetic benchmark receipt and same-run Risk Auditor review. This is not proof that the model caused the task outcome.",
+          "Entity Core benchmark receipts are stored in this browser profile only; Node Agent OS and Browser Agent OS histories are not read or merged.",
         ],
       });
     } catch (caught) {
@@ -7599,7 +10108,8 @@ export function EntityCoreChat() {
         }
         throw new Error("Entity Core readiness commissioning rejected an unsupported route.");
       };
-      const result = await runBrowserModelCommissioning(
+      const { runBrowserModelCommissioning } = await import("./browser-agent-os/model-commissioning");
+       const result = await runBrowserModelCommissioning(
         localCommissioningApi,
         kernel,
         { ...browserCapability },
@@ -7626,6 +10136,7 @@ export function EntityCoreChat() {
       className="entity-chat"
       aria-label="Entity Core assistant"
       data-active-conversation-id={active?.conversationId ?? ""}
+      data-document-execution-session-id={executionSessionId}
       data-interrupted-recovery-count={activeInterruptedTasks.length}
     >
       <aside className="entity-chat-sidebar">
@@ -7652,8 +10163,19 @@ export function EntityCoreChat() {
         {entityTasks.length > 0 && (
           <section className="entity-chat-recent-tasks" aria-label="Shared Entity Core activity">
             <strong>Recent activity</strong>
-            {entityTasks.slice().reverse().slice(0, 4).map((task) => (
-              <div key={task.taskId}>
+            {entityTasks.filter((item) => !item.parentTaskId).slice().reverse().slice(0, 4).map((task) => {
+              const childTasks = entityTasks.filter((item) => item.parentTaskId === task.taskId);
+              const completedChildCount = childTasks.filter((item) => item.status === "completed").length;
+              const agentLabels: Record<string, string> = {
+                commander: "Commander",
+                "data-scout": "Data Scout",
+                "quant-strategist": "Quant Strategist",
+                "risk-auditor": "Risk Auditor",
+                "ux-intelligence": "UX Intelligence",
+                "evolution-agent": "Evolution Agent",
+              };
+              return (
+              <div key={task.taskId} data-task-id={task.taskId}>
                 <span>{task.query}</span>
                 <small>{task.status}{task.linkedMissionId ? " · Finance mission " + (task.linkedMissionProgress?.missionStatus ?? "linked") : ""}</small>
                 {task.linkedMissionProgress ? (
@@ -7699,6 +10221,43 @@ export function EntityCoreChat() {
                     {" · "}{task.linkedMissionProgress.terminalReceipt.openCriticalVetoCount} open critical vetoes
                     {" · "}{task.linkedMissionProgress.terminalReceipt.resultHash}
                   </small>
+                ) : null}
+                {childTasks.length > 0 ? (
+                  <details
+                    className="entity-chat-mission-handoffs"
+                    data-task-tree-parent={task.taskId}
+                    aria-label="Specialist task handoffs"
+                  >
+                    <summary>
+                      Specialist handoffs · {completedChildCount}/{childTasks.length} complete
+                    </summary>
+                    <div className="entity-chat-mission-handoffs-list">
+                      {childTasks.map((child) => {
+                        const childAgentId = child.executionPlan?.steps?.length === 1
+                          ? child.executionPlan.steps[0].agentId : null;
+                        const childAgentName = childAgentId
+                          ? agentLabels[childAgentId] ?? childAgentId
+                          : "Unassigned specialist";
+                        const checkpoints = child.capabilityCheckpoints ?? [];
+                        const completedCheckpoints = checkpoints.filter((item) => item.status === "completed").length;
+                        return (
+                          <div
+                            className="entity-chat-mission-handoff"
+                            key={child.taskId}
+                            data-task-id={child.taskId}
+                            data-parent-task-id={task.taskId}
+                          >
+                            <span>{childAgentName}</span>
+                            <small>
+                              {child.status} · {completedCheckpoints}/{checkpoints.length} checkpoints
+                              {" · "}{child.evidenceMemoryIds?.length ?? 0} evidence links
+                            </small>
+                            <small>Task {child.taskId} · trace {child.traceId}</small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
                 ) : null}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
@@ -7770,13 +10329,15 @@ export function EntityCoreChat() {
                     </details>
                   ) : null}
               </div>
-            ))}
+              );
+            })}
           </section>
         )}
         <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
           <div className="entity-chat-sidebar-head">
             <strong>Account-wide tasks</strong>
-            <button type="button" className="entity-chat-new" onClick={() => void refreshCanonicalTaskLedger()}
+            <button type="button" className="entity-chat-new"
+              onClick={() => void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport())}
               disabled={loadingAccountTasks}>
               {loadingAccountTasks ? "Refreshing…" : "Refresh"}
             </button>
@@ -7784,12 +10345,94 @@ export function EntityCoreChat() {
           {accountTasks.length ? accountTasks.slice(0, 6).map((task) => (
             <div className="entity-chat-account-task-row" key={task.taskId}>
               <span>{task.objective}</span>
+              <button type="button" className="entity-chat-new"
+                onClick={() => void inspectCanonicalTaskRecovery(task.taskId)}
+                disabled={taskRecoveryLoadingId !== null}>
+                {taskRecoveryLoadingId === task.taskId ? "Loading…" : "Inspect checkpoints"}
+              </button>
               <small>{task.status} · {task.sourceSurface.replace(/_/g, " ")} · v{task.version}</small>
               <small>{formatTime(task.updatedAt)}</small>
             </div>
           )) : <p className="entity-chat-empty">{accountTaskNotice}</p>}
+          {taskRecoveryNotice ? <p className="entity-chat-empty" role="status">{taskRecoveryNotice}</p> : null}
+          {taskRecoveryBundle ? (
+            <div className="entity-chat-recovery-bundle" aria-label="Canonical task recovery inspection">
+              <div className="entity-chat-sidebar-head">
+                <strong>Checkpoint inspection</strong>
+                <button type="button" className="entity-chat-new" onClick={() => { taskRecoveryGenerationRef.current += 1; setTaskRecoveryBundle(null); setTaskRecoveryLoadingId(null); setTaskRecoveryNotice(""); }}>Close</button>
+              </div>
+              <small>{taskRecoveryBundle.task.status} · {taskRecoveryBundle.resumeDisposition.replace(/_/g, " ")}</small>
+              <small>{taskRecoveryBundle.events.length} events · {taskRecoveryBundle.checkpoints.length} checkpoints</small>
+              {taskRecoveryBundle.eventsMayBeTruncated || taskRecoveryBundle.checkpointsMayBeTruncated
+                ? <small>History limit reached; additional earlier records may be omitted.</small>
+                : null}
+              <strong>Recent checkpoints</strong>
+              {taskRecoveryBundle.checkpoints.length ? (
+                <div className="entity-chat-recovery-list">
+                  {[...taskRecoveryBundle.checkpoints].sort((a, b) => b.sequence - a.sequence).slice(0, 6).map((checkpoint) => (
+                    <div key={checkpoint.sequence}>
+                      <span>{checkpoint.agentId} · {checkpoint.stepId}</span>
+                      <small>{checkpoint.phase} · {checkpoint.progress}% · {formatTime(checkpoint.recordedAt)}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : <small>No canonical checkpoints are recorded for this task.</small>}
+              <strong>Recent events</strong>
+              {taskRecoveryBundle.events.length ? (
+                <div className="entity-chat-recovery-list">
+                  {[...taskRecoveryBundle.events].sort((a, b) => b.sequence - a.sequence).slice(0, 6).map((event) => (
+                    <div key={event.sequence}>
+                      <span>{event.summary || event.eventType}</span>
+                      <small>{event.eventType.replace(/_/g, " ")} · {formatTime(event.occurredAt)}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : <small>No canonical events are recorded for this task.</small>}
+              <p className="entity-chat-empty">{taskRecoveryBundle.resumeDisposition === "terminal_review_only"
+                ? "Terminal task: this history is inspection-only and this task cannot be resumed from the panel."
+                : "Read-only account ledger view. This does not restore browser-local workspaces, private memory, original files or local model state, and it will not resume execution. A non-terminal task still requires owner review and a separate authorization check before any future resume."}</p>
+            </div>
+          ) : null}
         </section>
         <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
+        <section className="entity-chat-workforce-outcomes" aria-label="Entity Core verified workforce outcomes">
+          <strong>Entity Core workforce outcomes</strong>
+          {entityOutcomeReport?.status === "available" ? (
+            <>
+              <div className="entity-chat-workforce-summary">
+                <div><span>Account tasks sampled</span><b>{entityOutcomeReport.sampledTaskCount}</b></div>
+                <div><span>Local task records matched</span><b>{entityOutcomeReport.locallyLinkedTaskCount}</b></div>
+                <div><span>Completed parent tasks</span><b>{entityOutcomeReport.completedParentTaskCount}</b></div>
+                <div><span>Risk-verified steps</span><b>{entityOutcomeReport.riskVerifiedStepCount}</b></div>
+                <div><span>Unverified completed steps</span><b>{entityOutcomeReport.unverifiedCompletedStepCount}</b></div>
+                <div><span>Tasks without local execution context</span><b>{entityOutcomeReport.localExecutionContextMissingTaskCount}</b></div>
+              </div>
+              <div className="entity-chat-workforce-agents">
+                {entityOutcomeReport.agentMetrics.map((metric) => (
+                  <div key={metric.agentId}>
+                    <span>{metric.displayName}</span>
+                    {metric.agentId === "risk-auditor"
+                      ? <small>{metric.passedReviewCount} passed / {metric.failedReviewCount} failed reviews · {metric.reviewerToolInvocationCount} reviewer invocations</small>
+                      : <small>{metric.riskVerifiedStepCount} verified / {metric.completedStepCount} completed steps · {metric.unverifiedCompletedStepCount} unverified</small>}
+                  </div>
+                ))}
+              </div>
+              <small>Step-level integrity receipts from this browser profile only. They do not establish source or market-claim truth.</small>
+              {entityOutcomeReport.sampling.sampleMayBeTruncated
+                ? <small>At least one local ledger limit was reached; counts may omit older records.</small>
+                : <small>Updated {formatTime(entityOutcomeReport.generatedAt)} · bounded local sample, not all-time totals.</small>}
+            </>
+          ) : (
+            <p className="entity-chat-empty">
+              {entityOutcomeReport?.status === "unavailable" && entityOutcomeReport.reason === "entity_state_unavailable"
+                ? "Entity Core local outcome records are currently unavailable."
+                : entityOutcomeReport?.status === "unavailable" && entityOutcomeReport.reason === "canonical_task_ledger_unavailable"
+                  ? "The signed-in account task ledger is unavailable. Refresh and verify the account connection before interpreting local outcomes."
+                  : "Sign in to view outcomes for account-linked Entity Core work recorded in this browser profile."}
+            </p>
+          )}
+        </section>
+
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
         <div className="entity-chat-local-note">{taskStorageNotice}</div>
       </aside>
@@ -7821,6 +10464,30 @@ export function EntityCoreChat() {
               ) : null}
           </div>
         </header>
+
+        {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.loading ? (
+          <section className="entity-chat-model-loading" role="status" aria-label="Browser model loading status">
+            <div className="entity-chat-model-loading-head">
+              <strong>{getBrowserModelCatalogEntry(modelStatus.modelId ?? "")?.label ?? "Browser-local model"}</strong>
+              <span>{typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.round(Math.max(0, Math.min(1, modelStatus.progress)) * 100) + "%"
+                : "Preparing"}</span>
+            </div>
+            <progress
+              aria-label="Browser model loading progress"
+              max={1}
+              value={typeof modelStatus.progress === "number" && Number.isFinite(modelStatus.progress)
+                ? Math.max(0, Math.min(1, modelStatus.progress))
+                : undefined}
+            />
+            <small>{modelStatus.message || "Preparing the browser-local model…"}</small>
+          </section>
+        ) : activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.lastError ? (
+          <section className="entity-chat-model-loading is-error" role="status" aria-label="Browser model loading error">
+            <strong>Browser model unavailable</strong>
+            <small>{modelStatus.lastError}</small>
+          </section>
+        ) : null}
 
         {(activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID || activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID) && (
           <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">
@@ -7896,10 +10563,19 @@ export function EntityCoreChat() {
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
               {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
-                <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
-                  disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
-                  {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
-                </button>
+                <>
+                  <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
+                    disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
+                    {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
+                  </button>
+                  <button type="button" onClick={() => {
+                    setEntityModelRecommendationAgentId("quant-strategist");
+                    setEntityModelRecommendationCapabilityId("finance-news.direct-research");
+                    void submit(undefined, undefined, "Run the Entity Core standard Quant finance benchmark");
+                  }} disabled={busy || !isEntityCoreModelStatusReady(activeModelCentreStatus)}>
+                    Run standard Quant benchmark
+                  </button>
+                </>
               )}
               <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
                 ? "Reads the paired local Agent OS's own v3 inventory, benchmarks and task-independent invocation history."
@@ -7967,11 +10643,6 @@ export function EntityCoreChat() {
                   <strong>{message.role === "assistant" ? "Entity Core" : "You"}</strong>
                   <time>{formatTime(message.createdAt)}</time>
                   {message.modelId && <small>{message.modelId}</small>}
-        {message.role === "assistant" && message.taskId && (
-          <small className="entity-chat-task-ref">
-            Task {message.taskId.slice(0, 14)} · {entityTasks.find((task) => task.taskId === message.taskId)?.status ?? message.taskStatus ?? "recorded"}
-          </small>
-        )}
                 </div>
                 <p>{message.content}</p>
                 {message.role === "assistant" && (
@@ -8001,8 +10672,8 @@ export function EntityCoreChat() {
                   </div>
                 ) : null}
                 {message.sources?.length ? (
-                  <div className="entity-chat-sources">
-                    <strong>Sources retrieved · unverified leads</strong>
+                  <details className="entity-chat-sources">
+                    <summary><strong>Sources ({message.sources.length}) · unverified leads</strong></summary>
                     {message.sources.map((source, index) => (
                       <a href={source.url} target="_blank" rel="noreferrer" key={source.url}>
                         <span>[{index + 1}] {source.title}</span>
@@ -8018,7 +10689,7 @@ export function EntityCoreChat() {
                         ) : <small>Search snippet only · page not retrieved</small>}
                       </a>
                     ))}
-                  </div>
+                  </details>
                 ) : null}
                 {message.role === "assistant" && message.taskId && (() => {
                   const ownerReviewTask = entityTasks.find((item) => item.taskId === message.taskId);
@@ -8046,7 +10717,7 @@ export function EntityCoreChat() {
                 <small>Same conversation · saved evidence retained</small>
               </div>
               {activeInterruptedTasks.map(({ task, missingFileNames, missingOriginalRequest }) => (
-                <div className="entity-chat-task-recovery-item" key={task.taskId}>
+                <div className="entity-chat-task-recovery-item" key={task.taskId} data-task-id={task.taskId}>
                   <p>{task.query}</p>
                   <small>
                     Previous task {task.taskId.slice(0, 14)} · {task.evidenceMemoryIds.length} saved evidence item(s)
@@ -8080,11 +10751,11 @@ export function EntityCoreChat() {
             </section>
           )}
           {activeTaskTrace.length > 0 && (
-            <section className="entity-chat-execution-trace" aria-label="Task execution trace" aria-live="polite">
-              <div className="entity-chat-execution-trace-head">
+            <details className="entity-chat-execution-trace" aria-label="Task execution trace">
+              <summary className="entity-chat-execution-trace-head">
                 <strong>Task execution</strong>
                 <small>{activeTaskTrace.length} recent events · saved in this browser</small>
-              </div>
+              </summary>
               <ol>
                 {activeTaskTrace.map((event) => (
                   <li key={event.eventId}>
@@ -8101,7 +10772,7 @@ export function EntityCoreChat() {
                   </li>
                 ))}
               </ol>
-            </section>
+            </details>
           )}
           {busy && streamingText ? (
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
@@ -8184,6 +10855,13 @@ export function EntityCoreChat() {
               <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? (speechLanguage === "hi-IN" ? "Hindi" : "English") + " browser voice playback available" : "Browser voice playback unavailable")}</span>
               <span className="entity-chat-small-note">{storageNotice}</span>
             </div>
+            {cancellableTaskId ? (
+              <button type="button" className="btn btn-secondary"
+                onClick={() => void requestActiveTaskCancellation()}
+                disabled={cancellationPending}>
+                {cancellationPending ? "Stopping at safe boundary…" : "Cancel task"}
+              </button>
+            ) : null}
             <button type="submit" className="entity-chat-send" disabled={busy || (!draft.trim() && files.length === 0) || loadingHistory || loadingEntityState}>
               {busy ? "Working…" : "Send ↑"}
             </button>

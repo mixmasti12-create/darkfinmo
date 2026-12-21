@@ -56,10 +56,17 @@ async function assertNoHorizontalOverflow() {
   );
 }
 
+async function expandDisclosure(disclosure) {
+  const isOpen = await disclosure.evaluate((element) =>
+    element instanceof HTMLDetailsElement && element.open
+  );
+  if (!isOpen) await disclosure.locator("summary").click();
+}
+
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -69,11 +76,24 @@ async function readLatestTaskDispatch(capabilityId) {
       request.onerror = () => reject(request.error);
     });
     db.close();
-    const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === expectedCapabilityId);
+    const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+    // Finance & News now has one Commander parent and separate direct Data Scout
+    // and Risk Auditor children. Select the root explicitly, then inspect only
+    // that root and its bounded direct children; never mix unrelated tasks.
+    const task = [...tasks].reverse().find((item) =>
+      item.capabilityId === expectedCapabilityId && !item.parentTaskId);
     if (!task) return null;
+    const children = tasks.filter((item) => item.parentTaskId === task.taskId);
+    const taskIds = new Set([task.taskId, ...children.map((item) => item.taskId)]);
     return {
       taskId: task.taskId,
-      events: (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId).map((event) => ({
+      children: children.map((item) => ({
+        taskId: item.taskId,
+        parentTaskId: item.parentTaskId,
+        status: item.status,
+      })),
+      events: (state?.taskTrace ?? []).filter((event) => taskIds.has(event.taskId)).map((event) => ({
+        taskId: event.taskId,
         eventType: event.orchestrationEventType,
         agentId: event.agentId,
         toolId: event.toolId,
@@ -101,12 +121,40 @@ try {
   assert.match(modelStatus, /No model loaded/i, "A fresh browser profile should not silently start a local model.");
 
   await page.getByRole("textbox", { name: "Message Entity Core" })
-    .fill("Research mutex locks in programming and cite sources.");
+    .fill("Search for mutex locks in programming and cite sources.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
-  await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  assert.equal(await trace.evaluate((element) => element.open), false,
+    "Task internals are collapsed by default rather than occupying the main chat view.");
+  const retrievalAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Retrieval-only summary/ }).last();
+  await retrievalAnswer.waitFor({ state: "visible" });
+  const retrievalAnswerText = await retrievalAnswer.innerText();
+  assert.match(retrievalAnswerText, /Mutex locks — programming guide/,
+    "The originating chat turn must contain the retrieved source title.");
+  assert.match(retrievalAnswerText, /Unverified page excerpt/,
+    "The no-model result must expose a clearly labelled excerpt.");
+  assert.match(retrievalAnswerText, /Search results retrieved: 2026-12-05T12:00:00.000Z/,
+    "The originating chat answer must preserve the search-discovery timestamp.");
+  assert.match(retrievalAnswerText, /Original page retrieved: 2026-12-05T12:01:00.000Z/,
+    "The originating chat answer must separately preserve the original-page retrieval timestamp.");
+  assert.match(retrievalAnswerText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The retrieval-only answer must retain the report's evidence boundary.");
+  assert.doesNotMatch(retrievalAnswerText, /Execution plan ·|Planned agent roles:|Task [a-f0-9]{8,}/i,
+    "The answer-first transcript must not repeat internal plan or task identifiers.");
+  const sourceDisclosure = retrievalAnswer.locator("details.entity-chat-sources");
+  await sourceDisclosure.waitFor({ state: "visible" });
+  assert.equal(await sourceDisclosure.evaluate((element) => element.open), false,
+    "Verbose source metadata stays collapsed until requested.");
+  assert.match(await sourceDisclosure.locator("summary").innerText(), /Sources \(1\) · unverified leads/i);
+  await expandDisclosure(sourceDisclosure);
+  assert.equal(await sourceDisclosure.locator("a").count(), 1,
+    "The full source link remains available when the owner opens source inspection.");
+  await expandDisclosure(trace);
+  await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
   assert.equal(researchPageCalls, 1, "Data Scout retrieves the selected page through the deterministic page-reader fixture.");
   const publicResearchDispatch = await readLatestTaskDispatch("general.public-web-research");
@@ -126,6 +174,9 @@ try {
       && event.toolId === "entity-core-public-research-synthesis"
       && event.agentId === "commander"),
   "Commander must execute a separate synthesis step after Risk Auditor.");
+  assert.ok(publicResearchDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "The public research task must complete after the no-model retrieval report passes Risk review: "
+      + JSON.stringify(publicResearchDispatch?.events.map((event) => event.eventType) ?? []));
   const searchCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "public-search");
   assert.equal(searchCheckpoint?.output?.sources?.[0]?.pageStatus, "retrieved-unverified",
     "The browser test exercises captured page text, not a search-snippet-only record.");
@@ -136,16 +187,17 @@ try {
   assert.equal(riskCheckpoint?.output?.audit?.sourceClaimsIndependentlyVerified, false,
     "Source metadata checks must not be represented as proof that external claims are true.");
 
+  await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
   assert.ok(eventTypes.some((value) => value.includes("task started")), "Trace records task start.");
   assert.ok(eventTypes.some((value) => value.includes("step started")), "Trace records executor start.");
-  assert.ok(eventTypes.some((value) => value.includes("task waiting")), "Trace records the real waiting state.");
+  assert.ok(eventTypes.some((value) => value.includes("task completed")), "Trace records successful Risk-gated publication.");
   assert.ok(eventTypes.some((value) => value.includes("capability progress")), "Trace records in-handler checkpoints.");
 
   const recentActivity = page.locator(".entity-chat-recent-tasks");
   await recentActivity.waitFor({ state: "visible" });
-  assert.match(await recentActivity.innerText(), /waiting-for-input/i, "The task ledger preserves the waiting status.");
+  assert.match(await recentActivity.innerText(), /completed/i, "The task ledger preserves the completed research disposition.");
 
   await assertNoHorizontalOverflow();
 
@@ -153,19 +205,34 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   const userRequestMessage = page.locator(".entity-chat-message.is-user").filter({
-    hasText: "Research mutex locks in programming and cite sources.",
+    hasText: "Search for mutex locks in programming and cite sources.",
   });
   await userRequestMessage.waitFor({ state: "visible" });
   assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
-  await page.locator('[aria-label="Task execution trace"]').waitFor({ state: "visible" });
-  const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
-  assert.ok(restoredEvents.some((value) => value.includes("task waiting")), "The saved task trace survives reload.");
+  const restoredTrace = page.locator('[aria-label="Task execution trace"]');
+  await restoredTrace.waitFor({ state: "visible" });
+  assert.equal(await restoredTrace.evaluate((element) => element.open), false,
+    "Task details return to the compact default after reload.");
+  await expandDisclosure(restoredTrace);
+  const restoredEvents = await restoredTrace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
+  assert.ok(restoredEvents.some((value) => value.includes("task completed")), "The saved research task trace survives reload.");
+
+  // Use an ordinary conversational task to exercise no-model interruption
+  // recovery separately; public research itself now completes from retrieved
+  // evidence without requiring the local model.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Explain what a mutex is in one paragraph.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const conversationTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(conversationTrace);
+  await conversationTrace.getByText(/General conversation is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  await conversationTrace.getByText(/task waiting/i).last().waitFor({ state: "visible" });
 
   // Simulate a browser/app interruption after a durable checkpoint, then use
   // the explicit recovery control in the same originating conversation.
   const interrupted = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -210,7 +277,7 @@ try {
   // transition itself, then assert the React recovery panel.
   await page.waitForFunction(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -229,6 +296,7 @@ try {
   await recoveryPanel.waitFor({ state: "visible" });
   await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
   const recoveryTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(recoveryTrace);
   await recoveryTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const trace = document.querySelector('[aria-label="Task execution trace"]');
@@ -239,7 +307,7 @@ try {
   // Verify through the exact task ID returned by the interruption checkpoint.
   const persistedResume = await page.evaluate(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -273,17 +341,15 @@ try {
   assert.equal(persistedResume.taskId, interrupted.taskId, "Recovery keeps the original task ID.");
   assert.equal(persistedResume.traceId, interrupted.traceId, "Recovery keeps the original trace ID.");
   assert.equal(persistedResume.conversationId, interrupted.conversationId, "Recovery stays in the originating conversation.");
-  assert.equal(persistedResume.status, "waiting-for-input", "The request parks truthfully again because no local model was loaded.");
+  assert.equal(persistedResume.status, "waiting-for-input", "The ordinary conversational request parks truthfully because no local model was loaded.");
   assert.equal(persistedResume.resumeAttempts, 1, "The explicit retry is counted.");
   assert.equal(persistedResume.matchingTaskCount, 1, "Recovery does not create a duplicate task record.");
   assert.ok(persistedResume.orderedSequences.every((value, index, all) => index === 0 || value > all[index - 1]),
     "Execution event sequence remains strictly increasing across recovery.");
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
-  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "public-search")?.status, "completed",
-    "Completed public-search output remains reusable after interruption.");
-  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "evidence-ledger")?.status, "completed",
-    "Completed evidence-ledger output remains linked after interruption.");
-  assert.equal(researchSearchCalls, 1, "Resume reuses the completed public-search output instead of issuing a duplicate read.");
+  assert.ok(Array.isArray(persistedResume.checkpointStages),
+    "The interrupted ordinary conversation retains its checkpoint collection.");
+  assert.equal(researchSearchCalls, 1, "Recovering the separate conversation task must not issue an additional public search.");
 
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
@@ -297,7 +363,75 @@ try {
     .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
-  await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  await expandDisclosure(financeTrace);
+  try {
+    await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i)
+      .waitFor({ state: "visible", timeout: 15_000 });
+  } catch (error) {
+    const taskTree = await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("darkfinmo-entity-memory", 4);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const state = await new Promise((resolve, reject) => {
+          const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+          request.onsuccess = () => resolve(request.result?.state ?? null);
+          request.onerror = () => reject(request.error);
+        });
+        const parent = [...(state?.tasks ?? [])].reverse().find((item) =>
+          item.capabilityId === "finance-news.direct-research" && !item.parentTaskId);
+        if (!parent) return { parent: null };
+        const ids = new Set([parent.taskId, ...(parent.childTaskIds ?? [])]);
+        return {
+          parent: {
+            taskId: parent.taskId,
+            traceId: parent.traceId,
+            status: parent.status,
+            summary: parent.summary,
+            childTaskIds: parent.childTaskIds ?? [],
+            checkpoints: (parent.capabilityCheckpoints ?? []).map((item) => ({
+              stageId: item.stageId, status: item.status, summary: item.summary,
+            })),
+          },
+          children: (state?.tasks ?? []).filter((item) => ids.has(item.taskId) && item.taskId !== parent.taskId)
+            .map((item) => ({
+              taskId: item.taskId, parentTaskId: item.parentTaskId, status: item.status, summary: item.summary,
+              agentIds: item.executionPlan?.steps?.map((step) => step.agentId) ?? [],
+              checkpoints: (item.capabilityCheckpoints ?? []).map((checkpoint) => ({
+                stageId: checkpoint.stageId, status: checkpoint.status, summary: checkpoint.summary,
+              })),
+            })),
+          events: (state?.taskTrace ?? []).filter((item) => ids.has(item.taskId)).slice(-45)
+            .map((item) => ({
+              taskId: item.taskId, eventType: item.orchestrationEventType ?? item.eventType,
+              status: item.status, stepId: item.stepId, agentId: item.agentId,
+              toolId: item.toolId, summary: item.summary,
+            })),
+          invocations: (state?.executionToolInvocations ?? []).filter((item) => ids.has(item.taskId))
+            .map((item) => ({
+              taskId: item.taskId, stepId: item.stepId, agentId: item.agentId, toolId: item.toolId,
+              status: item.status, resultDisposition: item.resultDisposition, error: item.error,
+            })),
+          verifications: (state?.executionVerifications ?? []).filter((item) => ids.has(item.taskId))
+            .map((item) => ({
+              taskId: item.taskId, reviewedTaskId: item.reviewedTaskId,
+              reviewScope: item.reviewScope, verificationStatus: item.verificationStatus,
+            })),
+        };
+      } finally {
+        db.close();
+      }
+    });
+    const latestAssistant = await page.locator(".entity-chat-message.is-assistant").last().innerText().catch(() => "");
+    throw new Error(
+      "Finance & News browser acceptance did not reach its published task event. "
+      + "Persisted task tree: " + JSON.stringify(taskTree)
+      + " Latest assistant message: " + latestAssistant.slice(0, 1_200)
+      + " Original wait error: " + (error instanceof Error ? error.message : String(error)),
+    );
+  }
   const financeAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Finance & News research report/i });
   await financeAssistantMessage.waitFor({ state: "visible" });
@@ -305,15 +439,26 @@ try {
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
   assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
-  assert.ok(financeDispatch?.events.some((event) =>
-    event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
-  "Data Scout collects Finance & News evidence as its own graph step.");
-  assert.ok(financeDispatch?.events.some((event) =>
-    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-risk-audit" && event.agentId === "risk-auditor"),
-  "Risk Auditor validates Finance & News source metadata as a dependent graph step.");
-  assert.ok(financeDispatch?.events.some((event) =>
-    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-synthesis" && event.agentId === "commander"),
-  "Commander synthesizes the report only after the Risk Auditor step.");
+  const financeScoutEvent = financeDispatch?.events.find((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout");
+  const financeRiskEvent = financeDispatch?.events.find((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-risk-audit" && event.agentId === "risk-auditor");
+  const financeCommanderEvent = financeDispatch?.events.find((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-synthesis" && event.agentId === "commander");
+  assert.ok(financeScoutEvent, "Data Scout collects Finance & News evidence as its own graph step.");
+  assert.ok(financeRiskEvent, "Risk Auditor validates Finance & News source metadata as a dependent graph step.");
+  assert.ok(financeCommanderEvent, "Commander synthesizes the report only after the Risk Auditor step.");
+  assert.equal(financeDispatch.children.length, 2, "Commander delegates exactly two bounded direct specialist child tasks.");
+  assert.ok(financeDispatch.children.some((child) =>
+    child.taskId === financeScoutEvent.taskId && child.parentTaskId === financeDispatch.taskId),
+  "Data Scout's step is persisted under its own direct child-task identity.");
+  assert.ok(financeDispatch.children.some((child) =>
+    child.taskId === financeRiskEvent.taskId && child.parentTaskId === financeDispatch.taskId),
+  "Risk Auditor's step is persisted under a distinct direct child-task identity.");
+  assert.notEqual(financeScoutEvent.taskId, financeRiskEvent.taskId,
+    "Data Scout and Risk Auditor must have separate task identities.");
+  assert.equal(financeCommanderEvent.taskId, financeDispatch.taskId,
+    "Commander retains ownership of the parent task and synthesis step.");
 
   // UX Intelligence reviews explicit first-party observations without
   // claiming live-site inspection or accessibility conformance.
@@ -323,6 +468,7 @@ try {
     .fill("Review the UX of this product flow: A user opens the dashboard, selects a data source, grants read-only access, waits for a long-running research task, and returns to the same chat. Assess clarity, consent, accessibility, error recovery, loading states, and mobile navigation.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const uxTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(uxTrace);
   await uxTrace.getByText(/UX Intelligence prepared the six-dimension observation index/i).waitFor({ state: "visible" });
   const uxAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /First-party experience review/i });
@@ -341,6 +487,7 @@ try {
     .fill("Show my recent task history.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const historyTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(historyTrace);
   await historyTrace.getByText(/Task history report is ready for the originating conversation/i).waitFor({ state: "visible" });
   const historyAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Recent Entity Core activity/i });
@@ -372,6 +519,7 @@ try {
     .fill("Summarize the attached meeting notes and identify unresolved risks.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const documentTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(documentTrace);
   await documentTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   // Wait until the user-facing request has fully left its submit callback before simulating a browser crash.
   await page.waitForFunction(() => {
@@ -387,7 +535,7 @@ try {
 
   const interruptedDocument = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -467,7 +615,7 @@ try {
   });
   await originalDocumentMessage.waitFor({ state: "visible", timeout: 30_000 });
   await page.waitForFunction(async (taskId) => {
-    const opening = indexedDB.open("darkfinmo-entity-memory", 3);
+    const opening = indexedDB.open("darkfinmo-entity-memory", 4);
     const db = await new Promise((resolve, reject) => {
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
@@ -481,7 +629,7 @@ try {
     return state?.tasks?.some((task) => task.taskId === taskId && task.status === "interrupted") ?? false;
   }, interruptedDocument.taskId, { timeout: 30_000 });
   const recoveryState = await page.evaluate(async (taskId) => {
-    const opening = indexedDB.open("darkfinmo-entity-memory", 3);
+    const opening = indexedDB.open("darkfinmo-entity-memory", 4);
     const db = await new Promise((resolve, reject) => {
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
@@ -535,6 +683,7 @@ try {
   }, interruptedDocument.taskId.slice(0, 14));
   await resumeDocumentButton.click();
   const resumedDocumentTrace = page.locator('[aria-label="Task execution trace"]');
+  await expandDisclosure(resumedDocumentTrace);
   await resumedDocumentTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const trace = document.querySelector('[aria-label="Task execution trace"]');
@@ -543,7 +692,7 @@ try {
   });
   const resumedDocument = await page.evaluate(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -606,7 +755,7 @@ try {
   );
   const duplicateTaskState = await page.evaluate(async (query) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

@@ -117,8 +117,13 @@ try {
   assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uxObservations/,
     "UX review input must request only user-supplied UX observations.");
   await taskTypeSelect.selectOption("news_research");
-  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /newsArticles/,
-    "News triage must retain its own article-capture input schema.");
+  const newsInput = assignmentForm.locator("textarea").last();
+  assert.match(await newsInput.inputValue(), /"requestType"\s*:\s*"public_news_search"/,
+    "News research must prefill the bounded manual public-search task schema.");
+  assert.match(await newsInput.getAttribute("placeholder") || "", /public_news_search/,
+    "News research must show the public-search input contract.");
+  assert.match(await newsInput.inputValue(), /Latest RBI policy/,
+    "News research must provide a usable starter query.");
 
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {
@@ -203,7 +208,8 @@ try {
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
   assert.match(chatActivity, /Recent activity/i);
   assert.match(chatActivity, /waiting-for-input/);
-  assert.match(chatActivity, /Task .*waiting-for-input/);
+  assert.doesNotMatch(codingResponse, /Task [a-f0-9]{8,} · waiting-for-input/i,
+    "Internal task IDs remain in task history, not repeated beside the answer.");
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core chat");
@@ -237,8 +243,9 @@ try {
     "Render service skill must disclose its connection and resource-selection prerequisite.");
   assert.match(entityText, /Select both GitHub and Render resources/i,
     "Connected-app comparison must disclose that both read-only resources are required.");
-  assert.match(entityText, /11 Handlers Registered/i,
+  assert.match(entityText, /12 Handlers Registered/i,
     "The rendered skill registry must report its actual registered handler count.");
+
   assert.doesNotMatch(entityText, /Handler unavailable/i,
     "Every rendered skill must map to a registered handler.");
   assert.match(entityText, /Connected app comparison/);

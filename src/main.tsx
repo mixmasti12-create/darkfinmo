@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { createRoot } from "react-dom/client";
 import { BreadcrumbTitle } from "./breadcrumb-title";
 import { GlobalSearchFields } from "./global-search";
@@ -9,36 +10,73 @@ import { AccountPanel } from "./account-panel";
 import { AccountWatchlist } from "./account-watchlist";
 
 const Connections = lazy(() =>
-  import("./connections").then((module) => ({ default: module.Connections })),
+  loadWorkspaceChunk("Connections", () => import("./connections").then((module) => ({ default: module.Connections }))),
 );
 
 const DataStudio = lazy(() =>
-  import("./data-studio").then((module) => ({ default: module.DataStudio })),
+  loadWorkspaceChunk("Data Studio", () => import("./data-studio").then((module) => ({ default: module.DataStudio }))),
 );
 const MLWorkbench = lazy(() =>
-  import("./ml-workbench").then((module) => ({ default: module.MLWorkbench })),
+  loadWorkspaceChunk("ML Workbench", () => import("./ml-workbench").then((module) => ({ default: module.MLWorkbench }))),
 );
 const EntityCoreHome = lazy(() =>
-  import("./entity-core-home").then((module) => ({ default: module.EntityCoreHome })),
+  loadWorkspaceChunk("Entity Core", () => import("./entity-core-home").then((module) => ({ default: module.EntityCoreHome }))),
 );
 const ScientistLab = lazy(() =>
-  import("./scientist-lab").then((module) => ({ default: module.ScientistLab })),
+  loadWorkspaceChunk("Scientist Lab", () => import("./scientist-lab").then((module) => ({ default: module.ScientistLab }))),
 );
 const ResearchDesk = lazy(() =>
-  import("./research-desk").then((module) => ({ default: module.ResearchDesk })),
+  loadWorkspaceChunk("Research Desk", () => import("./research-desk").then((module) => ({ default: module.ResearchDesk }))),
 );
 const MarketHistoryPanel = lazy(() =>
-  import("./market-history-panel").then((module) => ({ default: module.MarketHistoryPanel })),
+  loadWorkspaceChunk("Stock Intelligence", () => import("./market-history-panel").then((module) => ({ default: module.MarketHistoryPanel }))),
 );
 const TradingIntelligence = lazy(() =>
-  import("./trading-intelligence").then((module) => ({ default: module.TradingIntelligence })),
+  loadWorkspaceChunk("Forecast Intelligence", () => import("./trading-intelligence").then((module) => ({ default: module.TradingIntelligence }))),
 );
 const DataRecoveryConsole = lazy(() =>
-  import("./data-recovery-console").then((module) => ({ default: module.DataRecoveryConsole })),
+  loadWorkspaceChunk("Data Recovery Core", () => import("./data-recovery-console").then((module) => ({ default: module.DataRecoveryConsole }))),
 );
 const MissionControl = lazy(() =>
-  import("./mission-control").then((module) => ({ default: module.MissionControl })),
+  loadWorkspaceChunk("Mission Control", () => import("./mission-control").then((module) => ({ default: module.MissionControl }))),
 );
+
+const WORKSPACE_CHUNK_TIMEOUT_MS = 60_000;
+
+function loadWorkspaceChunk<T>(label: string, importer: () => Promise<T>): Promise<T> {
+  return runWithTimeout(importer, {
+    timeoutMs: WORKSPACE_CHUNK_TIMEOUT_MS,
+    errorMessage: `Loading ${label} took longer than 60 seconds. Check your connection and reload the page.`,
+  });
+}
+
+class WorkspaceChunkErrorBoundary extends Component<
+  { label: string; children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: unknown): { error: Error } {
+    return {
+      error: error instanceof Error ? error : new Error("The workspace module failed to load."),
+    };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="notice" role="alert">
+          <strong>Unable to load {this.props.label}.</strong>
+          <p>{this.state.error.message}</p>
+          <button type="button" className="btn" onClick={() => window.location.reload()}>
+            Reload page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function LazyWorkspaceGate({ page, label, children }: {
   page: string;
@@ -60,9 +98,11 @@ function LazyWorkspaceGate({ page, label, children }: {
   }
 
   return (
-    <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading {label}…</div>}>
-      {children}
-    </Suspense>
+    <WorkspaceChunkErrorBoundary label={label}>
+      <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading {label}…</div>}>
+        {children}
+      </Suspense>
+    </WorkspaceChunkErrorBoundary>
   );
 }
 

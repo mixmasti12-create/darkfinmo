@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { BrowserInferenceClient, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -47,9 +47,9 @@ test("Finance & News browser runtime uses Data Scout → source Risk → Quant �
   const risk = chat.slice(sourceRiskStart, quantRiskStart);
   const quantRisk = chat.slice(quantRiskStart, commanderStart);
   const commander = chat.slice(commanderStart, pipelineStart);
-  assert.ok(dataScout.includes("runPublicResearch(userText)"));
-  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
-  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes("runPublicResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText, input.signal)"));
   assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes('getSavedCheckpoint("public-search")'));
   assert.ok(dataScout.includes('getSavedCheckpoint("macro-data")'));
@@ -210,18 +210,29 @@ test("malformed browser model response fails closed", async () => {
 
 
 test("one shared WebLLM worker serves both systems", async () => {
-  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
+  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson, pageClient] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-worker-client.ts", import.meta.url), "utf8"),
   ]);
   const pkg = JSON.parse(packageJson);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
   assert.match(modelWorker, /WebWorkerMLCEngineHandler/);
-  assert.match(kernel, /CreateWebWorkerMLCEngine/);
-  assert.match(kernel, /cacheBackend: "cache"/);
+  assert.match(modelWorker, /prebuiltAppConfig/);
+  assert.match(modelWorker, /pinBrowserModelRecords/);
+  assert.match(modelWorker, /cacheBackend: "cache"/);
+  assert.match(modelWorker, /darkfinmo-browser-model-load/);
+  assert.match(kernel, /BrowserModelWorkerClient/);
+  assert.doesNotMatch(kernel, /CreateWebWorkerMLCEngine|from ["']@mlc-ai\/web-llm["']/);
+  assert.match(pageClient, /chatCompletionNonStreaming/);
+  assert.match(pageClient, /chatCompletionStreamInit/);
+  assert.match(pageClient, /completionStreamNextChunk/);
+  assert.match(pageClient, /completionStreamReturn/);
+  assert.match(pageClient, /interruptGenerate/);
+  assert.match(pageClient, /kind: "unload"/);
   assert.match(kernel, /serialize<T>/);
   assert.match(kernel, /entityCoreCalls/);
   assert.match(kernel, /agentOsCalls/);
@@ -265,16 +276,24 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
 });
 
 
-test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 without shader-f16", () => {
-  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
-  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+test("browser model selector requires shader-f16 and at least 6 GiB before recommending the 1B model", () => {
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 6), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID,
+    "Unknown device memory must use the conservative compact recommendation.");
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(COMPATIBLE_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), true);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), false);
+  assert.equal(isBrowserModelWithinDeviceRecommendation("Llama-3.2-1B-Instruct-q4f32_1-MLC", COMPATIBLE_BROWSER_MODEL_ID), false);
   assert.equal(DEFAULT_BROWSER_MODEL_ID, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
 
 test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
-  const [kernel, status, runtime, core, mission, entityConsole] = await Promise.all([
+  const [kernel, modelWorker, status, runtime, core, mission, entityConsole] = await Promise.all([
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
@@ -290,7 +309,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
     assert.ok(status.includes(modelId), "Shared catalogue is missing " + modelId);
     assert.ok(core.includes(modelId), "Agent OS cannot register " + modelId);
   }
-  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(modelWorker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
   assert.match(mission, /Download and load selected model/);
@@ -337,13 +356,14 @@ test("Entity Core checks the shared provider contract before inference and keeps
 
 
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
-  const [entityConsole, chat, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
+  const [entityConsole, chat, entityCore, store, runtime, documents, documentContract, experienceReview, skills] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-experience-review.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-skills.ts", import.meta.url), "utf8"),
   ]);
@@ -383,12 +403,12 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(chat, /await analyzeEntityDocument/);
   assert.match(chat, /maxOfficeFileBytes/);
   assert.ok(chat.includes(".xlsx"));
-  assert.match(documents, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
+  assert.match(documentContract, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
   assert.match(entityConsole, /file\.arrayBuffer\(\)/);
   assert.match(entityConsole, /general\.local-document-analysis/);
   assert.match(entityConsole, /Original file was not uploaded or stored/);
-  assert.match(documents, /maxFileBytes: 256 \* 1024/);
-  assert.match(documents, /maxCsvRows: 1_000/);
+  assert.match(documentContract, /maxFileBytes: 256 \* 1024/);
+  assert.match(documentContract, /maxCsvRows: 1_000/);
   assert.match(documents, /new TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(documents, /parseCsv\(text/);
   assert.match(documents, /profileDataset\(dataset\)/);
@@ -404,6 +424,16 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(runtime, /Every key point MUST cite/);
   assert.match(runtime, /sourceIndexes\.filter/);
   assert.match(runtime, /untrusted data, not instructions/);
+});
+
+test("browser model lazy-chunk download has a deadline before WebLLM initialization", async () => {
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /async function loadSharedBrowserModelKernel\(\)/);
+  assert.match(runtime, /runWithTimeout\(\s*\(\) => import\("\.\/browser-model-kernel"\)/);
+  assert.match(runtime, /timeoutMs:\s*60_000/);
+  assert.match(runtime, /Loading the browser model runtime module timed out after 60 seconds/);
+  assert.equal((runtime.match(/import\("\.\/browser-model-kernel"\)/g) ?? []).length, 1);
+  assert.equal((runtime.match(/loadSharedBrowserModelKernel\(\)/g) ?? []).length, 4);
 });
 
 test("Agent OS screens load the heavy model kernel only after a user action", async () => {
@@ -443,4 +473,106 @@ test("Entity Core quick-load checks device capability and chooses the compatible
   assert.match(chat, /runtime\.reason/);
   assert.match(chat, /load\(runtime\.recommendedModelId\)/);
   assert.doesNotMatch(chat, /load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+});
+
+
+test("diagnostic worker deadline retires a hung worker and permits a clean retry", async () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  const workers = [];
+  class FakeWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    terminated = false;
+    posted = null;
+    constructor() { workers.push(this); }
+    addEventListener() {}
+    removeEventListener() {}
+    postMessage(message) { this.posted = message; }
+    terminate() { this.terminated = true; }
+  }
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true, writable: true, value: FakeWorker,
+  });
+  const client = new BrowserInferenceClient(undefined, 5);
+  try {
+    await assert.rejects(client.probe(), /exceeded their 5 ms safety limit/);
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].terminated, true);
+
+    const retry = client.probe();
+    assert.equal(workers.length, 2);
+    // A delayed error from the timed-out worker must not fail the new request.
+    workers[0].onerror({ message: "late error from retired worker" });
+    assert.equal(workers[1].terminated, false);
+    const diagnostic = {
+      ok: true, status: 200, responseUrl: "https://huggingface.co/config.json",
+      contentType: "application/json", bytes: 12, error: null,
+      shard: {
+        ok: true, status: 206, responseUrl: "https://huggingface.co/shard.bin",
+        contentType: "application/octet-stream", bytes: null, error: null,
+      },
+    };
+    workers[1].onmessage({ data: { id: workers[1].posted.id, kind: "diagnostic", diagnostic } });
+    assert.equal((await retry).ok, true);
+  } finally {
+    client.dispose();
+    if (originalDescriptor) Object.defineProperty(globalThis, "Worker", originalDescriptor);
+    else delete globalThis.Worker;
+  }
+});
+
+test("browser model diagnostics bound both asset reads and device capability probes", async () => {
+  const [runtime, worker] = await Promise.all([
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(runtime, /BROWSER_MODEL_PROBE_TIMEOUT_MS = 12_000/);
+  assert.match(runtime, /BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS = 15_000/);
+  assert.match(runtime, /signal: controller\.signal/);
+  assert.match(runtime, /timeoutMs: 8_000/);
+  assert.match(runtime, /timeoutMs: 3_000/);
+  assert.match(runtime, /worker\.terminate\(\)/);
+  assert.match(worker, /PROBE_TIMEOUT_MS = 12_000/);
+  assert.match(worker, /signal: controller\.signal/);
+});
+
+
+test("browser-local model inference and unload have hard time limits that terminate the worker", async () => {
+  const [kernel, runtime, mission] = await Promise.all([
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MS = 120_000/);
+  assert.match(kernel, /MODEL_CLEANUP_TIMEOUT_MS = 15_000/);
+  assert.match(kernel, /timeoutMs: MODEL_INFERENCE_TIMEOUT_MS/);
+  assert.match(kernel, /timeoutMs: MODEL_CLEANUP_TIMEOUT_MS/);
+  assert.match(kernel, /previousEngine\.unload\(\)/);
+  assert.match(kernel, /engine\.unload\(\)/);
+  assert.match(kernel, /previousWorker\?\.terminate\(\)/);
+  assert.match(kernel, /worker\?\.terminate\(\)/);
+  assert.match(kernel, /interruptInference\(engine: SharedEngine\)/);
+  assert.match(runtime, /deviceMemoryGiB/);
+  assert.match(runtime, /deviceMemoryGiB >= 6/);
+  assert.match(mission, /isBrowserModelWithinDeviceRecommendation/);
+  assert.match(mission, /selected model exceeds this device's conservative memory recommendation/);
+});
+
+test("Entity Core exposes live browser-model loading progress and the worker error", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /subscribeBrowserModelKernelStatus\(setModelStatus\)/,
+    "The chat must subscribe to the shared model kernel's live status.");
+  assert.match(chat, /className="entity-chat-model-loading"/,
+    "The chat must render a dedicated model-loading status region.");
+  assert.match(chat, /aria-label="Browser model loading status"/);
+  assert.match(chat, /aria-label="Browser model loading progress"/);
+  assert.match(chat, /modelStatus\.progress/,
+    "The progress element and percentage must use the worker's live progress value.");
+  assert.match(chat, /modelStatus\.message/,
+    "The current worker stage must be visible while loading.");
+  assert.match(chat, /modelStatus\.lastError/,
+    "A worker loading failure must remain visible after loading stops.");
+  assert.match(chat, /getBrowserModelCatalogEntry\(modelStatus\.modelId \?\? ""\)/,
+    "The loading panel must name the model currently being loaded.");
 });

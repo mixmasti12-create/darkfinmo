@@ -1,3 +1,5 @@
+import { buildCommanderMissionReadiness } from "./tool-adapters.mjs";
+
 const TASK_STATUSES = Object.freeze(["queued", "running", "waiting_children", "completed", "failed", "blocked", "cancelled"]);
 const VERIFICATION_STATUSES = Object.freeze(["pending", "passed", "failed"]);
 const RUN_STATUSES = Object.freeze(["running", "completed", "failed", "recovered"]);
@@ -194,15 +196,172 @@ function fail(code, message, statusCode = 400) {
   return error;
 }
 
+const OPERATIONAL_EVIDENCE_LIMIT = 200;
+const OPERATIONAL_RECEIPT_LIMIT = 200;
+const OPERATIONAL_RISK_TASK_LIMIT = 50;
+const OPERATIONAL_TOOL_INVOCATION_LIMIT = 200;
+
+function buildInvocationBoundOutcomeSample(core, missions, registeredAgents, missionLimit) {
+  const stateByAgent = new Map(registeredAgents.map(agent => [agent.agentId, {
+    missionIds: new Set(),
+    completedDeliverableCount: 0,
+    invocationBoundRiskVerifiedDeliverableCount: 0,
+    staleEvidenceDeliverableCount: 0,
+    riskReviewTaskCount: 0,
+    completedRiskReviewTaskCount: 0,
+    riskVerifierToolInvocationCount: 0,
+    riskReviewPassedReceiptCount: 0,
+    riskReviewFailedReceiptCount: 0,
+  }]));
+  const missionReadinessStatusCounts = {};
+  let evidenceSampleMayBeTruncated = false;
+  let receiptSampleMayBeTruncated = false;
+  let riskTaskSampleMayBeTruncated = false;
+  let riskInvocationSampleMayBeTruncated = false;
+
+  for (const mission of missions) {
+    const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+    const evidence = core.listEvidence(mission.missionId, OPERATIONAL_EVIDENCE_LIMIT);
+    const verificationReceipts = core.listTaskVerificationReceipts({
+      missionId: mission.missionId,
+      limit: OPERATIONAL_RECEIPT_LIMIT,
+    });
+    const riskTasks = tasks.filter(task => task.agentId === "risk-auditor");
+    const sampledRiskTasks = riskTasks.slice(-OPERATIONAL_RISK_TASK_LIMIT);
+    const invocationLists = sampledRiskTasks.map(task => core.listToolInvocations({
+      taskId: task.taskId,
+      limit: OPERATIONAL_TOOL_INVOCATION_LIMIT,
+    }));
+    const toolInvocations = invocationLists.flat();
+
+    evidenceSampleMayBeTruncated ||= evidence.length >= OPERATIONAL_EVIDENCE_LIMIT;
+    receiptSampleMayBeTruncated ||= verificationReceipts.length >= OPERATIONAL_RECEIPT_LIMIT;
+    riskTaskSampleMayBeTruncated ||= riskTasks.length > OPERATIONAL_RISK_TASK_LIMIT;
+    riskInvocationSampleMayBeTruncated ||= invocationLists.some(rows => rows.length >= OPERATIONAL_TOOL_INVOCATION_LIMIT);
+
+    const readiness = buildCommanderMissionReadiness({
+      ...mission,
+      staleEvidenceCount: evidence.filter(item => item.freshness?.status === "stale").length,
+    }, {
+      artifacts: core.listArtifacts(mission.missionId),
+      evidence,
+      verificationReceipts,
+      toolInvocations,
+      criticalVetoOpen: core.hasCriticalVeto(mission.missionId),
+    });
+    missionReadinessStatusCounts[readiness.status] = (missionReadinessStatusCounts[readiness.status] ?? 0) + 1;
+
+    for (const task of tasks) {
+      const agent = stateByAgent.get(task.agentId);
+      if (!agent) continue;
+      agent.missionIds.add(mission.missionId);
+      if (task.agentId === "risk-auditor") {
+        agent.riskReviewTaskCount += 1;
+        if (task.status === "completed") agent.completedRiskReviewTaskCount += 1;
+      } else if (task.status === "completed") {
+        agent.completedDeliverableCount += 1;
+      }
+    }
+
+    for (const [agentId, count] of Object.entries(readiness.verifiedDeliverableCountsByAgent ?? {})) {
+      const agent = stateByAgent.get(agentId);
+      if (agent) agent.invocationBoundRiskVerifiedDeliverableCount += count;
+    }
+    for (const [agentId, count] of Object.entries(readiness.staleEvidenceDeliverableCountsByAgent ?? {})) {
+      const agent = stateByAgent.get(agentId);
+      if (agent) agent.staleEvidenceDeliverableCount += count;
+    }
+
+    const riskMetrics = stateByAgent.get("risk-auditor");
+    if (riskMetrics) {
+      riskMetrics.riskReviewPassedReceiptCount += verificationReceipts.filter(receipt =>
+        receipt.reviewerAgentId === "risk-auditor" && receipt.passed === true).length;
+      riskMetrics.riskReviewFailedReceiptCount += verificationReceipts.filter(receipt =>
+        receipt.reviewerAgentId === "risk-auditor" && receipt.passed === false).length;
+      riskMetrics.riskVerifierToolInvocationCount += toolInvocations.filter(invocation =>
+        invocation.agentId === "risk-auditor"
+        && invocation.toolId === "risk.artifact.verify"
+        && invocation.status === "succeeded").length;
+    }
+  }
+
+  const sourceSampleMayBeTruncated = evidenceSampleMayBeTruncated
+    || receiptSampleMayBeTruncated
+    || riskTaskSampleMayBeTruncated
+    || riskInvocationSampleMayBeTruncated;
+  const missionSampleMayBeTruncated = missions.length >= missionLimit;
+  const sampleMayBeTruncated = sourceSampleMayBeTruncated || missionSampleMayBeTruncated;
+
+  return {
+    schemaVersion: 1,
+    runtime: "node-agent-os",
+    scope: "finance_only",
+    method: "exact_invocation_bound_risk_receipt_and_mission_closeout",
+    sampledMissionCount: missions.length,
+    missionReadinessStatusCounts,
+    sampling: {
+      missionLimit,
+      evidenceRecordLimitPerMission: OPERATIONAL_EVIDENCE_LIMIT,
+      verificationReceiptLimitPerMission: OPERATIONAL_RECEIPT_LIMIT,
+      riskReviewTaskLimitPerMission: OPERATIONAL_RISK_TASK_LIMIT,
+      toolInvocationLimitPerRiskTask: OPERATIONAL_TOOL_INVOCATION_LIMIT,
+      missionSampleMayBeTruncated,
+      evidenceSampleMayBeTruncated,
+      receiptSampleMayBeTruncated,
+      riskTaskSampleMayBeTruncated,
+      riskInvocationSampleMayBeTruncated,
+      sampleMayBeTruncated,
+    },
+    agentMetrics: registeredAgents.map(agent => {
+      const metrics = stateByAgent.get(agent.agentId);
+      return {
+        agentId: agent.agentId,
+        displayName: agent.displayName,
+        role: agent.role,
+        sampledMissionCount: metrics.missionIds.size,
+        completedDeliverableCount: metrics.completedDeliverableCount,
+        invocationBoundRiskVerifiedDeliverableCount: metrics.invocationBoundRiskVerifiedDeliverableCount,
+        unverifiedCompletedDeliverableCount: Math.max(
+          0,
+          metrics.completedDeliverableCount - metrics.invocationBoundRiskVerifiedDeliverableCount,
+        ),
+        staleEvidenceDeliverableCount: metrics.staleEvidenceDeliverableCount,
+        invocationBoundRiskVerificationRatio: ratio(
+          metrics.invocationBoundRiskVerifiedDeliverableCount,
+          metrics.completedDeliverableCount,
+        ),
+        riskReviewTaskCount: metrics.riskReviewTaskCount,
+        completedRiskReviewTaskCount: metrics.completedRiskReviewTaskCount,
+        riskReviewTaskCompletionRatio: ratio(
+          metrics.completedRiskReviewTaskCount,
+          metrics.riskReviewTaskCount,
+        ),
+        riskVerifierToolInvocationCount: metrics.riskVerifierToolInvocationCount,
+        riskReviewPassedReceiptCount: metrics.riskReviewPassedReceiptCount,
+        riskReviewFailedReceiptCount: metrics.riskReviewFailedReceiptCount,
+        riskReviewReceiptPassRatio: ratio(
+          metrics.riskReviewPassedReceiptCount,
+          metrics.riskReviewPassedReceiptCount + metrics.riskReviewFailedReceiptCount,
+        ),
+        sampleMayBeTruncated,
+      };
+    }),
+    interpretation: "These Node Agent OS indicators distinguish completed non-Risk deliverables from deliverables with an exact invocation-bound Risk receipt accepted by the read-only Commander closeout verifier. A passed receipt proves the recorded artifact/reviewer lineage and required checks, not publisher authenticity, claim truth, source independence, investment merit or model quality. Risk review task completion, verifier tool invocation and passed receipt counts are separate measures. Samples are bounded and may be incomplete when a cap is reached. Browser Agent OS and Entity Core maintain separate ledgers and require separate runtime-specific reporting.",
+  };
+}
+
 /**
+
  * Produces a bounded, metadata-only performance report from source-owned Node
  * Agent OS records. This is a recent-sample view, not an all-time KPI ledger.
  */
 export function createAgentPerformanceReporter(options = {}) {
   const core = options.core;
   if (!core || typeof core.listAgents !== "function" || typeof core.listMissions !== "function"
-      || typeof core.listRuns !== "function" || typeof core.listToolInvocations !== "function") {
-    throw new Error("Agent performance reporting requires the persistent Agent OS core.");
+      || typeof core.listRuns !== "function" || typeof core.listToolInvocations !== "function"
+      || typeof core.listArtifacts !== "function" || typeof core.listEvidence !== "function"
+      || typeof core.listTaskVerificationReceipts !== "function" || typeof core.hasCriticalVeto !== "function") {
+    throw new Error("Agent performance reporting requires the persistent Agent OS core and its source-owned Risk/evidence records.");
   }
   const now = options.now ?? (() => new Date());
   const missionLimit = 100;
@@ -219,6 +378,9 @@ export function createAgentPerformanceReporter(options = {}) {
 
     const missions = core.listMissions(missionLimit);
     const sampledTasks = missions.flatMap(mission => Array.isArray(mission.tasks) ? mission.tasks : []);
+    const operationalOutcomeSample = buildInvocationBoundOutcomeSample(
+      core, missions, registeredAgents, missionLimit,
+    );
     const agents = (requestedAgentId
       ? registeredAgents.filter(agent => agent.agentId === requestedAgentId)
       : registeredAgents).map(agent => {
@@ -283,10 +445,15 @@ export function createAgentPerformanceReporter(options = {}) {
         allTimeTotals: false,
       },
       agents,
+      operationalOutcomeSample: {
+        ...operationalOutcomeSample,
+        agentMetrics: operationalOutcomeSample.agentMetrics
+          .filter(item => !requestedAgentId || item.agentId === requestedAgentId),
+      },
       learningImpact: buildLearningImpactReport(core, {
         missions, registeredAgents, requestedAgentId, now: now(), missionLimit,
       }),
-      interpretation: "Ratios use only the bounded records shown in this report. They are operational indicators, not employee-equivalent evaluations, model-quality measures or financial-performance claims. Task completion is separate from independent verification.",
+      interpretation: "Ratios use only the bounded records shown in this report. They are operational indicators, not employee-equivalent evaluations, model-quality measures or financial-performance claims. Task completion, task-level verification status and exact invocation-bound Risk verification are separate measures.",
     };
   }
 

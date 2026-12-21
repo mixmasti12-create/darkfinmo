@@ -15,6 +15,30 @@ export function createEntityCoreAgentStateAdapters(options: {
   makeId?: (prefix: string) => string;
   getCurrentAccountId?: () => string | null | PromiseLike<string | null>;
 }): {
+  specialistRuntime: {
+    specialists: {
+      load(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      listActive(input: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+      reserveSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      persistBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      reserveToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      recordRiskReview(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      disableBinding(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      retire(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      retireSpecialist(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+    memory: {
+      read(input: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+      append(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      purge(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+    workspaces: {
+      load(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      append(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+      purge(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+  };
   memory: {
     read(input: {
       agentId: EntityCoreAgentId;
@@ -76,7 +100,11 @@ export function createEntityCoreAgentStateAdapters(options: {
       reviewerAgentId: "risk-auditor";
       reviewedAgentId: EntityCoreAgentId;
       reviewedStepId: string;
-      reviewScope?: "source-provenance" | "quantitative-output-integrity";
+      /** Exact reviewed sibling task identity when Risk validates a Data Scout child task. */
+      reviewedTaskId?: string;
+      reviewedTraceId?: string;
+      reviewedExecutionRunId?: string;
+      reviewScope?: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity" | "connected-system-report-integrity";
       reviewedOutput: Record<string, unknown>;
       reviewSummary: string;
       reviewChecks?: Array<{

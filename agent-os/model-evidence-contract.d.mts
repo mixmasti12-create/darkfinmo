@@ -54,6 +54,11 @@ export type ModelEvidenceProjection = Readonly<{
   recordedAt: string;
 }>;
 export function normalizeModelTaskComplexity(value: unknown): ModelEvidenceComplexity;
+export function isModelEvidenceTaskAssignment(
+  sourceRuntime: "node-agent-os" | "browser-agent-os",
+  agentId: string,
+  taskType: string,
+): boolean;
 export function createModelEvidenceProjection(input: {
   sourceRuntime: ModelEvidenceSourceRuntime;
   task: ModelEvidenceTask;

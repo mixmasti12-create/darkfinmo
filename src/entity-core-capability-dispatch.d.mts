@@ -22,6 +22,7 @@ export interface EntityCoreCapabilityTaskOutcome {
   sourceProvenanceStatus?: "passed";
   quantitativeReviewMaterial?: unknown;
   quantitativeSynthesis?: unknown;
+  financeReportUxReview?: unknown;
 }
 
 export type EntityCoreCapabilityHandler = (
@@ -48,6 +49,17 @@ export function createEntityCoreCapabilityDispatchPlan(
   input: EntityCoreCapabilityDispatchInput,
   now?: Date,
 ): UniversalEntityExecutionPlan;
+
+export interface EntityCoreFinanceNewsChildDispatchPlans {
+  parentPlan: UniversalEntityExecutionPlan;
+  dataScoutPlan: UniversalEntityExecutionPlan;
+  riskAuditorPlan: UniversalEntityExecutionPlan;
+  agentDispatchPlan: UniversalEntityExecutionPlan;
+}
+
+export function createEntityCoreFinanceNewsChildDispatchPlans(
+  parentPlan: UniversalEntityExecutionPlan,
+): EntityCoreFinanceNewsChildDispatchPlans | null;
 
 export function createEntityCoreCapabilityExecutor(
   options: EntityCoreCapabilityExecutorOptions,

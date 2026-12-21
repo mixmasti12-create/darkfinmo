@@ -16,6 +16,7 @@ export type EntityCoreSkillId =
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "general.first-party-experience-review"
+  | "general.evolution-review"
   | "finance-news.direct-research"
   | "finance-news.commander-handoff";
 
@@ -27,6 +28,7 @@ export type EntityCoreSkillHandlerId =
   | "buildLocalResearchBrief"
   | "renderTaskLedger"
   | "reviewFirstPartyUX"
+  | "reviewEvolution"
   | "readGithubRepository"
   | "inspectRenderService"
   | "readConnectedApps";
@@ -183,13 +185,24 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     dataBoundary: "User-entered text only, 20–5,000 characters; Risk Auditor recomputes report integrity from an ephemeral observation shared only for this task. No live-site inspection, telemetry, screenshots, WCAG conformance or usability testing.",
   },
   {
+    skillId: "general.evolution-review",
+    name: "Post-task Evolution review",
+    domain: "general",
+    description: "Run an owner-initiated post-mortem on an eligible terminal Entity Core task or fully completed delegated Finance mission. Evolution Agent proposes evidence-linked improvements; Commander diagnoses and Risk Auditor independently reviews each proposal. Every proposal remains advisory and requires explicit owner review.",
+    capabilityId: "general.evolution-review",
+    handlerId: "reviewEvolution",
+    requiredExecutorIds: ["entity-core-evolution-review"],
+    approvalGate: "commander-human-review",
+    dataBoundary: "Owner action only; user-loaded browser-local Model Centre; one existing task and its linked evidence; no follow-up task creation, recurring scheduling, permission change, code/deployment change, trade or model-weight update.",
+  },
+  {
     skillId: "finance-news.direct-research",
     name: "Finance & News direct research",
     domain: "finance-news",
     description: "Resolve an instrument, search public sources, retrieve enabled permitted market data and return one source-linked report directly in Entity Core. Experimental scenario distributions are not represented as validated predictions.",
     capabilityId: "finance-news.direct-research",
     handlerId: "submitEntityTask",
-    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis","entity-core-finance-news-commander-risk-audit","entity-core-finance-news-publish"],
+    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis","entity-core-finance-news-ux-review","entity-core-finance-news-commander-risk-audit","entity-core-finance-news-publish"],
     approvalGate: "user-action",
     dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no trade execution, broker-order submission, raw-data redistribution or automatic specialist dispatch.",
   },
@@ -234,10 +247,12 @@ export const ENTITY_CORE_APPLICATION_EXECUTOR_IDS: readonly string[] = Object.fr
   "entity-core-task-history",
   "entity-core-ux-review",
   "entity-core-ux-review-risk-audit",
+  "entity-core-evolution-review",
   "entity-core-finance-news",
   "entity-core-finance-news-quant",
   "entity-core-finance-news-risk-audit",
   "entity-core-finance-news-synthesis",
+  "entity-core-finance-news-ux-review",
   "entity-core-finance-news-commander-risk-audit",
   "entity-core-finance-news-publish",
 ]);

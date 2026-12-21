@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
-import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort, isModelEvidenceTaskAssignment, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 4;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -23,6 +24,33 @@ const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a
 const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const MAX_TASK_DELEGATION_DEPTH = 2;
 const MAX_CHILD_TASKS_PER_PARENT = 3;
+const DEFAULT_TASK_TYPES_BY_AGENT = Object.freeze({
+  commander: "mission_planning",
+  "data-scout": "finance_research",
+  "quant-strategist": "finance_calculation",
+  "risk-auditor": "risk_review",
+  "ux-intelligence": "ux_audit",
+  // Evolution reviews are advisory and are not ordinary queued execution tasks.
+  "evolution-agent": "learning-review",
+});
+
+function resolveScheduledTaskType(agentId) {
+  if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) {
+    throw fail("business_capability_assignment_denied",
+      "Recurring schedules may target only executable finance specialists; Commander coordinates and Evolution remains advisory.", 403);
+  }
+  const taskType = DEFAULT_TASK_TYPES_BY_AGENT[agentId];
+  const assignment = taskType ? resolveBusinessCapabilityTaskAssignment({
+    runtime: "node-agent-os",
+    workUnitType: taskType,
+    agentId,
+  }) : { allowed: false, reasonCode: "work_unit_not_supported", executionMode: "disabled" };
+  if (!assignment.allowed || assignment.executionMode === "advisory" || assignment.executionMode === "disabled") {
+    throw fail("business_capability_assignment_denied",
+      "The recurring schedule was rejected by the Business Capability Layer (" + assignment.reasonCode + ").", 403);
+  }
+  return taskType;
+}
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -271,6 +299,7 @@ export function createAgentOS(options = {}) {
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
     ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
+    ["ux.news.consume_verified_scout", "Consume Risk-reviewed Data Scout research", "Build a bounded finance-news brief only from an exact Data Scout child task with a passing invocation-bound Risk receipt.", "finance.research", "finance"],
     ["ux.observation.review", "UX observation review", "Triage owner-supplied financial-product UX observations against a fixed checklist; records local evidence and never inspects live pages or telemetry.", "ux.observations.readonly", "website"],
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
@@ -292,7 +321,7 @@ export function createAgentOS(options = {}) {
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
-    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "ux-intelligence": ["news.source.triage", "ux.news.consume_verified_scout", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "evolution-agent": ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
@@ -628,14 +657,7 @@ export function createAgentOS(options = {}) {
       throw fail("agent_not_found", "The requested model evidence agent was not found.", 404);
     }
     const taskType = clean(input.taskType, 80, "task_type");
-    const taskTypesByAgent = {
-      commander: ["mission_planning"],
-      "data-scout": ["finance_research", "news_research", "company_research"],
-      "quant-strategist": ["finance_calculation", "scenario_analysis"],
-      "risk-auditor": ["risk_review"],
-      "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
-    };
-    if (!taskTypesByAgent[agentId]?.includes(taskType)) {
+    if (!isModelEvidenceTaskAssignment("node-agent-os", agentId, taskType)) {
       throw fail("invalid_task_profile", "Task type is not registered for the selected Node Agent OS role.");
     }
     const complexity = input.complexity ?? "unclassified";
@@ -1399,7 +1421,18 @@ export function createAgentOS(options = {}) {
     }
 
     const objective = clean(input.objective, 500, "objective");
-    const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
+    const taskType = clean(input.taskType ?? DEFAULT_TASK_TYPES_BY_AGENT[targetAgentId] ?? "analysis", 64, "task_type");
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "node-agent-os",
+      workUnitType: taskType,
+      agentId: targetAgentId,
+    });
+    if (!businessAssignment.allowed
+      || businessAssignment.executionMode === "advisory"
+      || businessAssignment.executionMode === "disabled") {
+      throw fail("business_capability_assignment_denied",
+        "Node Agent OS refused to queue this task because the Business Capability Layer mapping is missing, mismatched or advisory-only (" + businessAssignment.reasonCode + ").", 403);
+    }
     const complexity = input.complexity == null || input.complexity === "" || input.complexity === "unclassified" ? null : input.complexity;
     if (complexity !== null && !["routine", "standard", "complex"].includes(complexity)) {
       throw fail("invalid_task_complexity", "Task complexity must be routine, standard or complex.");
@@ -1421,6 +1454,43 @@ export function createAgentOS(options = {}) {
           throw fail("handoff_task_conflict", "This Node handoff dispatch key is already bound to a different task contract.", 409);
         }
         return task;
+      }
+    }
+    if (parentTaskId) {
+      const parentTask = taskRow(parentTaskId);
+      if (parentTask.agent_id === "ux-intelligence" && parentTask.task_type === "news_research") {
+        if (targetAgentId === "data-scout" && taskType === "finance_research") {
+          const query = typeof parsedTaskInput.query === "string" ? parsedTaskInput.query.trim() : "";
+          if (!query || query.length > 240) {
+            throw fail("news_research_query_required", "UX Intelligence must provide one bounded finance-news research query for its Data Scout child.", 400);
+          }
+          const existingScout = db.prepare(
+            "SELECT task_id FROM agent_tasks WHERE parent_task_id=? AND agent_id='data-scout' AND task_type='finance_research' LIMIT 1",
+          ).get(parentTaskId);
+          if (existingScout) {
+            throw fail("news_research_scout_already_assigned", "This UX news-research task already has a Data Scout child; inspect and recover that exact child.", 409);
+          }
+        } else if (targetAgentId === "risk-auditor" && taskType === "risk_review") {
+          const targetTaskId = typeof parsedTaskInput.targetTaskId === "string" ? parsedTaskInput.targetTaskId : "";
+          if (!/^[A-Za-z0-9_-]{1,100}$/.test(targetTaskId)) {
+            throw fail("news_research_risk_target_required", "The Risk Auditor child must reference the exact Data Scout child task.", 400);
+          }
+          const targetTask = taskRow(targetTaskId);
+          if (targetTask.parent_task_id !== parentTaskId || targetTask.mission_id !== missionId
+            || targetTask.agent_id !== "data-scout" || targetTask.task_type !== "finance_research"
+            || targetTask.status !== "completed" || targetTask.verification_status !== "pending"
+            || !/^sha256:[a-f0-9]{64}$/.test(targetTask.output_hash ?? "")) {
+            throw fail("news_research_risk_target_not_reviewable", "The Risk Auditor child can review only the exact completed, pending-verification Data Scout sibling deliverable.", 409);
+          }
+          const existingRisk = db.prepare(
+            "SELECT task_id FROM agent_tasks WHERE parent_task_id=? AND agent_id='risk-auditor' AND task_type='risk_review' AND json_extract(input_json,'$.targetTaskId')=? LIMIT 1",
+          ).get(parentTaskId, targetTaskId);
+          if (existingRisk) {
+            throw fail("news_research_risk_already_assigned", "This Data Scout child already has a Risk Auditor sibling; inspect and recover that exact review task.", 409);
+          }
+        } else {
+          throw fail("news_research_child_role_invalid", "A UX news-research parent may delegate only one Data Scout research child and its exact Risk Auditor review child.", 403);
+        }
       }
     }
     const taskId = id("tsk");
@@ -1466,6 +1536,25 @@ export function createAgentOS(options = {}) {
     const queuedTask = parseTask(taskRow(taskId));
     return handoffMessage ? { ...queuedTask, handoffMessageId: handoffMessage.messageId } : queuedTask;
   }
+  function delegatedReviewTargetTaskIds(reviewerTaskId, missionId, parentTaskId) {
+    return db.prepare(
+      "SELECT target.task_id FROM task_verification_receipts receipt "
+      + "JOIN agent_tasks target ON target.task_id=receipt.target_task_id "
+      + "WHERE receipt.reviewer_task_id=? AND receipt.mission_id=? AND receipt.passed=1 "
+      + "AND target.parent_task_id=? AND target.agent_id='data-scout' "
+      + "AND target.task_type='finance_research' AND target.status='completed' "
+      + "AND target.verification_status='passed' ORDER BY receipt.created_at,target.task_id",
+    ).all(reviewerTaskId, missionId, parentTaskId).map(row => row.task_id);
+  }
+  function delegatedChildSatisfied(child, parentTaskId) {
+    if (child.status !== "completed") return false;
+    const parent = taskRow(parentTaskId);
+    if (parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+      && child.agent_id === "risk-auditor" && child.task_type === "risk_review") {
+      return delegatedReviewTargetTaskIds(child.task_id, child.mission_id, parentTaskId).length === 1;
+    }
+    return child.verification_status === "passed";
+  }
   function listChildTasks(parentTaskId, requestedByAgentId) {
     const viewerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
     const parent = taskRow(clean(parentTaskId, 100, "parent_task_id"));
@@ -1494,6 +1583,9 @@ export function createAgentOS(options = {}) {
         verificationStatus: row.verification_status, outputHash: row.output_hash,
         attempts: row.attempts, createdAt: row.created_at, updatedAt: row.updated_at,
         completedAt: row.completed_at, verifiedArtifact,
+        ...(row.agent_id === "risk-auditor" && row.task_type === "risk_review"
+          ? { reviewedTargetTaskIds: delegatedReviewTargetTaskIds(row.task_id, row.mission_id, parent.task_id) }
+          : {}),
       };
     });
   }
@@ -1636,7 +1728,7 @@ export function createAgentOS(options = {}) {
         };
       }
 
-      const pending = children.filter(child => child.status !== "completed" || child.verification_status !== "passed");
+      const pending = children.filter(child => !delegatedChildSatisfied(child, taskId));
       if (pending.length) {
         interruptOpenToolInvocations(runId, now, "task_yielded_for_children");
         db.prepare("UPDATE agent_tasks SET status='waiting_children',lease_until=NULL,updated_at=? WHERE task_id=?")
@@ -1675,9 +1767,9 @@ export function createAgentOS(options = {}) {
       const task = taskRow(taskId);
       if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can complete this task.", 403);
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
-      const children = db.prepare("SELECT task_id,status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(taskId);
-      if (children.some(child => child.status !== "completed" || child.verification_status !== "passed")) {
-        throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is completed and independently verified.", 409);
+      const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(taskId);
+      if (children.some(child => !delegatedChildSatisfied(child, taskId))) {
+        throw fail("child_tasks_unverified", "A parent task cannot complete until each delegated specialist is complete and each required Risk-review child records a passed receipt for its exact Data Scout sibling.", 409);
       }
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
@@ -1691,6 +1783,24 @@ export function createAgentOS(options = {}) {
       db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
         .run(artifactId, task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id, artifactId }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children"
+          && parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+          && !hasCriticalVeto(task.mission_id)) {
+          db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
+            .run(now, parent.task_id);
+          db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'")
+            .run(now, task.mission_id);
+          writeTrace({
+            missionId: task.mission_id, taskId: parent.task_id, agentId,
+            eventType: "task.parent_requeued_after_child_completion",
+            summary: "A delegated child completed; its parent was requeued to inspect the result and determine the next governed step. Parent completion remains blocked by any missing Risk receipt.",
+            details: { parentTaskId: parent.task_id, childTaskId: taskId, childAgentId: agentId },
+            createdAt: now,
+          });
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
@@ -1922,8 +2032,8 @@ export function createAgentOS(options = {}) {
         if (!input.passed && parent.status === "waiting_children") {
           blockParentForChildFailure(task.parent_task_id, taskRow(taskId), reviewerAgentId, reason, now);
         } else if (input.passed && parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
-          const children = db.prepare("SELECT status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
-          if (children.length > 0 && children.every(child => child.status === "completed" && child.verification_status === "passed")) {
+          const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
+          if (children.length > 0 && children.every(child => delegatedChildSatisfied(child, parent.task_id))) {
             db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
               .run(now, parent.task_id);
             db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'").run(now, task.mission_id);
@@ -2508,6 +2618,9 @@ export function createAgentOS(options = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     const target = agentRow(agentId);
     if (target.status === "paused") throw fail("agent_paused", "Cannot schedule work for a paused agent.", 409);
+    // Scheduling is another task-intake boundary: only role-owned executable
+    // specialist work may be persisted as a recurring trigger.
+    resolveScheduledTaskType(agentId);
     const objective = clean(input.objective, 500, "objective");
     const intervalSeconds = Number(input.intervalSeconds);
     if (!Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 86400) throw fail("invalid_interval", "Schedules must repeat every 60 to 86,400 seconds.");
@@ -2545,12 +2658,15 @@ export function createAgentOS(options = {}) {
       const due = db.prepare("SELECT * FROM agent_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at LIMIT 20").all(now);
       const created = [];
       for (const schedule of due) {
+        // Recheck ownership at tick time as persisted schedules may outlive a
+        // deployment or be changed by a legacy writer outside createSchedule.
+        const taskType = resolveScheduledTaskType(schedule.agent_id);
         const missionId = id("mis"), taskId = id("tsk");
         const objective = schedule.objective;
         db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
           .run(missionId, objective, AGENT_OS_SCOPE, "running", 3, "commander", now, now);
         db.prepare("INSERT INTO agent_tasks(task_id,mission_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-          .run(taskId, missionId, schedule.agent_id, "commander", "scheduled_mission", objective, "queued", 3, "{}", now, now);
+          .run(taskId, missionId, schedule.agent_id, "commander", taskType, objective, "queued", 3, "{}", now, now);
         const nextRun = new Date(new Date(now).getTime() + schedule.interval_seconds * 1000).toISOString();
         db.prepare("UPDATE agent_schedules SET next_run_at=?,last_mission_id=?,updated_at=? WHERE schedule_id=?")
           .run(nextRun, missionId, now, schedule.schedule_id);
@@ -2637,6 +2753,90 @@ export function createAgentOS(options = {}) {
     const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
     return db.prepare("SELECT * FROM task_verification_receipts" + where + " ORDER BY created_at DESC,verification_id ASC LIMIT ?")
       .all(...values, limit).map(parseTaskVerificationReceipt);
+  }
+  function listTaskBenchmarkRecords(input = {}) {
+    const requestedByAgentId = clean(input.requestedByAgentId ?? "commander", 80, "requested_by_agent_id");
+    hasPermission(requestedByAgentId, "models.manage");
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const filters = [
+      "json_extract(input_json,'$.taskPurpose')='model_task_benchmark'",
+      "status='completed'",
+    ];
+    const values = [];
+    if (input.agentId != null && input.agentId !== "") {
+      filters.push("agent_id=?");
+      values.push(clean(input.agentId, 80, "agent_id"));
+    }
+    if (input.taskType != null && input.taskType !== "") {
+      filters.push("task_type=?");
+      values.push(clean(input.taskType, 80, "task_type"));
+    }
+    if (input.complexity != null && input.complexity !== "") {
+      filters.push("COALESCE(complexity,'unclassified')=?");
+      values.push(clean(input.complexity, 24, "complexity"));
+    }
+    if (input.suiteId != null && input.suiteId !== "") {
+      filters.push("json_extract(input_json,'$.benchmarkSuiteId')=?");
+      values.push(clean(input.suiteId, 180, "benchmark_suite_id"));
+    }
+    const taskRows = db.prepare(
+      "SELECT * FROM agent_tasks WHERE " + filters.join(" AND ")
+        + " ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
+    ).all(...values, limit);
+    return taskRows.map(taskRowValue => {
+      const task = parseTask(taskRowValue);
+      const artifactRow = db.prepare(
+        "SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?",
+      ).get(task.taskId, task.missionId);
+      const artifact = artifactRow ? {
+        artifactId: artifactRow.artifact_id,
+        missionId: artifactRow.mission_id,
+        taskId: artifactRow.task_id,
+        artifactType: artifactRow.artifact_type,
+        content: json(artifactRow.content_json) ?? {},
+        contentHash: artifactRow.content_hash,
+        createdAt: artifactRow.created_at,
+      } : null;
+      const verificationRows = db.prepare(
+        "SELECT * FROM task_verification_receipts WHERE target_task_id=? ORDER BY created_at DESC,verification_id ASC LIMIT 10",
+      ).all(task.taskId);
+      const verificationRecords = verificationRows.map(verificationRow => {
+        const verification = parseTaskVerificationReceipt(verificationRow);
+        const reviewerTaskRow = db.prepare(
+          "SELECT * FROM agent_tasks WHERE task_id=? AND mission_id=?",
+        ).get(verification.reviewerTaskId, task.missionId);
+        const reviewerTask = reviewerTaskRow ? parseTask(reviewerTaskRow) : null;
+        const reviewerArtifactRow = reviewerTask ? db.prepare(
+          "SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?",
+        ).get(reviewerTask.taskId, task.missionId) : null;
+        const reviewerArtifact = reviewerArtifactRow ? {
+          artifactId: reviewerArtifactRow.artifact_id,
+          missionId: reviewerArtifactRow.mission_id,
+          taskId: reviewerArtifactRow.task_id,
+          artifactType: reviewerArtifactRow.artifact_type,
+          content: json(reviewerArtifactRow.content_json) ?? {},
+          contentHash: reviewerArtifactRow.content_hash,
+          createdAt: reviewerArtifactRow.created_at,
+        } : null;
+        const invocationRow = db.prepare(
+          "SELECT * FROM agent_tool_invocations WHERE invocation_id=?",
+        ).get(verification.reviewerInvocationId);
+        const reviewerInvocation = invocationRow ? parseToolInvocation(invocationRow) : null;
+        const toolResults = Array.isArray(reviewerArtifact?.content?.toolResults)
+          ? reviewerArtifact.content.toolResults.filter(item =>
+              item?.toolId === "risk.artifact.verify"
+              && item.toolInvocationId === verification.reviewerInvocationId)
+          : [];
+        return {
+          verification,
+          reviewerTask,
+          reviewerArtifact,
+          reviewerInvocation,
+          reviewerToolResults: toolResults,
+        };
+      });
+      return { task, artifact, verificationRecords };
+    });
   }
   function recordQuantCalculation(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
@@ -2956,7 +3156,7 @@ export function createAgentOS(options = {}) {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence, recordEvidenceClaimDisposition, listEvidenceClaimDispositions,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory, listWorkspace, readWorkspace, writeWorkspace,
-    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, listTaskBenchmarkRecords, getSnapshot,
     close() { db.close(); },
   };
 }

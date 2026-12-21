@@ -9,6 +9,9 @@ const articleHtml = [
   "<!doctype html><html><head>",
   "<title>Public research article</title>",
   '<meta name="description" content="A readable public research summary.">',
+  '<meta name="author" content="Jane Doe">',
+  '<meta property="article:author" content="Research Desk">',
+  '<meta name="publisher" content="Example Publishing Group">',
   '<meta property="article:published_time" content="2026-11-20">',
   '<link rel="canonical" href="https://publisher.example/article">',
   "</head><body><nav>Navigation links that should be removed</nav>",
@@ -24,6 +27,9 @@ test("extracts page title, description, date, headings and readable text while r
   assert.equal(result.title, "Public research article");
   assert.equal(result.description, "A readable public research summary.");
   assert.equal(result.publishedAt, "2026-11-20");
+  assert.deepEqual(result.publisherDeclaredAuthors, ["Jane Doe", "Research Desk"]);
+  assert.equal(result.publisherDeclaredName, "Example Publishing Group");
+  assert.equal(result.publisherAttributionStatus, "self_declared_unverified");
   assert.equal(result.canonicalUrl, "https://publisher.example/article");
   assert.equal(result.canonicalUrlTarget, "https://publisher.example/article");
   assert.equal(result.canonicalUrlDeclared, true);
@@ -35,6 +41,33 @@ test("extracts page title, description, date, headings and readable text while r
   assert.equal(result.wordCount > 20, true);
   assert.equal(result.retrievedAt, "2026-11-29T09:00:00.000Z");
   assert.equal(result.status, "extracted_unverified_public_page");
+});
+
+test("deduplicates and bounds publisher-declared byline metadata", () => {
+  const html = articleHtml
+    + '<meta name="author" content="jane doe">'
+    + '<meta name="author" content="Third Author">'
+    + '<meta name="author" content="Fourth Author">'
+    + '<meta name="author" content="Fifth Author">'
+    + '<meta name="author" content="Sixth Author">'
+    + '<meta name="author" content="Seventh Author">';
+  const result = extractReadablePage(html, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
+  assert.deepEqual(result.publisherDeclaredAuthors, [
+    "Jane Doe", "Research Desk", "Third Author", "Fourth Author", "Fifth Author",
+  ]);
+  assert.equal(result.publisherDeclaredAuthors.length, 5);
+  assert.ok(result.publisherDeclaredAuthors.every(author => author.length <= 180));
+});
+
+test("does not infer author or publisher identity when page metadata is absent", () => {
+  const html = articleHtml
+    .replace('<meta name="author" content="Jane Doe">', "")
+    .replace('<meta property="article:author" content="Research Desk">', "")
+    .replace('<meta name="publisher" content="Example Publishing Group">', "");
+  const result = extractReadablePage(html, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
+  assert.deepEqual(result.publisherDeclaredAuthors, []);
+  assert.equal(result.publisherDeclaredName, null);
+  assert.equal(result.publisherAttributionStatus, "not_reported");
 });
 
 test("distinguishes an explicitly declared but unusable canonical URL from no declaration", () => {

@@ -1014,3 +1014,149 @@ test("Entity Core v4 keeps omitted or invalid cohort complexity unclassified ins
   assert.equal(invocationReadCount, 0,
     "Unclassified requests must not read or aggregate routine task invocation evidence.");
 });
+
+
+function recoveryTaskRow(status = "running") {
+  return {
+    task_id: taskId,
+    client_task_id: "task_client_123",
+    trace_id: "trace_client_123",
+    conversation_id: "conversation_123",
+    source_surface: "entity_core_web",
+    capability_id: "general.public-web-research",
+    objective: "Recover the state of a bounded public research task.",
+    status,
+    version: 7,
+    event_sequence: 4,
+    checkpoint_sequence: 1,
+    execution_policy: "foreground_user_initiated",
+    complexity: "standard",
+    assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+    summary: "The task was interrupted while collecting public sources.",
+    created_at: "2026-12-10T10:00:00.000Z",
+    updated_at: "2026-12-10T10:05:00.000Z",
+  };
+}
+
+function recoveryEventRow() {
+  return {
+    event_id: uuid(20), task_id: taskId, sequence: 4,
+    event_type: "task_progress", from_status: "running", to_status: "running",
+    source_surface: "entity_core_web", actor_type: "agent", actor_id: "data-scout",
+    summary: "Saved a bounded research progress event.",
+    details_json: { completedStep: "collect-public-sources" },
+    created_at: "2026-12-10T10:05:00.000Z",
+  };
+}
+
+function recoveryCheckpointRow() {
+  return {
+    checkpoint_id: uuid(21), task_id: taskId, sequence: 1,
+    source_surface: "entity_core_web", source_sequence: 1,
+    agent_id: "data-scout", step_id: "collect-public-sources",
+    phase: "progress", progress: 40,
+    state_json: { acceptedSourceCount: 2, nextCursor: "page-3" },
+    created_at: "2026-12-10T10:04:00.000Z",
+  };
+}
+
+test("read-only recovery bundle joins canonical task, events and checkpoints for one authenticated account", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "get_entity_core_task") return { data: [recoveryTaskRow("interrupted")] };
+      if (name === "list_entity_core_task_events") return { data: [recoveryEventRow()] };
+      if (name === "list_entity_core_task_checkpoints") return { data: [recoveryCheckpointRow()] };
+      throw new Error("Unexpected write or execution RPC: " + name);
+    },
+  });
+
+  const bundle = await adapter.readRecoveryBundle(taskId, {
+    accountId: userId,
+    eventLimit: 1,
+    checkpointLimit: 1,
+  });
+  assert.equal(bundle.status, "recovery_bundle");
+  assert.equal(bundle.accountId, userId);
+  assert.equal(bundle.task.taskId, taskId);
+  assert.equal(bundle.task.status, "interrupted");
+  assert.equal(bundle.events[0].sequence, 4);
+  assert.equal(bundle.checkpoints[0].stepId, "collect-public-sources");
+  assert.equal(bundle.eventsMayBeTruncated, true);
+  assert.equal(bundle.checkpointsMayBeTruncated, true);
+  assert.equal(bundle.resumeDisposition, "owner_review_required");
+  assert.equal(bundle.resumeRequiresExplicitOwnerAction, true);
+  assert.equal(bundle.automaticExecutionStarted, false);
+  assert.equal(bundle.executionClaimAcquired, false);
+  assert.equal(bundle.privateWorkspaceIncluded, false);
+  assert.equal(bundle.privateMemoryIncluded, false);
+  assert.equal(bundle.attachmentsIncluded, false);
+  assert.deepEqual(calls.map(item => item.name), [
+    "get_entity_core_task",
+    "list_entity_core_task_events",
+    "list_entity_core_task_checkpoints",
+  ]);
+  assert.equal(calls.some(item => /claim|resume|execute|write|update|save/i.test(item.name)), false);
+  assert.equal(calls[1].args.p_limit, 1);
+  assert.equal(calls[2].args.p_limit, 1);
+});
+
+test("terminal recovery bundles are review-only and never imply that a completed task can resume", async () => {
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async name => {
+      if (name === "get_entity_core_task") return { data: [recoveryTaskRow("completed")] };
+      if (name === "list_entity_core_task_events") return { data: [] };
+      if (name === "list_entity_core_task_checkpoints") return { data: [] };
+      throw new Error("Unexpected RPC: " + name);
+    },
+  });
+  const bundle = await adapter.readRecoveryBundle(taskId);
+  assert.equal(bundle.status, "recovery_bundle");
+  assert.equal(bundle.resumeDisposition, "terminal_review_only");
+  assert.equal(bundle.resumeRequiresExplicitOwnerAction, true);
+  assert.equal(bundle.automaticExecutionStarted, false);
+  assert.equal(bundle.executionClaimAcquired, false);
+  assert.equal(bundle.eventsMayBeTruncated, false);
+  assert.equal(bundle.checkpointsMayBeTruncated, false);
+});
+
+test("recovery bundle aborts if the authenticated owner changes between canonical task and event reads", async () => {
+  const accounts = [userId, userId, otherUserId, otherUserId];
+  let sessionReads = 0;
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(accounts[sessionReads++] ?? otherUserId),
+    rpc: async name => {
+      calls.push(name);
+      if (name === "get_entity_core_task") return { data: [recoveryTaskRow()] };
+      if (name === "list_entity_core_task_events") return { data: [recoveryEventRow()] };
+      if (name === "list_entity_core_task_checkpoints") return { data: [recoveryCheckpointRow()] };
+      throw new Error("Unexpected RPC: " + name);
+    },
+  });
+  await assert.rejects(adapter.readRecoveryBundle(taskId), /account changed while reading canonical task events/);
+  assert.deepEqual(calls, ["get_entity_core_task", "list_entity_core_task_events"]);
+});
+
+test("recovery bundle is unavailable when signed out or when the canonical ledger migration is missing", async () => {
+  const signedOut = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => ({ data: { session: null, user: null } }),
+    rpc: async () => { throw new Error("Recovery RPC must not run while signed out."); },
+  });
+  assert.deepEqual(await signedOut.readRecoveryBundle(taskId), {
+    status: "unavailable", reason: "signed_out",
+  });
+
+  const missing = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => ({
+      error: { code: "PGRST202", message: "Could not find the function in schema cache." },
+    }),
+  });
+  assert.deepEqual(await missing.readRecoveryBundle(taskId), {
+    status: "unavailable", reason: "migration_not_installed",
+  });
+});

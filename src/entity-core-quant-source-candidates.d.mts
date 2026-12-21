@@ -18,8 +18,11 @@ export interface EntityCoreQuantSourceDateLineage {
   retrievalTimestamp: string | null;
   retrievalTimestampStatus: EntityCoreSourceDateStatus;
   reportingPeriodKeys: string[];
-  eventDate: null;
-  eventDateStatus: "not_extracted";
+  eventDate: string | null;
+  /** Legacy receipts may omit the explicit event-date evidence fields. */
+  eventDateStatus: "reported_unverified" | "not_extracted" | "ambiguous" | "unparseable";
+  eventDateBasis?: "explicit_event_phrase" | null;
+  eventDateEvidenceHash?: string | null;
   sourceRightsStatus: "not_assessed";
 }
 
@@ -35,6 +38,9 @@ export interface EntityCoreQuantSourceCandidate {
   sourcePageCanonicalUrl: string | null;
   sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
+  contextMode?: "previous_sentence_same_paragraph";
+  contextSentenceHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;
@@ -52,10 +58,41 @@ export interface EntityCoreQuantSourceCandidate {
 export type EntityCoreQuantSourceComparisonGroupStatus =
   | "single_source" | "values_agree" | "values_conflict" | "within_source_conflict";
 
+export type EntityCoreClaimAssessmentStatus =
+  | "single_source_only"
+  | "matching_values_unverified"
+  | "conflicting_values"
+  | "conflicting_values_within_source";
+
+export interface EntityCoreClaimAssessment {
+  version: 1;
+  status: EntityCoreClaimAssessmentStatus;
+  valueComparisonStatus: EntityCoreQuantSourceComparisonGroupStatus;
+  corroborationStatus: "not_assessed";
+  publisherAuthenticityStatus: "not_assessed";
+  documentAuthorshipStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  claimTruthStatus: "not_assessed";
+  contentReuseRightsStatus: "not_assessed";
+  chronologyInterpretation: "publication_and_event_dates_source_reported_unverified_retrieval_timestamp_recorded";
+  uncertaintyReasons: string[];
+}
+
+export interface EntityCoreRegisteredDomainIdentity {
+  category: "publisher" | "official";
+  canonicalName: string;
+  domain: string;
+  identityGroup: string;
+}
+
 export interface EntityCoreQuantSourceComparisonSource {
   sourceUrl: string;
   host: string;
+  /** Optional for compatibility with comparison receipts created before registry enrichment. */
+  registeredDomainIdentity?: EntityCoreRegisteredDomainIdentity | null;
   candidateIds: string[];
+  /** Original captured-source indexes used by these candidates; joined to the Risk-verified date-lineage manifest. */
+  sourceIndices?: number[];
   normalizedValues: number[];
 }
 
@@ -68,13 +105,25 @@ export interface EntityCoreQuantSourceComparisonGroup {
   candidateCount: number;
   sourceCount: number;
   distinctHostCount: number;
+  /** Count of canonical names present in the curated hostname identity registry, not independent publishers. */
+  registeredIdentityCount?: number;
+  registeredIdentities?: EntityCoreRegisteredDomainIdentity[];
+  unregisteredHostCount?: number;
   values: number[];
   sources: EntityCoreQuantSourceComparisonSource[];
   status: EntityCoreQuantSourceComparisonGroupStatus;
+  /** Structured evidence state; observed value agreement is not corroboration. */
+  claimAssessment?: EntityCoreClaimAssessment;
 }
 
 export interface EntityCoreQuantSourceComparison {
   version: 1;
+  /** Present on comparisons enriched with the current finance-source hostname registry. */
+  identityRegistryVersion?: 1;
+  /** Present when comparison sources link back to the Risk-verified sourceDateLineage manifest. */
+  captureLineageVersion?: 1;
+  /** Present when each comparison scope carries a Risk-recomputable claim assessment. */
+  claimAssessmentVersion?: 1;
   status: "not_available" | EntityCoreQuantSourceComparisonGroupStatus | "multiple_scopes";
   candidateCount: number;
   coverageLimited: boolean;
@@ -119,6 +168,9 @@ export interface EntityCoreQuantSourceSensitivity {
   sourcePageCanonicalUrl: string | null;
   sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
+  contextMode?: "previous_sentence_same_paragraph";
+  contextSentenceHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
+import { createBrowserModelLoaderAttestation } from "../src/browser-agent-os/model-artifact-identity.mjs";
+import { getBrowserModelIntegrityFiles } from "../src/browser-model-artifact-manifest.ts";
 import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
@@ -19,6 +21,19 @@ const schema = {
   properties: { summary: { type: "string" } },
   required: ["summary"],
 };
+
+async function createTestModelAttestation(modelId) {
+  const files = getBrowserModelIntegrityFiles(modelId).map((file) => ({
+    path: file.path,
+    cacheName: file.cacheName,
+    algorithm: file.algorithm,
+    expected: file.expected,
+    size: file.size,
+    actualGitBlobSha1: file.algorithm === "git-sha1" ? file.expected : null,
+    actualSha256: file.algorithm === "sha256" ? file.expected : null,
+  }));
+  return createBrowserModelLoaderAttestation(modelId, files, "2026-12-12T12:00:00.000Z");
+}
 
 function browserProvider(calls = {}) {
   return createBrowserWebLLMProvider({
@@ -97,6 +112,8 @@ test("browser-local Model Centre persists only invocation hashes and bounded met
   assert.equal(result.invocationRecorded, true);
   assert.equal(result.invocationId, records[0].invocationId);
   assert.equal(result.invocationOutputHash, records[0].outputHash);
+  assert.equal(result.invocationModelDigest, null);
+  assert.equal(result.invocationModelIdentityStatus, "unattested");
   assert.match(result.invocationOutputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(records.length, 1);
   const record = records[0];
@@ -104,6 +121,8 @@ test("browser-local Model Centre persists only invocation hashes and bounded met
   assert.equal(record.providerId, BROWSER_WEBLLM_PROVIDER_ID);
   assert.equal(record.providerKind, "browser_webllm");
   assert.equal(record.modelId, "qwen3.5-0.5b");
+  assert.equal(record.modelIdentityStatus, "unattested");
+  assert.equal(record.modelArtifactIdentity, null);
   assert.equal(record.executionLocation, "browser");
   assert.equal(record.taskId, "entity-task-private");
   assert.equal(record.stepId, "chat-response");
@@ -842,4 +861,240 @@ test("Entity Core opens the conversation with a resumable interrupted task after
   assert.ok(chat.includes("listEntityChatConversations().catch(() => initialRows)"), "conversation history must be refreshed after task recovery");
   assert.ok(chat.includes("if (recoveredState) applyEntityState(recoveredState)"), "React task state must be hydrated from the same recovered snapshot used for conversation selection");
   assert.ok(chat.includes('task.status === "interrupted"'));
+});
+
+test("Entity Core Model Centre preserves the inference-time attestation and returns its verified digest", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const attestation = await createTestModelAttestation(modelId);
+  const records = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({
+      loaded: true,
+      modelId,
+      modelAttestation: attestation,
+      cloudFallbackEnabled: false,
+    }),
+    generate: async () => ({
+      content: JSON.stringify({ summary: "verified result" }),
+      modelId,
+      modelAttestation: attestation,
+      inferenceTimeMs: 30,
+    }),
+    generateStreaming: async (_messages, _options, onPartialText) => {
+      const content = JSON.stringify({ summary: "verified stream" });
+      onPartialText(content);
+      return { content, modelId, modelAttestation: attestation, inferenceTimeMs: 31 };
+    },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { records.push(record); return true; },
+  });
+
+  const result = await centre.generate(messages, {
+    agentId: "quant-strategist",
+    sourceTaskId: "entity-task-attested",
+    sourceStepId: "quant-benchmark",
+    sourceExecutionRunId: "entity-run-attested",
+    sourceAccountId: "11111111-1111-4111-8111-111111111111",
+    promptTemplateId: "entity-core.quant.prompt.v1",
+    inputContractId: "entity-core.quant.input.v1",
+    outputContractId: "entity-core.quant.output.v1",
+    safetyDisposition: "requires_review",
+  });
+  assert.equal(result.invocationRecorded, true);
+  assert.equal(result.invocationModelIdentityStatus, "verified");
+  assert.equal(result.invocationModelDigest, attestation.modelDigest);
+  assert.equal(records[0].modelIdentityStatus, "verified");
+  assert.equal(records[0].modelAttestation.modelDigest, attestation.modelDigest);
+  assert.equal(Object.hasOwn(result, "modelAttestation"), false,
+    "the one-shot loader proof must not leak into downstream model output");
+
+  const streamed = await centre.generateStreaming(messages, {
+    agentId: "risk-auditor",
+    sourceTaskId: "entity-task-attested",
+    sourceStepId: "quant-risk-review",
+    sourceExecutionRunId: "entity-run-attested",
+    sourceAccountId: "11111111-1111-4111-8111-111111111111",
+    promptTemplateId: "entity-core.quant.risk.prompt.v1",
+    inputContractId: "entity-core.quant.risk.input.v1",
+    outputContractId: "entity-core.quant.risk.output.v1",
+    safetyDisposition: "requires_review",
+  }, () => {});
+  assert.equal(streamed.invocationModelIdentityStatus, "verified");
+  assert.equal(streamed.invocationModelDigest, attestation.modelDigest);
+  assert.equal(records.length, 2);
+});
+
+test("Entity Core Model Centre refuses to persist a tampered loader attestation", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const attestation = await createTestModelAttestation(modelId);
+  const tampered = { ...attestation, modelDigest: "sha256:" + "0".repeat(64) };
+  const records = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId, modelAttestation: attestation, cloudFallbackEnabled: false }),
+    generate: async () => ({ content: JSON.stringify({ summary: "tampered result" }), modelId, modelAttestation: tampered }),
+    generateStreaming: async () => ({ content: JSON.stringify({ summary: "tampered stream" }), modelId, modelAttestation: tampered }),
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { records.push(record); return true; },
+  });
+  const result = await centre.generate(messages, { agentId: "quant-strategist" });
+  assert.equal(result.content.includes("tampered result"), true,
+    "provenance failure does not corrupt an otherwise successful local inference result");
+  assert.equal(result.invocationRecorded, false);
+  assert.equal(records.length, 0);
+});
+
+test("Entity Core store independently verifies one-shot proof and persists only the compact identity summary", async () => {
+  const source = await readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8");
+  assert.match(source, /verifyBrowserModelLoaderAttestation\(input\.modelAttestation, modelId\)/);
+  assert.match(source, /input\.modelArtifactIdentity != null/);
+  assert.match(source, /modelArtifactIdentity,\s*\.\.\.\(taskId/);
+  const normalizeStart = source.indexOf("async function normalizeModelInvocation");
+  const normalizeEnd = source.indexOf("\nexport async function recordEntityModelInvocation", normalizeStart);
+  assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
+  const normalizer = source.slice(normalizeStart, normalizeEnd);
+  assert.match(normalizer, /modelIdentityStatus/);
+  assert.match(normalizer, /modelArtifactIdentity/);
+  assert.doesNotMatch(normalizer, /modelAttestation:\s*input\.modelAttestation/,
+    "the complete file-level attestation must not be copied into every invocation row");
+});
+
+
+
+test("owner Quant receipts bind the Risk model invocation separately from the Risk tool invocation", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /standardRiskReview\?\.\["modelInvocation"\]/);
+  assert.match(chat, /complexRiskReview\?\.\["modelInvocation"\]/);
+  assert.match(chat, /reviewerInvocationId: standardRiskModelInvocation\.invocationId/);
+  assert.match(chat, /reviewerOutputHash: standardRiskModelInvocation\.outputHash/);
+  assert.match(chat, /reviewerInvocationId: complexRiskModelInvocation\.invocationId/);
+  assert.match(chat, /reviewerOutputHash: complexRiskModelInvocation\.outputHash/);
+});
+
+import {
+  createEntityCoreDeviceCapabilityProfiler,
+  readBrowserDeviceCapabilitySnapshot,
+  ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA,
+} from "../src/entity-core-device-capability-profile.mjs";
+
+test("device capability profile records bounded observations and explicit unknowns", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => new Date("2026-12-16T12:00:00.000Z"),
+    readSnapshot: () => ({
+      source: "test-browser-adapter",
+      runtime: { applicationVersion: "1.2.3", runtimeName: "browser", runtimeVersion: "unknown" },
+      registeredCapabilities: ["entity.research.read", "entity.research.read", "../unsafe"],
+      browserFeatures: { webgpu: true, indexeddb: false },
+      permissions: { camera: "prompt", microphone: "granted", "clipboard-read": "invalid" },
+      resources: {
+        hardwareConcurrency: 4,
+        approximateDeviceMemoryGiB: 2,
+        storageQuotaBytes: 1000000,
+        storageUsageBytes: 200000,
+        gpu: "available",
+      },
+      network: { online: true, effectiveType: "4g", saveData: false },
+      runtimeHealth: { status: "healthy", probeDurationMs: 12.5, sampleCount: 3 },
+    }),
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.schema, ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA);
+  assert.equal(profile.capturedAt, "2026-12-16T12:00:00.000Z");
+  assert.deepEqual(profile.capabilities.registered, ["entity.research.read"]);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, 2);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.confidence, "approximate");
+  assert.equal(profile.capabilities.permissions.camera.value, "prompt");
+  assert.equal(profile.capabilities.permissions["clipboard-read"].value, null);
+  assert.equal(profile.capabilities.permissions["clipboard-read"].confidence, "unknown");
+  assert.equal(profile.runtime.runtimeVersion.value, "unknown");
+  assert.equal(profile.runtime.runtimeVersion.confidence, "unknown");
+  assert.equal(profile.runtimeHealth.probeDurationMs.value, 12.5);
+});
+
+test("device profiler fails closed to unknown values when APIs are absent or malformed", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => ({
+      resources: { hardwareConcurrency: 0, approximateDeviceMemoryGiB: 1e9, storageQuotaBytes: -1, gpu: "maybe" },
+      network: { online: "yes", effectiveType: "5g" },
+      runtimeHealth: { status: "perfect", probeDurationMs: Infinity, sampleCount: -2 },
+    }),
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, null);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, null);
+  assert.equal(profile.resources.storageQuotaBytes.value, null);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.network.online.value, null);
+  assert.equal(profile.network.effectiveType.value, null);
+  assert.equal(profile.runtimeHealth.status.value, null);
+  assert.equal(profile.runtimeHealth.probeDurationMs.value, null);
+  assert.equal(profile.runtimeHealth.sampleCount.value, null);
+  assert.equal(profile.resources.gpu.confidence, "unknown");
+});
+
+test("device profiler records API failure as unknown instead of inventing a device profile", async () => {
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: async () => { throw new Error("unsupported browser API"); },
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, null);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.network.online.value, null);
+  assert.equal(profile.runtimeHealth.status.value, null);
+});
+
+test("browser capability adapter uses feature detection only and leaves unsupported APIs unknown", async () => {
+  const snapshot = await readBrowserDeviceCapabilitySnapshot({
+    navigatorObject: {
+      hardwareConcurrency: 2,
+      deviceMemory: 1,
+      onLine: true,
+      storage: { estimate: async () => ({ quota: 5000000, usage: 100000 }) },
+      connection: { effectiveType: "3g", saveData: true },
+      gpu: undefined,
+      indexedDB: {},
+    },
+    applicationVersion: "1.0.0",
+  });
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => snapshot,
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.runtime.applicationVersion.value, "1.0.0");
+  assert.equal(profile.resources.hardwareConcurrency.value, 2);
+  assert.equal(profile.resources.approximateDeviceMemoryGiB.value, 1);
+  assert.equal(profile.resources.gpu.value, null);
+  assert.equal(profile.capabilities.browserFeatures.webgpu.value, false);
+  assert.equal(profile.runtimeHealth.status.value, null);
+  assert.equal(profile.runtimeHealth.status.confidence, "unknown");
+  assert.equal(profile.network.effectiveType.value, "3g");
+  assert.equal(profile.network.saveData.value, true);
+});
+
+test("browser storage probe failure preserves independent capability observations", async () => {
+  const snapshot = await readBrowserDeviceCapabilitySnapshot({
+    navigatorObject: {
+      hardwareConcurrency: 4,
+      onLine: true,
+      storage: { estimate: async () => { throw new Error("storage estimate unavailable"); } },
+    },
+  });
+  const profiler = createEntityCoreDeviceCapabilityProfiler({
+    clock: () => "2026-12-16T12:00:00.000Z",
+    readSnapshot: () => snapshot,
+  });
+  const profile = await profiler.capture();
+  assert.equal(profile.resources.hardwareConcurrency.value, 4);
+  assert.equal(profile.resources.storageQuotaBytes.value, null);
+  assert.equal(profile.resources.storageQuotaBytes.confidence, "unknown");
+  assert.equal(profile.network.online.value, true);
+  assert.equal(profile.runtimeHealth.status.value, null);
 });

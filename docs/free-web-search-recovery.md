@@ -26,3 +26,12 @@ Research Desk includes a user-controlled workflow for finding public web pages, 
 ## Validation
 
 Automated tests cover HTML extraction, source metadata, missing publication dates, unsafe URLs, private/reserved destinations, redirect validation and limits, page size, page text insufficiency, cache timestamps, HTTP route behavior, and the no-key HTML search fallback. Browser smoke checks assert that the workflow is visible in Research Desk. Visual/mobile acceptance still requires a real browser run.
+
+
+## Provider-neutral free-source registry
+
+The server-side service accepts an optional trusted sourceAdapters registry. Each adapter has a stable ID, display name, reviewed source type, accessMode set to anonymous_public_http, requiresApiKey set to false, and a bounded run function. Supported types cover public metasearch nodes, direct public search pages, RSS/Atom feeds, and official public sources. Adapter results are normalized and URL-checked before joining the common result set.
+
+The registry is an application-code extension point, not a browser setting or user-submitted URL list. Do not construct adapters from request bodies, imported data or untrusted configuration. Authenticated sources, paid endpoints, mandatory API keys and credential-bearing adapters are rejected. The default SearXNG and DuckDuckGo HTML adapters remain in place when no registry override is supplied; the Google News RSS fallback remains separate and explicitly news-only.
+
+Each result preserves stable adapter IDs and display names. Duplicate URLs are merged while retaining adapter lineage; adapter-hit counts describe search coverage, not independent corroboration. The status endpoint reports adapter availability, attempt/success/failure timestamps and consecutive failures. Health is process-local and resets on server restart; it is diagnostic telemetry, not a persistent provider SLA or a truth score.

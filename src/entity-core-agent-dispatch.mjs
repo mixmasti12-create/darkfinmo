@@ -1,7 +1,12 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
-import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
+import {
+  ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+} from "./entity-core-quant-benchmark-contract.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
@@ -10,6 +15,7 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_accepted_ledger",
   "accepted_source_urls_present",
   "limitations_and_no_trade_boundary_preserved",
+  "ux_review_bound_to_exact_report",
 ]);
 const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
   "public_research_report_present",
@@ -191,36 +197,78 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const reviewed = priorOutputs.find((item) =>
           item?.stepId === reviewedStepId && item?.agentId === "data-scout"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
-        if (!reviewed) {
-          throw new Error("Risk Auditor completed without a matching Data Scout step output to review.");
+        const crossTaskReview = binding.executorId === "entity-core-finance-news-risk-audit"
+          && input.step.stepId === "audit-finance-evidence"
+          && userContext.entityCoreReviewedChildTask
+          && typeof userContext.entityCoreReviewedChildTask === "object"
+          && !Array.isArray(userContext.entityCoreReviewedChildTask)
+          ? userContext.entityCoreReviewedChildTask : null;
+        const reviewedOutput = reviewed?.output
+          ?? (crossTaskReview?.output && typeof crossTaskReview.output === "object"
+            && !Array.isArray(crossTaskReview.output) ? crossTaskReview.output : null);
+        const crossTaskIdentity = crossTaskReview
+          && typeof crossTaskReview.taskId === "string"
+          && typeof crossTaskReview.traceId === "string"
+          && typeof crossTaskReview.executionRunId === "string"
+          && crossTaskReview.stepId === reviewedStepId
+          ? {
+              reviewedTaskId: crossTaskReview.taskId,
+              reviewedTraceId: crossTaskReview.traceId,
+              reviewedExecutionRunId: crossTaskReview.executionRunId,
+            } : null;
+        if (!reviewedOutput || (crossTaskReview && !crossTaskIdentity)) {
+          throw new Error("Risk Auditor completed without an exact same-task dependency or verified Data Scout child-task reference.");
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        const sourceVerified = output?.taskDisposition === "completed"
-          && Boolean(reviewed)
-          && evidenceRefs.length > 0;
-        await queueVerification({
-          taskId: input.task.taskId,
-          traceId: input.task.traceId,
-          executionRunId: input.task.executionRunId,
-          reviewerAgentId: "risk-auditor",
-          reviewedAgentId: "data-scout",
-          reviewedStepId,
-          reviewScope: "source-provenance",
-          reviewedOutput: reviewed?.output ?? { summary: "The planned Data Scout output was missing.", evidenceRefs: [] },
-          reviewSummary: output.summary,
-          evidenceRefs,
-          verificationStatus: sourceVerified ? "passed" : "failed",
-        });
-        finalOutput = sourceVerified
-          ? { ...output, sourceProvenanceStatus: "passed" }
-          : {
-              ...output,
-              taskDisposition: "blocked",
-              summary: "Risk Auditor blocked Quant because the Data Scout source-provenance review did not pass.",
-              error: "Source provenance evidence was missing or the Risk review did not complete.",
-              sourceProvenanceStatus: "failed",
-            };
+        const emptyPublicResearchDisposition = capabilityId === "general.public-web-research"
+          && output?.taskDisposition === "completed"
+          && output?.sourceDisposition === "no_sources"
+          && output?.reviewedSourceCount === 0
+          && output?.acceptedSourceCount === 0
+          && output?.rejectedSourceCount === 0
+          && evidenceRefs.length === 0
+          && reviewedOutput?.sourceDisposition === "no_sources"
+          && reviewedOutput?.sourceCount === 0
+          && Array.isArray(reviewedOutput?.sources)
+          && reviewedOutput.sources.length === 0;
+        if (emptyPublicResearchDisposition) {
+          // A completed, independently reviewed empty search is an abstention,
+          // not a failed provenance check and never evidence that a claim is true.
+          // Do not create a "passed source provenance" receipt with no sources.
+          finalOutput = {
+            ...output,
+            sourceProvenanceStatus: "no_sources",
+            summary: "Risk Auditor confirmed that Data Scout returned zero usable public source leads. No publisher claim was verified; Commander must publish an explicit retrieval-only limitation report.",
+          };
+        } else {
+          const sourceVerified = output?.taskDisposition === "completed"
+            && Boolean(reviewedOutput)
+            && evidenceRefs.length > 0;
+          await queueVerification({
+            taskId: input.task.taskId,
+            traceId: input.task.traceId,
+            executionRunId: input.task.executionRunId,
+            reviewerAgentId: "risk-auditor",
+            reviewedAgentId: "data-scout",
+            reviewedStepId,
+            ...(crossTaskIdentity ?? {}),
+            reviewScope: "source-provenance",
+            reviewedOutput,
+            reviewSummary: output.summary,
+            evidenceRefs,
+            verificationStatus: sourceVerified ? "passed" : "failed",
+          });
+          finalOutput = sourceVerified
+            ? { ...output, sourceProvenanceStatus: "passed" }
+            : {
+                ...output,
+                taskDisposition: "blocked",
+                summary: "Risk Auditor blocked Quant because the Data Scout source-provenance review did not pass.",
+                error: "Source provenance evidence was missing or the Risk review did not complete.",
+                sourceProvenanceStatus: "failed",
+              };
+        }
       }
 
       const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
@@ -232,6 +280,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
+        const { reviewEntityCoreQuantitativeOutput } = await import("./entity-core-quantitative-review.mjs");
         const materialReview = reviewEntityCoreQuantitativeOutput(material);
         const chatReview = output?.quantitativeReview && typeof output.quantitativeReview === "object"
           && !Array.isArray(output.quantitativeReview) ? output.quantitativeReview : null;
@@ -339,6 +388,130 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             quantitativeReviewStatus: "passed",
           };
         }
+      }
+
+      const quantStandardBenchmarkRiskExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+        && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+        && bindings.has(ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID);
+      if (agentId === "risk-auditor" && quantStandardBenchmarkRiskExpected) {
+        const reviewedQuant = priorOutputs.find((item) =>
+          item?.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
+          && item?.agentId === "quant-strategist"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const { evaluateEntityCoreQuantStandardBenchmarkReview } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
+        const evaluation = await evaluateEntityCoreQuantStandardBenchmarkReview({
+          task: input.task,
+          quantOutput: reviewedQuant?.output ?? null,
+          riskOutput: output,
+          accountId,
+          listModelInvocations: options.listModelInvocations,
+        });
+        const quantVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedQuant)
+          && evaluation.verificationStatus === "passed";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "quant-strategist",
+          reviewedStepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
+          reviewScope: "quantitative-output-integrity",
+          reviewedOutput: reviewedQuant?.output ?? {
+            summary: "The registered Quant standard benchmark output was missing.",
+            modelInvocation: null,
+            quantStandardBenchmarkArtifact: null,
+          },
+          reviewSummary: evaluation.summary,
+          reviewChecks: evaluation.reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: quantVerified ? "passed" : "failed",
+        });
+        finalOutput = quantVerified
+          ? {
+              ...output,
+              summary: evaluation.summary,
+              quantitativeReviewStatus: "passed",
+              quantStandardBenchmarkVerification: {
+                status: "passed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: evaluation.summary,
+              error: "Risk Auditor rejected the standard Quant benchmark artifact or its exact task/run/model invocation lineage.",
+              quantitativeReviewStatus: "failed",
+              quantStandardBenchmarkVerification: {
+                status: "failed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            };
+      }
+
+      const quantComplexBenchmarkRiskExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+        && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
+        && bindings.has(ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID);
+      if (agentId === "risk-auditor" && quantComplexBenchmarkRiskExpected) {
+        const reviewedQuant = priorOutputs.find((item) =>
+          item?.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
+          && item?.agentId === "quant-strategist"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const { evaluateEntityCoreQuantComplexBenchmarkReview } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
+        const evaluation = await evaluateEntityCoreQuantComplexBenchmarkReview({
+          task: input.task,
+          quantOutput: reviewedQuant?.output ?? null,
+          riskOutput: output,
+          accountId,
+          listModelInvocations: options.listModelInvocations,
+        });
+        const quantVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedQuant)
+          && evaluation.verificationStatus === "passed";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "quant-strategist",
+          reviewedStepId: ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+          reviewScope: "quantitative-output-integrity",
+          reviewedOutput: reviewedQuant?.output ?? {
+            summary: "The registered Quant complex benchmark output was missing.",
+            modelInvocation: null,
+            quantComplexBenchmarkArtifact: null,
+          },
+          reviewSummary: evaluation.summary,
+          reviewChecks: evaluation.reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: quantVerified ? "passed" : "failed",
+        });
+        finalOutput = quantVerified
+          ? {
+              ...output,
+              summary: evaluation.summary,
+              quantitativeReviewStatus: "passed",
+              quantComplexBenchmarkVerification: {
+                status: "passed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: evaluation.summary,
+              error: "Risk Auditor rejected the complex Quant benchmark artifact or its exact task/run/model invocation lineage.",
+              quantitativeReviewStatus: "failed",
+              quantComplexBenchmarkVerification: {
+                status: "failed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            };
       }
 
       const uxReviewExpected = binding.executorId === "entity-core-ux-review-risk-audit"
@@ -740,6 +913,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
 
   return Object.freeze({
     executors: Object.freeze(executors),
+    // Expose the same owner-bound persistent store to the supervised specialist
+    // runtime bridge; this does not register or authorize any dynamic executor.
+    specialistRuntime: stateAdapters.specialistRuntime,
     claimDispositions: stateAdapters.claimDispositions,
     runtime,
     getAgentIds: () => [...activeAgentIds],

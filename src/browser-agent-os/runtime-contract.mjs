@@ -84,9 +84,23 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
     && taskType !== "finance_research") {
     throw new Error("Data Scout only supports finance_research tasks.");
   }
-  const toolId = expectedToolForAgent(agentId, taskType);
+  let toolId = expectedToolForAgent(agentId, taskType);
   if (agentId === "data-scout") {
-    if (taskInput.requestType === "targeted_research_followup") {
+    if (taskInput.requestType === "owner_public_news_research") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const limit = taskInput.limit === undefined ? 3 : taskInput.limit;
+      const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
+      if (taskType !== "finance_research" || taskInput.targetAgentId !== "data-scout") {
+        throw new Error("Owner-requested public-news research is restricted to Data Scout finance_research tasks.");
+      }
+      if (taskInput.autoDispatch !== false && taskInput.autoDispatch !== true) {
+        throw new Error("Owner-requested public-news research requires an explicit inherited autoDispatch boolean.");
+      }
+      if (query.length < 2 || query.length > 240 || !Number.isInteger(limit) || limit < 1 || limit > 3
+        || prohibited.test(query)) {
+        throw new Error("Data Scout public-news research requires a bounded query and a result limit from 1 to 3.");
+      }
+    } else if (taskInput.requestType === "targeted_research_followup") {
       const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
       const followupId = typeof taskInput.researchFollowupId === "string" ? taskInput.researchFollowupId.trim() : "";
       const proposalHash = typeof taskInput.proposalHash === "string" ? taskInput.proposalHash.trim() : "";
@@ -121,7 +135,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
         seen.add(key);
       }
     } else if (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3) {
-      throw new Error("Data Scout requires 1–3 user-supplied official source records or an explicitly approved targeted re-research request.");
+      throw new Error("Data Scout requires 1–3 user-supplied official source records, an explicitly approved targeted re-research request, or a bounded owner-requested public-news query.");
     }
   }
   if (agentId === "quant-strategist") {
@@ -157,16 +171,30 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       throw new Error("UX Intelligence requires 1–20 bounded user-supplied UX observations with a non-empty observation field.");
     }
   } else if (agentId === "ux-intelligence") {
-    const articles = taskInput.newsArticles;
-    const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
-      && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
-        && typeof article.publisher === "string" && article.publisher.trim().length > 0
-        && typeof article.title === "string" && article.title.trim().length > 0
-        && typeof article.claim === "string" && article.claim.trim().length > 0
-        && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
-        && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
-    if (!isNewsInput) {
-      throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+    if (taskInput.requestType === "public_news_search") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const limit = taskInput.limit === undefined ? 3 : taskInput.limit;
+      const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
+      if (taskInput.autoDispatch !== false && taskInput.autoDispatch !== true) {
+        throw new Error("Public-news query tasks require an explicit owner-selected dispatch mode.");
+      }
+      if (query.length < 2 || query.length > 240 || !Number.isInteger(limit) || limit < 1 || limit > 3
+        || prohibited.test(query)) {
+        throw new Error("Public-news query requires a bounded query and a result limit from 1 to 3.");
+      }
+      toolId = "news-source-triage";
+    } else {
+      const articles = taskInput.newsArticles;
+      const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
+        && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
+          && typeof article.publisher === "string" && article.publisher.trim().length > 0
+          && typeof article.title === "string" && article.title.trim().length > 0
+          && typeof article.claim === "string" && article.claim.trim().length > 0
+          && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
+          && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
+      if (!isNewsInput) {
+        throw new Error("UX Intelligence news triage requires a bounded public_news_search query or 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+      }
     }
   }
   return { toolId };

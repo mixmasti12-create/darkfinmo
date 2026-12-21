@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   planMissionWithCommander,
   runBrowserAgentTask,
+  assertQueuedTaskInferenceAuthorization,
+  revalidateQueuedBrowserAgentRoleInference,
 } from "../src/browser-agent-os/execution-runtime.ts";
 import { resolveBrowserAgentTool } from "../src/browser-agent-os/tool-manifest.mjs";
 
@@ -27,6 +29,8 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
   assert.match(contract, /exactly one completed task ID/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|https:\/\/api\./i);
+  assert.match(runtime, /resolveBusinessCapabilityTaskAssignment/);
+  assert.match(runtime, /business capability mapping is missing or mismatched/);
 });
 
 test("Risk Auditor delegates the integrity decision to the independent persistent verifier", async () => {
@@ -65,6 +69,9 @@ test("Commander may plan UX Intelligence news triage as a separate bounded resea
     if (path === "/models/assignments") {
       return { assignments: [{ agentId: "commander", modelName: modelId }] };
     }
+    if (path === "/agents") {
+      return { agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign", "tasks.review"] }] };
+    }
     if (path === "/missions?limit=120") {
       return { missions: [{ missionId, objective: "Review issuer facts, calculations, UX and relevant financial news.", tasks: [] }] };
     }
@@ -74,14 +81,19 @@ test("Commander may plan UX Intelligence news triage as a separate bounded resea
   };
   const modelKernel = {
     getStatus: () => ({ loaded: true, modelId }),
-    generate: async () => ({
-      content: JSON.stringify({ tasks: [
-        { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
-        { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
-        { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
-        { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
-      ] }),
-    }),
+    generate: async (_messages, _options, authorize) => {
+      await authorize?.();
+      const result = {
+        content: JSON.stringify({ tasks: [
+          { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
+          { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
+          { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
+          { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
+        ] }),
+      };
+      await authorize?.();
+      return result;
+    },
   };
 
   const plan = await planMissionWithCommander(api, modelKernel, missionId);
@@ -404,6 +416,190 @@ test("Browser Agent OS revalidates active tool permission immediately before loc
   assert.equal(invocationWrites.length, 1);
   assert.equal(invocationWrites[0].status, "failed", "the denied attempt remains auditable");
   assert.equal(failureWrites.length, 1, "the claimed task is terminally failed rather than reported as completed");
+});
+
+
+test("every executable Browser BCL work unit fails closed when paused or its exact tool permission is revoked", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const cases = [
+    {
+      agentId: "data-scout",
+      taskType: "finance_research",
+      toolId: "public-web-search",
+      permission: "finance.research.readonly",
+      extraPermissions: ["evidence.create"],
+      input: { sources: [{ sourceName: "Owner supplied source", publicationDate: "2026-12-06", eventDate: "2026-12-06", claim: "A supplied filing excerpt is available.", sourceLocation: "https://issuer.example/filings/test", retrievedAtUtc: "2026-12-07T00:00:00.000Z", content: "Bounded test excerpt." }] },
+    },
+    {
+      agentId: "quant-strategist",
+      taskType: "finance_calculation",
+      toolId: "finance-calculator",
+      permission: "finance.calculate",
+      extraPermissions: [],
+      input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+    },
+    {
+      agentId: "risk-auditor",
+      taskType: "risk_review",
+      toolId: "evidence-validator",
+      permission: "audit.verify",
+      extraPermissions: [],
+      input: { targetTaskId: "completed-target-task" },
+    },
+    {
+      agentId: "ux-intelligence",
+      taskType: "ux_audit",
+      toolId: "ux-experience-review",
+      permission: "ux.review.readonly",
+      extraPermissions: [],
+      input: { uxObservations: [{ observationId: "ux-observation-1", observation: "The supplied mobile label wraps below its value.", severity: "medium" }] },
+    },
+    {
+      agentId: "ux-intelligence",
+      taskType: "news_research",
+      toolId: "news-source-triage",
+      permission: "news.intelligence.readonly",
+      extraPermissions: ["evidence.create"],
+      input: { requestType: "public_news_search", query: "RBI policy announcement", limit: 2, autoDispatch: false },
+    },
+  ];
+
+  for (const workUnit of cases) {
+    for (const failureMode of ["permission-revoked", "agent-paused"]) {
+      const taskId = "task-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const missionId = "mission-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const runId = "run-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const task = {
+        taskId,
+        missionId,
+        parentTaskId: null,
+        requestedByAgentId: "commander",
+        agentId: workUnit.agentId,
+        taskType: workUnit.taskType,
+        objective: "Exercise the exact Browser Agent OS business work-unit authorization boundary.",
+        status: "running",
+        input: workUnit.input,
+      };
+      const permissions = ["tasks.execute", "tools.execute", workUnit.permission, ...workUnit.extraPermissions];
+      const initialContext = {
+        agent: {
+          agentId: workUnit.agentId,
+          displayName: workUnit.agentId,
+          status: "active",
+          permissions,
+          operatingInstructions: "Use only the assigned local tool and preserve evidence limitations.",
+        },
+        mission: { missionId, objective: "Exercise one registered Browser Agent OS work unit.", status: "running", scope: "finance_only", priority: 3 },
+        task,
+        privateMemories: [],
+        evidence: [],
+        calculations: [],
+        priorArtifacts: [],
+        delegatedChildren: [],
+        inboxMessages: [],
+        allowedTools: [{ toolId: workUnit.toolId, permission: workUnit.permission, executable: true, status: "enabled" }],
+        modelAssignment: { agentId: workUnit.agentId, modelName: modelId },
+      };
+      const executionContext = {
+        ...initialContext,
+        agent: {
+          ...initialContext.agent,
+          status: failureMode === "agent-paused" ? "paused" : "active",
+          permissions: failureMode === "permission-revoked"
+            ? permissions.filter((permission) => permission !== workUnit.permission)
+            : permissions,
+        },
+      };
+      const invocationWrites = [];
+      const failureWrites = [];
+      const forbiddenSideEffects = [];
+      let contextReads = 0;
+      let modelCalls = 0;
+
+      const api = async (path, method = "GET", body) => {
+        if (path === "/models/assignments") {
+          return { assignments: [{ agentId: workUnit.agentId, modelName: modelId }] };
+        }
+        if (path === "/missions?limit=200") {
+          return { missions: [{
+            missionId,
+            scope: "finance_only",
+            intakeSource: "commander-created",
+            tasks: [{ ...task, status: "queued" }],
+          }] };
+        }
+        if (path === "/runtime/claim-next") {
+          return { status: "claimed", agentId: workUnit.agentId, task, runId, latestCheckpoint: null };
+        }
+        if (path.startsWith("/runtime/context?")) {
+          contextReads += 1;
+          return contextReads === 1 ? initialContext : executionContext;
+        }
+        if (path === "/runtime/invocations" && method === "POST") {
+          invocationWrites.push({ ...body });
+          return { saved: true };
+        }
+        if (path === "/runtime/fail" && method === "POST") {
+          failureWrites.push({ ...body });
+          return { saved: true };
+        }
+        if ([
+          "/runtime/evidence",
+          "/runtime/calculations",
+          "/runtime/verify-task",
+          "/runtime/checkpoint",
+          "/runtime/complete",
+          "/runtime/model-invocations",
+        ].includes(path)) {
+          forbiddenSideEffects.push({ path, method, body });
+          return { saved: true };
+        }
+        throw new Error("Unexpected Browser Agent OS API route: " + method + " " + path);
+      };
+      const modelKernel = {
+        getStatus: () => ({ loaded: true, modelId }),
+        generate: async () => {
+          modelCalls += 1;
+          return { content: JSON.stringify({
+            summary: "This result must not be produced after authorization is lost.",
+            findings: [],
+            limitations: [],
+            openQuestions: [],
+            confidence: 0.5,
+            evidenceFactIds: [],
+            calculationIds: [],
+            requestReview: false,
+            reviewReason: "",
+            delegations: [],
+          }) };
+        },
+      };
+
+      const result = await runBrowserAgentTask(api, modelKernel, workUnit.agentId, undefined, missionId);
+      const label = workUnit.agentId + "/" + workUnit.taskType + "/" + failureMode;
+      assert.equal(result.status, "failed", label + " must not complete after authorization is lost.");
+      assert.equal(result.taskId, taskId);
+      assert.equal(result.runId, runId);
+      if (failureMode === "permission-revoked") {
+        assert.match(result.error, /tool permission was revoked or its tool was disabled/i, label);
+      } else {
+        assert.match(result.error, /active task or assigned agent changed/i, label);
+      }
+      assert.equal(contextReads, 2, label + " must reload the persisted execution context at the tool boundary.");
+      assert.equal(forbiddenSideEffects.length, 0, label + " must not write evidence, calculations, verification, checkpoints or completion.");
+      assert.equal(modelCalls, 0, label + " must not invoke the local model.");
+      assert.equal(invocationWrites.length, 1, label + " must retain one auditable failed tool invocation.");
+      assert.equal(invocationWrites[0].agentId, workUnit.agentId);
+      assert.equal(invocationWrites[0].taskId, taskId);
+      assert.equal(invocationWrites[0].runId, runId);
+      assert.equal(invocationWrites[0].toolId, workUnit.toolId);
+      assert.equal(invocationWrites[0].status, "failed");
+      assert.equal(failureWrites.length, 1, label + " must persist the task failure rather than success.");
+      assert.equal(failureWrites[0].agentId, workUnit.agentId);
+      assert.equal(failureWrites[0].taskId, taskId);
+      assert.equal(failureWrites[0].runId, runId);
+    }
+  }
 });
 
 test("specialist model assignment is refreshed after local tool work and before browser inference", async () => {
@@ -1287,6 +1483,8 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
           title: "RBI circular update",
           description: "Official public page metadata.",
           publishedAt: null,
+          publisherDeclaredAuthors: ["RBI Research Desk"],
+          publisherDeclaredName: "Reserve Bank of India",
           text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(100),
           wordCount: 96,
           contentType: "text/html",
@@ -1370,6 +1568,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
       "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
     assert.match(evidenceWrites[0].content, /Retrieved page canonical URL \(reader-reported; may default to the fetched URL\)/);
+    assert.match(evidenceWrites[0].content, /Publisher-declared author metadata \(self-declared, unverified; not authenticated\): RBI Research Desk/);
+    assert.match(evidenceWrites[0].content, /Publisher\/site name declared by page \(self-declared, unverified; not authenticated\): Reserve Bank of India/);
+    assert.match(evidenceWrites[0].content, /Publisher attribution status: self_declared_unverified/);
     assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
     assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
     assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
@@ -1394,6 +1595,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(invocation.body.output.excludedSourceLeads[0].reason, "source_not_on_finance_news_allowlist");
     assert.equal(invocation.body.output.excludedSourceLeads[0].sourceUrl, "https://unapproved.example/research-note");
     assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
+    assert.deepEqual(invocation.body.output.evidence[0].publisherDeclaredAuthors, ["RBI Research Desk"]);
+    assert.equal(invocation.body.output.evidence[0].publisherDeclaredName, "Reserve Bank of India");
+    assert.equal(invocation.body.output.evidence[0].publisherAttributionStatus, "self_declared_unverified");
     assert.equal(invocation.body.output.evidence[0].pageTextTruncated, true);
     assert.ok(invocation.body.output.evidence[0].pageTextCapturedCharacters < 8_600);
     assert.equal(invocation.body.output.evidence[1].captureStatus, "search_snippet_only");
@@ -1631,4 +1835,162 @@ test("Browser Quant refuses source-bound work when the exact candidate no longer
   assert.equal(writes.length, 1);
   assert.equal(writes[0].status, "failed", "the denied tool attempt remains auditable");
   assert.equal(failures.length, 1);
+});
+
+test("Browser Commander mission planning is bound to its organizational coordination assignment", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /workUnitType: "mission-planning", agentId: "commander"/);
+  assert.match(runtime, /business capability assignment is unavailable/);
+});
+
+
+test("UX Intelligence delegates public news research to Data Scout and waits for its independent Risk review", async () => {
+  const [runtime, manifest, capture, verified] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/tool-manifest.mjs"),
+    read("src/browser-agent-os/news-research-execution.mjs"),
+    read("src/browser-agent-os/verified-news-consumption.mjs"),
+  ]);
+  assert.match(runtime, /executePublicNewsResearch/);
+  assert.match(runtime, /consumeVerifiedDataScoutBrief/);
+  assert.match(runtime, /awaiting_data_scout/);
+  assert.match(runtime, /awaiting_risk_review/);
+  assert.match(runtime, /GOVERNED NEWS WORKFLOW/);
+  assert.ok(runtime.includes("const publicNewsAutoDispatch = context.task.input?.autoDispatch === true;"));
+  assert.ok(runtime.includes("autoDispatch: ${publicNewsAutoDispatch}"));
+  assert.ok(runtime.includes("parentInput.autoDispatch !== input.autoDispatch"));
+  assert.match(manifest, /Risk-gated public news research/);
+  assert.match(capture, /Only Data Scout can execute the Browser Agent OS public-news research tool/);
+  assert.match(capture, /isApprovedFinanceOrNewsSourceUrl/);
+  assert.match(capture, /eventDate: null/);
+  assert.match(capture, /Page capture status:/);
+  assert.match(verified, /passing Risk Auditor receipt for the Data Scout child/);
+  assert.match(verified, /receipt-bound successful Risk Auditor invocation/);
+});
+
+
+test("Mission Control exposes a manual UX public-news search task composer", async () => {
+  const mission = await read("src/mission-control.tsx");
+  assert.ok(mission.includes('requestType: "public_news_search"'));
+  assert.ok(mission.includes("Public news search query"));
+  assert.ok(mission.includes("No API key or automatic worker is used"));
+  assert.ok(mission.includes("Latest RBI policy, Indian banking and listed-company developments"));
+});
+
+test("Browser task, role and model-assignment authorization is wired into every task-bound inference path", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const kernel = await read("src/browser-model-kernel.ts");
+  assert.match(runtime, /async function assertQueuedTaskInferenceAuthorization/);
+  assert.match(runtime, /context\.agent\.status === "paused"/);
+  assert.match(runtime, /context\.task\.status !== "running"/);
+  assert.match(runtime, /currentAssignmentMatches\(context, kernel\)/);
+  assert.ok((runtime.match(/async \(\) => assertQueuedTaskInferenceAuthorization/g) ?? []).length >= 3,
+    "standard Quant, complex Quant and specialist inference must all refresh exact task authorization inside the queue");
+  assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: true/);
+  assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: false/);
+  const streaming = kernel.slice(kernel.indexOf("  async generateStreaming("), kernel.indexOf("  async generate("));
+  const regular = kernel.slice(kernel.indexOf("  async generate("));
+  for (const [label, source] of [["streaming", streaming], ["non-streaming", regular]]) {
+    const serialized = source.indexOf("return this.serialize(async () =>");
+    const firstAuthorization = source.indexOf("await authorize?.();");
+    const provider = source.indexOf("engine.chat.completions.create");
+    const secondAuthorization = source.indexOf("await authorize?.();", firstAuthorization + 1);
+    assert.ok(serialized >= 0 && serialized < firstAuthorization,
+      label + " authorization must execute inside the shared serialized queue");
+    assert.ok(firstAuthorization < provider && provider < secondAuthorization,
+      label + " authorization must run both before provider use and after generation settles");
+  }
+});
+
+
+test("Browser Agent OS rejects queued task inference when the exact execution run or model assignment changed", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const context = {
+    agent: { agentId: "data-scout", status: "active", permissions: ["tasks.execute", "tools.execute"] },
+    task: {
+      taskId: "task-queue-identity", missionId: "mission-queue-identity",
+      agentId: "data-scout", taskType: "finance_research", status: "running",
+    },
+    modelAssignment: { agentId: "data-scout", modelName: modelId },
+  };
+  const makeApi = (runs) => async (path) => {
+    if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/runs?agentId=data-scout") return { runs };
+    throw new Error("Unexpected queue authorization route: " + path);
+  };
+  const kernel = { getStatus: () => ({ loaded: true, modelId }) };
+  const exactRun = {
+    runId: "run-queue-identity", taskId: "task-queue-identity",
+    missionId: "mission-queue-identity", agentId: "data-scout", status: "running",
+  };
+  await assertQueuedTaskInferenceAuthorization(
+    makeApi([exactRun]), "data-scout", "task-queue-identity",
+    "mission-queue-identity", "run-queue-identity", modelId, kernel,
+  );
+  await assert.rejects(
+    assertQueuedTaskInferenceAuthorization(
+      makeApi([{ ...exactRun, runId: "replacement-run" }]),
+      "data-scout", "task-queue-identity", "mission-queue-identity",
+      "run-queue-identity", modelId, kernel,
+    ),
+    /exact Browser Agent OS task run is no longer active/,
+  );
+  await assert.rejects(
+    assertQueuedTaskInferenceAuthorization(
+      makeApi([exactRun]), "data-scout", "task-queue-identity",
+      "mission-queue-identity", "run-queue-identity", "different-model", kernel,
+    ),
+    /model assignment changed/,
+  );
+});
+
+test("Browser Agent OS rechecks queued role permissions and keeps Evolution advisory-only", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const kernel = { getStatus: () => ({ loaded: true, modelId }) };
+  const commanderApi = async (path) => {
+    if (path === "/agents") return {
+      agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign", "tasks.review"] }],
+    };
+    if (path === "/models/assignments") return {
+      assignments: [{ agentId: "commander", modelName: modelId }],
+    };
+    throw new Error("Unexpected Commander authorization route: " + path);
+  };
+  await revalidateQueuedBrowserAgentRoleInference(
+    commanderApi, kernel, "commander", modelId, ["tasks.assign", "tasks.review"],
+  );
+  await assert.rejects(
+    revalidateQueuedBrowserAgentRoleInference(
+      async (path) => path === "/agents"
+        ? { agents: [{ agentId: "commander", status: "active", permissions: ["tasks.assign"] }] }
+        : { assignments: [{ agentId: "commander", modelName: modelId }] },
+      kernel, "commander", modelId, ["tasks.assign", "tasks.review"],
+    ),
+    /lacks the permissions required/,
+  );
+  let evolutionAssignmentRead = false;
+  const evolutionApi = async (path) => {
+    if (path === "/agents") return { agents: [{
+      agentId: "evolution-agent", status: "active",
+      permissions: ["learning.review"],
+    }] };
+    if (path === "/models/assignments") evolutionAssignmentRead = true;
+    throw new Error("Evolution must not require an ordinary model assignment.");
+  };
+  await revalidateQueuedBrowserAgentRoleInference(
+    evolutionApi, kernel, "evolution-agent", modelId,
+    ["learning.review"], false,
+  );
+  assert.equal(evolutionAssignmentRead, false);
+  await assert.rejects(
+    revalidateQueuedBrowserAgentRoleInference(
+      async () => ({ agents: [{
+        agentId: "evolution-agent", status: "paused",
+        permissions: ["learning.review"],
+      }] }),
+      kernel, "evolution-agent", modelId,
+      ["learning.review"], false,
+    ),
+    /inactive or lacks the permissions required/,
+  );
 });

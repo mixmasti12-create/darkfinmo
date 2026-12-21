@@ -9,7 +9,7 @@ export const BUSINESS_CAPABILITY_SCHEMA_VERSION = 1;
 const RUNTIMES = new Set(["node-agent-os", "browser-agent-os", "entity-core"]);
 const AGENTS = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]);
 const DOMAINS = new Set(["research-intelligence", "financial-analysis", "quality-compliance", "product-experience", "organizational-improvement", "software-development", "operations", "data-management"]);
-const MODES = new Set(["read-only", "deterministic", "advisory", "disabled"]);
+const MODES = new Set(["read-only", "deterministic", "coordination", "advisory", "disabled"]);
 const GATES = new Set(["approved-task", "commander-human-review", "owner-action", "disabled"]);
 
 const definitions = [
@@ -26,6 +26,7 @@ const definitions = [
         "entity-core-public-research-publish": ["commander"],
         "entity-core-finance-news": ["data-scout"],
         "entity-core-finance-news-synthesis": ["commander"],
+        "entity-core-finance-news-ux-review": ["ux-intelligence"],
         "entity-core-finance-news-publish": ["commander"]
       }
     },
@@ -40,7 +41,7 @@ const definitions = [
     name: "Financial analysis and scenario modelling",
     objective: "Perform reproducible finance calculations from explicit inputs, retain assumptions and limitations, and produce deterministic analysis artifacts.",
     assignments: {
-      "node-agent-os": { finance_calculation: ["quant-strategist"], scenario_analysis: ["quant-strategist"] },
+      "node-agent-os": { finance_calculation: ["quant-strategist"], scenario_analysis: ["quant-strategist"], quantitative_review: ["quant-strategist"] },
       "browser-agent-os": { finance_calculation: ["quant-strategist"] },
       "entity-core": { "entity-core-finance-news-quant": ["quant-strategist"] }
     },
@@ -79,7 +80,7 @@ const definitions = [
     name: "Product and user experience review",
     objective: "Assess bounded first-party UX observations and finance/news workflows, preserve reproduction context and deliver prioritized findings without private customer telemetry.",
     assignments: {
-      "node-agent-os": { ux_audit: ["ux-intelligence"] },
+      "node-agent-os": { ux_audit: ["ux-intelligence"], ux_observation_review: ["ux-intelligence"], first_party_experience_review: ["ux-intelligence"] },
       "browser-agent-os": { ux_audit: ["ux-intelligence"] },
       "entity-core": { "entity-core-ux-review": ["ux-intelligence"] }
     },
@@ -95,13 +96,28 @@ const definitions = [
     objective: "Investigate eligible terminal outcomes, propose evidence-linked improvements, evaluate measured results and keep doctrine inactive until review and approval pass.",
     assignments: {
       "node-agent-os": { "learning-review": ["evolution-agent"] },
-      "browser-agent-os": { "learning-review": ["evolution-agent"] }
+      "browser-agent-os": { "learning-review": ["evolution-agent"] },
+      "entity-core": { "entity-core-evolution-review": ["evolution-agent"] }
     },
     supportingAgentIds: ["commander", "risk-auditor"], reviewerAgentId: "risk-auditor",
     executionMode: "advisory", approvalGate: "commander-human-review",
     expectedDeliverables: ["eligible-evidence-index", "post-mortem", "targeted-research-follow-up", "inactive-doctrine-proposal", "outcome-evaluation"],
     requiredEvidence: ["terminal-task-outcomes", "risk-dispositions", "model-and-tool-lineage", "proposal-artifact", "risk-review-receipt", "commander-approval"],
-    authorityBoundary: ["No self-granted permission", "No direct production code or configuration change", "No model-weight update", "No doctrine activation without independent review and explicit approval"]
+    authorityBoundary: ["No self-granted permission", "No follow-up task creation; targeted research remains a human-approved suggestion", "No direct production code or configuration change", "No model-weight update", "No doctrine activation without independent review and explicit owner approval"]
+  },
+  {
+    capabilityId: "organization.mission-coordination", version: "1.0.0", domain: "operations",
+    name: "Finance mission coordination",
+    objective: "Produce a bounded finance-only work breakdown, map each deliverable to an accountable specialist and explicit inputs, and preserve dependencies and approval boundaries.",
+    assignments: {
+      "node-agent-os": { mission_planning: ["commander"], mission_closeout_review: ["commander"] },
+      "browser-agent-os": { "mission-planning": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    reviewerAgentId: "risk-auditor", executionMode: "coordination", approvalGate: "approved-task",
+    expectedDeliverables: ["bounded-work-breakdown", "role-matched-task-assignments", "dependencies-and-inputs"],
+    requiredEvidence: ["mission-reference", "planning-invocation", "proposed-assignments", "risk-review-receipt"],
+    authorityBoundary: ["Creates or proposes internal mission tasks only", "A task assignment does not execute the specialist task", "No permission change or permission escalation", "No external write, broker or trading action", "Owner and existing runtime authorization remain authoritative"]
   },
   {
     capabilityId: "technology.repository-inspection", version: "1.0.0", domain: "software-development",
@@ -153,6 +169,45 @@ const definitions = [
     expectedDeliverables: ["document-inventory", "bounded-extracted-content", "analysis-report", "unsupported-format-limitations"],
     requiredEvidence: ["user-selected-file-reference", "file-type-and-size-check", "task", "run", "artifact", "risk-review-receipt"],
     authorityBoundary: ["Local browser processing only for supported formats", "No code or macro execution", "No original-file upload", "No unsupported PDF OCR or legacy Office parsing claim"]
+  },
+  {
+    capabilityId: "organization.owner-assistance", version: "1.0.0", domain: "operations",
+    name: "Owner communication and task clarification",
+    objective: "Respond to owner questions, clarify delegated work and explain current task states through explicitly opted-in local inference; distinguish answers from executed business outcomes.",
+    assignments: {
+      "entity-core": { "entity-core-general-assistance": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    reviewerAgentId: null, executionMode: "advisory", approvalGate: "owner-action",
+    expectedDeliverables: ["owner-facing-response", "clarifying-questions", "delegation-readiness-notes", "capability-limitations"],
+    requiredEvidence: ["owner-request", "task-reference-when-applicable", "model-invocation", "response-artifact"],
+    authorityBoundary: ["A conversational response is not proof that a business task was executed", "No external write or privileged action", "Local model use requires explicit owner opt-in"]
+  },
+  {
+    capabilityId: "technology.code-assistance", version: "1.0.0", domain: "software-development",
+    name: "Local code generation and debugging assistance",
+    objective: "Explain and review user-supplied code, prepare bounded patch proposals and identify tests to run without executing code or writing repositories.",
+    assignments: {
+      "entity-core": { "entity-core-coding-assistance": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "risk-auditor"], reviewerAgentId: null,
+    executionMode: "advisory", approvalGate: "owner-action",
+    expectedDeliverables: ["code-explanation", "patch-proposal", "tests-to-run", "unrun-validation-list"],
+    requiredEvidence: ["user-supplied-code-or-request", "task", "model-invocation", "patch-proposal", "validation-status"],
+    authorityBoundary: ["No shell or arbitrary code execution", "No repository write, commit, pull-request creation or deployment", "Never claim tests passed unless execution evidence proves they ran"]
+  },
+  {
+    capabilityId: "data.local-evidence-memory", version: "1.0.0", domain: "data-management",
+    name: "Local task history and evidence memory",
+    objective: "Retrieve bounded task states, trace summaries and linked evidence from the current browser profile while preserving source-runtime and storage limitations.",
+    assignments: {
+      "entity-core": { "entity-core-task-history": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "risk-auditor"], reviewerAgentId: null,
+    executionMode: "read-only", approvalGate: "approved-task",
+    expectedDeliverables: ["bounded-task-history", "task-status-timeline", "linked-evidence-references", "profile-scope-limitations"],
+    requiredEvidence: ["owner-request", "current-profile-reference", "source-owned-task-records", "read-only-observation", "retrieval-timestamp"],
+    authorityBoundary: ["Current browser profile only", "No automatic cross-device sync", "History and workspace notes are not verified financial evidence"]
   },
   {
     capabilityId: "organization.external-actions", version: "1.0.0", domain: "operations",
@@ -237,6 +292,46 @@ export function validateBusinessCapabilityAssignment(input) {
   };
 }
 
+
+/**
+ * Resolve the one accountable business capability for a runtime work unit.
+ * This is an organizational responsibility check only; it does not authorize
+ * permissions, model use, tools, external effects or execution.
+ */
+export function resolveBusinessCapabilityTaskAssignment(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("A runtime business capability assignment must be an object.");
+  }
+  const allowed = new Set(["runtime", "workUnitType", "agentId"]);
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new TypeError("Unsupported runtime business capability assignment field " + key + ".");
+  }
+  const row = {
+    runtime: text(input.runtime, "runtime", 40),
+    workUnitType: text(input.workUnitType, "workUnitType", 120),
+    agentId: text(input.agentId, "agentId", 80),
+  };
+  if (!RUNTIMES.has(row.runtime)) throw new TypeError("runtime must identify a registered DarkFinMo runtime.");
+  if (!AGENTS.has(row.agentId)) throw new TypeError("agentId must identify one of the six canonical workforce roles.");
+  const matches = listBusinessCapabilityAssignments({ runtime: row.runtime })
+    .filter((item) => item.workUnitType === row.workUnitType);
+  if (matches.length === 0) {
+    return { allowed: false, reasonCode: "work_unit_not_supported", ...row };
+  }
+  if (matches.length > 1) {
+    return {
+      allowed: false,
+      reasonCode: "ambiguous_capability_assignment",
+      ...row,
+      candidateCapabilityIds: [...new Set(matches.map((item) => item.capabilityId))].sort(),
+    };
+  }
+  return validateBusinessCapabilityAssignment({
+    capabilityId: matches[0].capabilityId,
+    ...row,
+  });
+}
+
 /** Enumerate exact runtime/work-unit/role tuples for audits and adapter integration. */
 export function listBusinessCapabilityAssignments(options = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Assignment filters must be an object.");
@@ -258,6 +353,7 @@ export function listBusinessCapabilityAssignments(options = {}) {
 export function validateBusinessCapabilityCatalogue() {
   const errors = [];
   const ids = Object.keys(BUSINESS_CAPABILITY_DEFINITIONS);
+  const accountableWorkUnits = new Set();
   if (ids.length !== definitions.length) errors.push("Capability identifiers must be unique.");
   for (const item of Object.values(BUSINESS_CAPABILITY_DEFINITIONS)) {
     if (!DOMAINS.has(item.domain)) errors.push(item.capabilityId + ": invalid domain.");
@@ -270,7 +366,17 @@ export function validateBusinessCapabilityCatalogue() {
     for (const [runtime, units] of Object.entries(item.assignments)) {
       if (!RUNTIMES.has(runtime)) errors.push(item.capabilityId + ": unknown runtime " + runtime + ".");
       for (const [workUnit, agents] of Object.entries(units)) {
-        if (!workUnit || !Array.isArray(agents) || agents.length === 0 || new Set(agents).size !== agents.length) errors.push(item.capabilityId + ": invalid work unit " + workUnit + ".");
+        if (!workUnit || !Array.isArray(agents) || agents.length !== 1) {
+          errors.push(item.capabilityId + ": each work unit must have exactly one accountable agent (" + workUnit + ").");
+        }
+        const assignmentKey = runtime + "\u0000" + workUnit;
+        if (accountableWorkUnits.has(assignmentKey)) {
+          errors.push(item.capabilityId + ": duplicate accountable work-unit mapping for " + runtime + " / " + workUnit + ".");
+        }
+        accountableWorkUnits.add(assignmentKey);
+        if (Array.isArray(agents) && new Set(agents).size !== agents.length) {
+          errors.push(item.capabilityId + ": duplicate accountable agent for work unit " + workUnit + ".");
+        }
         for (const agent of agents ?? []) if (!AGENTS.has(agent)) errors.push(item.capabilityId + ": unknown accountable agent " + agent + ".");
       }
     }

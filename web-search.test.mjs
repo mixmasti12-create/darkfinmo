@@ -1,3 +1,4 @@
+import { readLimitedResponseText } from "./upstream-response-limits.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFreeWebSearchService } from "./web-search.mjs";
@@ -296,3 +297,263 @@ test("advertises the public RSS fallback and its news-only limitation", () => {
   assert.ok(status.directFallbacks.some((item) => item.name === "Google News RSS (news only)"));
   assert.ok(status.limitations.some((item) => /news-only fallback/i.test(item)));
 });
+
+
+test("public search response reader rejects oversized streams before buffering the full body", async () => {
+  let reads = 0;
+  let cancelled = false;
+  const response = {
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            reads += 1;
+            if (reads === 1) return { done: false, value: new Uint8Array([1, 2, 3]) };
+            if (reads === 2) return { done: false, value: new Uint8Array([4, 5, 6]) };
+            return { done: true, value: undefined };
+          },
+          cancel() { cancelled = true; return Promise.resolve(); },
+          releaseLock() {},
+        };
+      },
+    },
+  };
+  await assert.rejects(
+    readLimitedResponseText(response, 4, "test body too large"),
+    error => error.code === "upstream_response_too_large" && /test body too large/.test(error.message),
+  );
+  assert.equal(reads, 2, "reader must stop as soon as the byte limit is crossed");
+  assert.equal(cancelled, true);
+});
+
+test("public search response reader rejects a declared oversized body before reading", async () => {
+  let bodyRead = false;
+  const response = {
+    headers: { get: () => "1000" },
+    body: { cancel: () => Promise.resolve() },
+    text: async () => { bodyRead = true; return "large"; },
+  };
+  await assert.rejects(readLimitedResponseText(response, 8), /size limit/);
+  assert.equal(bodyRead, false);
+});
+
+test("public search response reader retains a bounded text fallback for simple fetch adapters", async () => {
+  const response = { headers: { get: () => null }, text: async () => "bounded response" };
+  assert.equal(await readLimitedResponseText(response, 64), "bounded response");
+  await assert.rejects(readLimitedResponseText(response, 4), error => error.code === "upstream_response_too_large");
+});
+
+
+test("trusted public source adapters aggregate in parallel with lineage and process-local health", async () => {
+  const calls = [];
+  const service = createFreeWebSearchService({
+    sourceAdapters: [
+      {
+        id: "official-regulator", name: "Official regulator HTML",
+        type: "official_public_source", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async ({ query, timeRange, timeoutMs, signal }) => {
+          calls.push({ id: "official-regulator", query, timeRange, timeoutMs, hasSignal: Boolean(signal) });
+          return [{ title: "Regulator release", url: "https://regulator.example/release#top", snippet: "Primary-source release.", publishedDate: "2026-12-10" }];
+        },
+      },
+      {
+        id: "community-index", name: "Community public index",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => {
+          calls.push({ id: "community-index" });
+          return [
+            { title: "Duplicate title", url: "https://regulator.example/release", snippet: "Search snippet." },
+            { title: "Second source", url: "https://public.example/second", snippet: "Another public page." },
+          ];
+        },
+      },
+      {
+        id: "unavailable-feed", name: "Public Atom feed",
+        type: "public_atom_feed", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => { calls.push({ id: "unavailable-feed" }); throw new Error("feed offline"); },
+      },
+    ],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when an adapter succeeds"); },
+    now: (() => { let value = Date.parse("2026-12-14T12:00:00.000Z"); return () => value++; })(),
+  });
+  const result = await service.search("current regulator release", { timeRange: "month" });
+  assert.equal(calls.length, 3);
+  assert.ok(calls.some((call) => call.id === "official-regulator" && call.query === "current regulator release"
+    && call.timeRange === "month" && call.timeoutMs > 0 && call.hasSignal));
+  assert.equal(result.searchAttemptCount, 3);
+  assert.equal(result.resultCount, 2);
+  const primary = result.results.find((item) => item.url === "https://regulator.example/release");
+  assert.deepEqual(primary.searchProviderIds, ["official-regulator", "community-index"]);
+  assert.deepEqual(primary.searchProviders, ["Official regulator HTML", "Community public index"]);
+  assert.equal(primary.searchProviderCount, 2);
+  assert.equal(result.searchSources.find((item) => item.id === "unavailable-feed").status, "unavailable");
+  assert.equal(result.searchSources.find((item) => item.id === "official-regulator").status, "ok");
+  const status = service.status();
+  assert.equal(status.apiKeyRequired, false);
+  assert.equal(status.paidProviderRequired, false);
+  assert.equal(status.healthScope, "process-local; counters reset when this server process restarts");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "official-regulator").health.lastStatus, "ok");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "official-regulator").health.consecutiveFailures, 0);
+  assert.equal(status.sourceRegistry.find((item) => item.id === "unavailable-feed").health.consecutiveFailures, 1);
+});
+
+test("trusted adapter registry rejects duplicate IDs, unsafe access modes, key requirements, bad types and oversized registries", () => {
+  const adapter = {
+    id: "official-source", name: "Official source", type: "official_public_source",
+    accessMode: "anonymous_public_http", requiresApiKey: false, run: async () => [],
+  };
+  const invalid = [
+    [adapter, { ...adapter }],
+    [{ ...adapter, accessMode: "authenticated" }],
+    [{ ...adapter, requiresApiKey: true }],
+    [{ ...adapter, type: "paid_search_api" }],
+    [{ ...adapter, run: null }],
+    Array.from({ length: 9 }, (_, index) => ({ ...adapter, id: "source-" + index })),
+  ];
+  for (const sourceAdapters of invalid) {
+    assert.throws(() => createFreeWebSearchService({ sourceAdapters }), /unique|anonymous public HTTP|must not require API keys|Unsupported|run function|at most 8/i);
+  }
+  assert.throws(() => createFreeWebSearchService({ sourceAdapters: [{ ...adapter, id: "Not-Lowercase" }] }), /stable lowercase identifiers/);
+});
+
+test("registered adapters cannot inject malformed or unsafe result URLs", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "untrusted-results", name: "Untrusted result source",
+      type: "public_rss_feed", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [
+        { title: "Bad protocol", url: "javascript:alert(1)" },
+        { title: "Credential URL", url: "https://user:pass@example.com/private" },
+        { title: "Localhost", url: "http://localhost/private" },
+        { title: "<script>alert(1)</script>Safe title", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful excerpt." },
+        null,
+      ],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used because a valid result remains."); },
+  });
+  const result = await service.search("public page");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "Safe title");
+  assert.equal(result.results[0].snippet, "Useful excerpt.");
+  assert.equal(result.results[0].searchProviderIds[0], "untrusted-results");
+});
+
+test("adapter timeout is bounded and reflected in process-local health", async () => {
+  const service = createFreeWebSearchService({
+    timeoutMs: 20,
+    sourceAdapters: [{
+      id: "slow-public-index", name: "Slow public index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: () => new Promise(() => {}),
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback unavailable"); },
+  });
+  await assert.rejects(service.search("slow source"), (error) => error.code === "search_unavailable");
+  const health = service.status().sourceRegistry[0].health;
+  assert.equal(health.lastStatus, "unavailable");
+  assert.equal(health.consecutiveFailures, 1);
+  assert.ok(health.lastFailureAt);
+});
+
+
+test("DuckDuckGo HTML fallback enforces the upstream response cap before reading oversized bodies", async () => {
+  let duckDuckGoBodyRead = false;
+  let duckDuckGoBodyCancelled = false;
+  const requested = [];
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      requested.push(url.hostname);
+      if (url.hostname === "offline.example.test") throw new Error("SearXNG unavailable");
+      if (url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: {
+            get: (name) => name.toLowerCase() === "content-type"
+              ? "text/html; charset=utf-8"
+              : name.toLowerCase() === "content-length" ? "1000001" : null,
+          },
+          body: { cancel: async () => { duckDuckGoBodyCancelled = true; } },
+          text: async () => { duckDuckGoBodyRead = true; return "x".repeat(1_000_001); },
+        };
+      }
+      if (url.hostname === "news.google.com") throw new Error("News-only fallback unavailable");
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("oversized public search response"),
+    (error) => error.code === "search_unavailable",
+  );
+  assert.ok(requested.includes("html.duckduckgo.com"));
+  assert.equal(duckDuckGoBodyRead, false,
+    "A declared oversized body must be rejected before response.text() buffers it.");
+  assert.equal(duckDuckGoBodyCancelled, true,
+    "The oversized response body must be cancelled.");
+  assert.equal(
+    service.status().sourceRegistry.find((source) => source.id === "duckduckgo-html").health.lastStatus,
+    "unavailable",
+  );
+});
+
+test("ranks search results by query relevance before provider agreement", async () => {
+  const repeatedButOffTopic = {
+    title: "RBI repo career opportunities and recruitment notice",
+    url: "https://careers.example/rbi-repo",
+    snippet: "Reserve Bank jobs, eligibility and recruitment schedule.",
+  };
+  const service = createFreeWebSearchService({
+    sourceAdapters: [
+      {
+        id: "primary-search", name: "Primary public search",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => [
+          repeatedButOffTopic,
+          {
+            title: "RBI repo rate policy decision for India",
+            url: "https://policy.example/rbi-repo-rate",
+            snippet: "The latest Reserve Bank monetary policy decision and repo rate.",
+          },
+          {
+            title: "India RBI repo rate policy update",
+            url: "https://news.example/india-rbi-rate",
+            snippet: "A public report on the Reserve Bank repo rate decision.",
+          },
+          {
+            title: "Reserve Bank of India repo rate policy circular",
+            url: "https://rbi.example/policy-circular",
+            snippet: "Official circular covering the repo rate and monetary policy.",
+          },
+        ],
+      },
+      {
+        id: "secondary-search", name: "Secondary public search",
+        type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+        run: async () => [repeatedButOffTopic],
+      },
+    ],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when search adapters return results"); },
+  });
+
+  const result = await service.search("What is RBI repo rate policy in India?");
+  assert.equal(result.results[0].url, "https://policy.example/rbi-repo-rate");
+  assert.deepEqual(
+    result.results.slice(0, 3).map((item) => item.url),
+    [
+      "https://policy.example/rbi-repo-rate",
+      "https://news.example/india-rbi-rate",
+      "https://rbi.example/policy-circular",
+    ],
+    "The first three leads used by Entity Core should reflect query-title/snippet matches.",
+  );
+  assert.equal(
+    result.results.find((item) => item.url === "https://careers.example/rbi-repo").searchProviderCount,
+    2,
+    "Provider agreement remains available as metadata even when lexical relevance ranks a result lower.",
+  );
+});
+

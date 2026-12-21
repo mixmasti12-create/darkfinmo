@@ -185,7 +185,7 @@ function normalizeSkills(value) {
   return value.map((item, index) => cloneJsonObject(item, "Agent skill " + (index + 1), 4_000));
 }
 
-function createAgentScopedModelCentre(modelCentre, { agentId, task, step, context }) {
+function createAgentScopedModelCentre(modelCentre, { agentId, task, step, context, authorizeModelInvocation }) {
   if (!modelCentre || typeof modelCentre !== "object"
     || typeof modelCentre.generate !== "function") return modelCentre ?? null;
 
@@ -201,6 +201,13 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step, contex
       ? { sourceAccountId: cleanText(context.entityCoreCanonicalAccountId, "Model invocation account ID", 80) }
       : {}),
   };
+
+  async function assertModelInvocationAuthorized() {
+    if (typeof authorizeModelInvocation !== "function"
+      || await authorizeModelInvocation() !== true) {
+      throw new Error("The Core permission check denied " + agentId + " Model Centre inference.");
+    }
+  }
 
   function bindInvocationOptions(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -242,12 +249,18 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step, contex
             : modelCentre.getStatus(),
         }
       : {}),
-    generate: async (messages, inputOptions = {}) =>
-      modelCentre.generate(messages, bindInvocationOptions(inputOptions)),
+    generate: async (messages, inputOptions = {}) => {
+      const boundOptions = bindInvocationOptions(inputOptions);
+      await assertModelInvocationAuthorized();
+      return modelCentre.generate(messages, boundOptions);
+    },
     ...(typeof modelCentre.generateStreaming === "function"
       ? {
-          generateStreaming: async (messages, inputOptions = {}, onPartialText) =>
-            modelCentre.generateStreaming(messages, bindInvocationOptions(inputOptions), onPartialText),
+          generateStreaming: async (messages, inputOptions = {}, onPartialText) => {
+            const boundOptions = bindInvocationOptions(inputOptions);
+            await assertModelInvocationAuthorized();
+            return modelCentre.generateStreaming(messages, boundOptions, onPartialText);
+          },
         }
       : {}),
   };
@@ -348,11 +361,14 @@ export function createEntityCoreAgentRuntime(options = {}) {
       });
       if (!memoryAllowed) throw new Error("Private memory access was not authorized for " + agentId + ".");
 
+      const accountId = typeof context.entityCoreCanonicalAccountId === "string"
+        ? context.entityCoreCanonicalAccountId : null;
       const privateMemory = normalizeMemoryItems(await options.memory.read({
         agentId,
         taskId: task.taskId,
         objective: task.objective,
         limit: maxMemoryItems,
+        accountId,
       }), maxMemoryItems);
       const resumeCheckpoint = await options.checkpoints.load({
         agentId,
@@ -360,6 +376,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         traceId: task.traceId,
         executionRunId: task.executionRunId ?? null,
         stepId: step.stepId,
+        ...(accountId ? { accountId } : {}),
       });
       const skills = normalizeSkills(await loadSkills({
         agentId,
@@ -383,6 +400,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           agentId,
           taskId: task.taskId,
           traceId: task.traceId,
+          ...(accountId ? { accountId } : {}),
         }), "Agent workspace", 20_000);
       } else {
         workspace = cloneJsonObject(await createWorkspace({
@@ -398,6 +416,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         taskId: task.taskId,
         traceId: task.traceId,
         executionRunId: task.executionRunId ?? null,
+        ...(accountId ? { accountId } : {}),
         stepId: step.stepId,
         phase: "started",
         recordedAt: now().toISOString(),
@@ -417,7 +436,28 @@ export function createEntityCoreAgentRuntime(options = {}) {
             : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
           skills,
           workspace,
-          modelCentre: createAgentScopedModelCentre(options.modelCentre, { agentId, task, step, context }),
+          modelCentre: createAgentScopedModelCentre(options.modelCentre, {
+            agentId, task, step, context,
+            authorizeModelInvocation: async () => {
+              const cancellationRequested = () => context?.signal?.aborted === true;
+              if (cancellationRequested() || await getAgentStatus(agentId) !== "active") return false;
+              const authorized = await permitted({
+                operation: "agent.execute",
+                agentId,
+                permissionKeys: [...profile.permissions],
+                task,
+                step,
+                context,
+              });
+              // Permission adapters may be asynchronous. Recheck cancellation
+              // and role state after they settle, immediately before the model
+              // provider is invoked, so a signal/role change during that await
+              // cannot authorize a stale inference.
+              return authorized === true
+                && !cancellationRequested()
+                && await getAgentStatus(agentId) === "active";
+            },
+          }),
         });
         const output = cloneJson(rawOutput, "Agent output", MAX_OUTPUT_BYTES);
         if (!output || typeof output !== "object" || Array.isArray(output)) {
@@ -464,6 +504,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
                 taskId: task.taskId,
                 traceId: task.traceId,
                 entries,
+                accountId,
               });
               memoryWriteStatus = "saved";
             } catch (memoryError) {
@@ -495,6 +536,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
                 traceId: task.traceId,
                 stepId: step.stepId,
                 entries: normalizedWorkspaceEntries,
+                ...(accountId ? { accountId } : {}),
               });
               workspaceWriteStatus = "saved";
             } catch (workspaceError) {
@@ -516,6 +558,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           taskId: task.taskId,
           traceId: task.traceId,
           executionRunId: task.executionRunId ?? null,
+          ...(accountId ? { accountId } : {}),
           stepId: step.stepId,
           phase: "completed",
           recordedAt: now().toISOString(),
@@ -533,6 +576,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             taskId: task.taskId,
             traceId: task.traceId,
             executionRunId: task.executionRunId ?? null,
+            ...(accountId ? { accountId } : {}),
             stepId: step.stepId,
             phase: "failed",
             recordedAt: now().toISOString(),

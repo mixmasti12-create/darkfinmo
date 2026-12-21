@@ -1,3 +1,5 @@
+import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+
 export const DEFAULT_SHARED_BROWSER_MODEL_ID = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
 export const COMPATIBLE_SHARED_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
 
@@ -62,6 +64,7 @@ export interface BrowserModelKernelStatus {
   loaded: boolean;
   loading: boolean;
   modelId: string | null;
+  modelAttestation: BrowserModelLoaderAttestation | null;
   progress: number | null;
   message: string;
   lastError: string | null;
@@ -78,6 +81,7 @@ function initialStatus(): BrowserModelKernelStatus {
     loaded: false,
     loading: false,
     modelId: null,
+    modelAttestation: null,
     progress: null,
     message: "No browser model is loaded.",
     lastError: null,

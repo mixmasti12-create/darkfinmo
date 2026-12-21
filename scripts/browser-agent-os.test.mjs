@@ -2,9 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort } from "../agent-os/model-evidence-contract.mjs";
 import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-authorization.mjs";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import {
+  rejectUnverifiedModelDigest,
+} from "../src/browser-agent-os/model-artifact-identity.mjs";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
   BROWSER_AGENT_TOOL_CONTRACTS,
@@ -16,6 +20,54 @@ import {
 } from "../src/browser-agent-os/tool-manifest.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+
+// A model label is not an artifact attestation; missing provenance must stay ineligible.
+test("Browser Agent OS model registration rejects caller-supplied artifact digests until trusted identity attestation exists", async () => {
+  assert.equal(rejectUnverifiedModelDigest(undefined), null);
+  assert.equal(rejectUnverifiedModelDigest(null), null);
+  for (const value of [
+    "sha256:" + "a".repeat(64),
+    "sha256:" + "b".repeat(64),
+    "unverified-model-hash",
+    "",
+    42,
+    {},
+  ]) {
+    assert.throws(
+      () => rejectUnverifiedModelDigest(value),
+      /caller-supplied model digest.*trusted loader/i,
+    );
+  }
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /rejectUnverifiedModelDigest\(input\.digest\)/);
+  assert.match(core, /verifyBrowserModelLoaderAttestation\(suppliedAttestation, modelName\)/);
+  assert.ok(core.includes("benchmarkEligible: Boolean(artifactAttestation),"));
+  assert.ok(core.includes("digest: artifactAttestation?.modelDigest ?? null,"));
+});
+
+test("Browser standard Quant benchmark persists same-runtime Risk receipts and v4 consumes only fresh exact receipts", async () => {
+  const [core, runtime, mission] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(core, /reviewTaskBenchmarkReceipt/);
+  assert.match(core, /quantBenchmarkInvocationLineagePass/);
+  assert.match(core, /caseResult\.invocationId === invocation\.runId/);
+  assert.match(core, /caseResult\.promptHash === invocation\.promptHash/);
+  assert.match(core, /targetTaskInput\.modelDigest === output\.modelDigest/);
+  assert.match(core, /quantBenchmarkArtifactReview\?\.modelPassed === true/);
+  assert.match(core, /taskBenchmarkReceipts,/);
+  assert.match(core, /listQualifiedTaskBenchmarkReceipts/);
+  assert.match(runtime, /runBrowserQuantStandardTaskBenchmark/);
+  assert.match(runtime, /taskRunId: runId/);
+  assert.match(runtime, /independent Risk Auditor verification/);
+  assert.match(mission, /Run standard Quant benchmark \+ Risk review/);
+  assert.match(mission, /receipt\.qualified === true/);
+  assert.match(core, /sourceRuntime: "browser-agent-os"/);
+  assert.match(core, /TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE/);
+});
 
 test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and remains advisory", async () => {
   const [core, mission] = await Promise.all([
@@ -35,12 +87,57 @@ test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and 
   assert.ok(!mission.includes("models/invocations?agentId="));
 });
 
+
+test("Browser Agent OS task intake, delegation, evidence cohorts and execution use BCL ownership", async () => {
+  const workUnits = [
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "news_research"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  for (const [agentId, workUnitType] of workUnits) {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os", agentId, workUnitType,
+    });
+    assert.equal(assignment.allowed, true, agentId + " / " + workUnitType);
+    assert.equal(assignment.externalWriteAllowed, false);
+  }
+  for (const [agentId, workUnitType] of [
+    ["data-scout", "news_research"],
+    ["quant-strategist", "risk_review"],
+    ["risk-auditor", "finance_calculation"],
+    ["ux-intelligence", "finance_research"],
+  ]) {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os", agentId, workUnitType,
+    });
+    assert.equal(assignment.allowed, false, agentId + " / " + workUnitType);
+  }
+
+  const [core, runtime] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+  ]);
+  assert.match(core, /import \{ resolveBusinessCapabilityTaskAssignment, type BusinessCapabilityAgentId \}/);
+  assert.match(core, /function assertBrowserBusinessCapabilityTaskAssignment\(/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Task creation"\)/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Delegated task"\)/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Task evidence profile"\)/);
+  assert.doesNotMatch(core, /const allowedTypes: Record<string, string\[\]> =/);
+  assert.doesNotMatch(core, /SAFE_TASK_TYPES/);
+  assert.doesNotMatch(runtime, /expectedTaskTypes:/);
+  assert.match(runtime, /resolveBusinessCapabilityTaskAssignment\(/);
+  assert.match(runtime, /business capability mapping is missing or mismatched/);
+});
+
 test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
-  const [home, chat, store, documents, css] = await Promise.all([
+  const [home, chat, store, documents, documentContract, css] = await Promise.all([
     read("src/entity-core-home.tsx"),
     read("src/entity-core-chat.tsx"),
     read("src/entity-chat-store.ts"),
     read("src/entity-core-documents.ts"),
+    read("src/entity-core-document-contract.mjs"),
     read("src/entity-core-chat.css"),
   ]);
   assert.match(home, /<EntityCoreChat \/>/);
@@ -82,7 +179,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(documents, /source-code/);
   assert.match(documents, /TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(documents, /binary NUL/);
-  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.match(documentContract, /maxFileBytes: 256 \* 1024/);
   assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
   assert.doesNotMatch(chat, /eval\(|new Function|child_process|spawn\(/);
   assert.match(css, /\.entity-chat-sidebar/);
@@ -207,7 +304,7 @@ test("Browser Model Centre persists one approved model and independent per-agent
   assert.match(core, /Register and load the shared browser model before assigning it to an agent/);
   assert.match(mission, /modelKernel\.load\(selectedModel\.modelId\)/);
   assert.match(mission, /BROWSER_MODEL_CATALOG/);
-  assert.match(mission, /await api\("\/models\/register", "POST", \{ modelName \}\)/);
+  assert.ok(mission.includes("...(attestation ? { attestation } : {})"));
   assert.match(mission, /selfTest\.status !== "ready"/);
   assert.match(mission, /browserCompatibilityNote/);
   assert.match(mission, /recommendedBrowserModelId/);
@@ -274,6 +371,35 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   assert.match(mission, /Private memory policy/);
   assert.match(mission, /Open workspace/);
 });
+
+test("Browser public news is routed through Data Scout and exact Risk-reviewed evidence before UX consumption", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const contracts = await read("src/browser-agent-os/runtime-contract.mjs");
+  const manifest = await read("src/browser-agent-os/tool-manifest.mjs");
+  const newsCapture = await read("src/browser-agent-os/news-research-execution.mjs");
+  const verifiedConsumption = await read("src/browser-agent-os/verified-news-consumption.mjs");
+
+  assert.match(core, /verifyDataScoutNewsIntegrity/);
+  assert.match(core, /newsEvidenceContentHashesMatch/);
+  assert.match(core, /uxVerifiedDataScoutLineagePass/);
+  assert.match(core, /Consume Risk-reviewed Data Scout brief/);
+  assert.match(core, /automatically queued, independent Risk Auditor review/);
+  assert.match(runtime, /executePublicNewsResearch/);
+  assert.match(runtime, /consumeVerifiedDataScoutBrief/);
+  assert.match(runtime, /awaiting_data_scout/);
+  assert.match(runtime, /awaiting_risk_review/);
+  assert.match(runtime, /evidenceVisibleToTask/);
+  assert.match(runtime, /toolArguments: tool\.arguments/);
+  assert.match(contracts, /owner_public_news_research/);
+  assert.match(contracts, /news-source-triage/);
+  assert.match(manifest, /manual_risk_gated_public_news_and_owner_supplied_sources/);
+  assert.match(newsCapture, /data_scout_public_news_search/);
+  assert.match(newsCapture, /eventDate: null/);
+  assert.match(verifiedConsumption, /passing Risk Auditor receipt/);
+  assert.match(verifiedConsumption, /reviewerInvocationId/);
+});
+
 
 test("private memory APIs require one agent identity and prevent cross-agent references", async () => {
   const core = await read("src/browser-agent-os/core.ts");
@@ -396,7 +522,8 @@ test("Entity Core chat dispatches user-supplied experience observations through 
   assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
   assert.match(chat, /const executeUxReviewCapability = async/);
   assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
-  assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
+  assert.match(chat, /const \{ reviewFirstPartyExperience: reviewExperience \} = await import\("\.\/entity-core-experience-review"\)/);
+  assert.match(chat, /reviewExperience\(observation\)/);
   assert.match(planner, /experienceReviewRequested: experience/);
   assert.match(planner, /experience: "general\.first-party-experience-review"/);
   assert.match(skills, /reviewFirstPartyUX/);
@@ -455,18 +582,21 @@ test("the optional tools console does not interrupt a task owned by the active c
   assert.match(chatSource, /const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId\(\)/);
 });
 
-test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {
-  const [chat, planner, core] = await Promise.all([
+test("Entity Core uses the shared versioned planner and persists its plan without dumping internals into the transcript", async () => {
+  const [chat, planner, registry, core] = await Promise.all([
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-planner.mjs"),
+    read("src/entity-core-intent-registry.mjs"),
     read("src/autonomous-entity-core.ts"),
   ]);
-  assert.match(chat, /import \{ planEntityCoreRequest \} from "\.\/entity-core-planner\.mjs"/);
+  assert.match(chat, /await import\("\.\/entity-core-planner\.mjs"\)/);
   assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
-  assert.match(chat, /executionPlan: executionPlan\.plan/);
-  assert.match(chat, /Execution plan · /);
-  assert.match(chat, /These are planned steps, not completed operations/);
-  assert.match(planner, /finance-news-direct-research/);
+  assert.match(chat, /executionPlan: executionPlan\.plan/,
+    "The shared planner output remains attached to the canonical task.");
+  assert.doesNotMatch(chat, /Execution plan · |These are planned steps, not completed operations/,
+    "The internal plan is retained in the task ledger, not printed as assistant transcript filler.");
+  assert.match(registry, /route: "finance-news-direct-research"/,
+    "Finance & News remains an explicit capability in the typed planner registry.");
   assert.match(planner, /produce-analysis-and-scenarios/);
   assert.doesNotMatch(planner, /await-human-acceptance/);
   assert.match(planner, /preserve-source-provenance/);
@@ -475,9 +605,10 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
 });
 
 test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {
-  const [chat, planner, skills, capabilities, consoleSource] = await Promise.all([
+  const [chat, planner, registry, skills, capabilities, consoleSource] = await Promise.all([
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-planner.mjs"),
+    read("src/entity-core-intent-registry.mjs"),
     read("src/entity-core-skills.ts"),
     read("src/entity-core-capabilities.ts"),
     read("src/autonomous-entity-console.tsx"),
@@ -486,8 +617,8 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(chat, /Never execute, import, compile, shell out, install packages, modify local files or write to a repository/);
   assert.match(chat, /const codeAssistanceRequested = executionPlan\.codeRelated/);
   assert.match(chat, /maxTokens: codeAssistanceRequested \? 768 : 512/);
-  assert.match(planner, /route = "coding-assistance"/);
-  assert.match(planner, /route = "source-code-review"/);
+  assert.match(registry, /route: "coding-assistance"/);
+  assert.match(registry, /route: "source-code-review"/);
   assert.match(skills, /skillId: "general\.coding-assistance"/);
   assert.match(skills, /handlerId: "generateCodeWithLocalModel"/);
   assert.match(capabilities, /id: "general\.coding-assistance"/);
@@ -495,7 +626,13 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(consoleSource, /getEntityCoreSkills\(capabilityRows, ENTITY_CORE_APPLICATION_EXECUTOR_IDS\)/);
   assert.match(consoleSource, /ENTITY_CORE_APPLICATION_EXECUTOR_IDS/);
   assert.match(skills, /requiredExecutorIds: \["entity-core-coding-assistance"\]/);
-  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{\s*setActiveCapabilityIdentity\(input\);\s*return executeCodingAssistanceCapability\(input\);\s*\}/);
+  const codingHandlerStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async", codingHandlerStart);
+  assert.ok(codingHandlerStart >= 0 && pipelineStart > codingHandlerStart,
+    "Coding assistance must remain a dedicated executor.");
+  const handler = chat.slice(codingHandlerStart, pipelineStart);
+  assert.match(handler, /const executeCodingAssistanceCapability = async \(input: UniversalEntityExecutorInput\) =>/);
 });
 
 test("Entity Core can export an assistant report as a local Markdown file with source provenance", async () => {
@@ -674,6 +811,9 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /delegation_batch_committed/);
   assert.match(core, /sameRequest/);
+  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
+  assert.match(core, /childInput\.autoDispatch !== parentInput\.autoDispatch/);
+  assert.match(core, /requests\.length === 1/);
   assert.match(core, /item\.verificationStatus !== "failed"/);
   assert.match(core, /\["failed", "blocked", "cancelled"\]\.includes\(String\(item\.status\)\)/);
   assert.match(core, /delegatedTaskMatch/);
@@ -735,14 +875,20 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(complete, /existingReview/);
   assert.match(complete, /agentId: "risk-auditor"/);
   assert.match(complete, /taskType: "risk_review"/);
-  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /autoDispatch === true/);
+  assert.match(complete, /\? \{ autoDispatch: true \}/);
+  assert.match(complete, /input: \{/);
+  assert.match(complete, /targetTaskId: taskId/);
   assert.match(complete, /delegated_child_risk_review_queued/);
   assert.match(complete, /handoffMessageId/);
   assert.match(complete, /tx\.objectStore\("messages"\)\.add\(/);
   assert.match(complete, /recipientAgentId: "risk-auditor"/);
   assert.match(complete, /handoffKind: "delegated_child_risk_review"/);
   assert.match(complete, /existingReview/);
-  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /autoDispatch === true/);
+  assert.match(complete, /\? \{ autoDispatch: true \}/);
+  assert.match(complete, /input: \{/);
+  assert.match(complete, /targetTaskId: taskId/);
   assert.match(complete, /requestedByAgentId: "commander"/);
   assert.match(complete, /agentId: "risk-auditor"/);
   assert.match(core, /function blockDelegationAncestors/);
@@ -785,6 +931,26 @@ test("browser execution runtime creates bounded child handoffs then yields and r
   assert.match(mission, /waitingChildren/);
   assert.match(mission, /waiting for delegated children/);
   assert.match(mission, /mc-task-children/);
+});
+
+test("an exact Browser Agent OS task claim does not recover another expired same-agent lease", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const claimStart = core.indexOf("async claimNextTask(");
+  const claimEnd = core.indexOf("\n  async getTaskContext", claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = core.slice(claimStart, claimEnd);
+  const recoveryStart = claim.indexOf("for (const stale of tasks.filter((item) =>");
+  const recoveryEnd = claim.indexOf(")) {", recoveryStart);
+  assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart);
+  const recoveryFilter = claim.slice(recoveryStart, recoveryEnd);
+  assert.match(recoveryFilter, /item\.agentId === agentId/);
+  assert.match(recoveryFilter, /\(!requestedTaskId \|\| String\(item\.taskId \?\? ""\) === requestedTaskId\)/,
+    "an exact claim must recover only the requested task's expired lease");
+  assert.match(recoveryFilter, /\(!missionId \|\| item\.missionId === missionId\)/,
+    "a mission-scoped claim must not recover another mission's task");
+  assert.match(recoveryFilter, /item\.status === "running"/);
+  assert.match(recoveryFilter, /item\.leaseUntil <= now/);
+  assert.match(claim, /const next = tasks\.map\(\(item\) => recoveredTaskIds\.has/);
 });
 
 test("the first claim after lease expiry can immediately reclaim the recovered task", async () => {
@@ -931,6 +1097,26 @@ test("specialist task authorization fails closed on missing role, tool and evide
     );
     assert.deepEqual(authorization, { toolId: spec.toolId, permission: spec.permission });
   }
+  const publicSearchAuthorization = assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy and banking updates", limit: 3, autoDispatch: false },
+  );
+  assert.deepEqual(publicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
+  const autoPublicSearchAuthorization = assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3, autoDispatch: true },
+  );
+  assert.deepEqual(autoPublicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
+  assert.throws(() => assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3 },
+  ), /explicit owner-selected dispatch mode/);
 
   const dataScout = inputs["data-scout"];
   const basePermissions = ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"];
@@ -1156,4 +1342,63 @@ test("Browser Agent OS six-role mission acceptance is wired into CI with Command
   assert.match(browserAcceptance, /automaticExecution !== false/);
   assert.match(workflow, /node \.qa\/agent-os-six-role-browser\.mjs/);
   assert.match(executionRuntime, /ux-intelligence.*news_research/);
+});
+
+test("Browser Agent OS v4 projects exact complex Quant receipts into the complex task-quality gate", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const receiptStart = core.indexOf("async listQualifiedTaskBenchmarkReceipts(");
+  const receiptEnd = core.indexOf("\n  async recommendModelsV4(", receiptStart);
+  const receiptProjection = core.slice(receiptStart, receiptEnd);
+  assert.ok(receiptStart >= 0 && receiptEnd > receiptStart);
+  assert.match(receiptProjection, /complexity: "standard" \| "complex"/);
+  assert.match(receiptProjection, /const suite = complexity === "complex" \? BROWSER_QUANT_COMPLEX_SUITE : BROWSER_QUANT_STANDARD_SUITE/);
+  assert.match(receiptProjection, /task\.complexity === complexity/);
+  assert.match(receiptProjection, /input\.benchmarkSuiteId === suite\.suiteId/);
+  assert.match(receiptProjection, /const benchmarkCaseIds = suite\.cases\.map/);
+  assert.match(receiptProjection, /workUnitType: suite\.workUnitType/);
+  assert.match(receiptProjection, /taskProfileId: suite\.taskProfileId/);
+  assert.match(receiptProjection, /complexity,/);
+  assert.match(receiptProjection, /sourceRuntime: "browser-agent-os"/);
+  assert.match(receiptProjection, /verification\.reviewScope !== TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE/);
+  assert.match(receiptProjection, /reviewerInvocationId/);
+  assert.match(receiptProjection, /reviewTaskBenchmarkReceipt\(/);
+
+  const recommendationStart = core.indexOf("async recommendModelsV4(");
+  const recommendation = core.slice(recommendationStart);
+  assert.match(recommendation, /taskProfile\.complexity === "standard" \|\| taskProfile\.complexity === "complex"/);
+  assert.match(recommendation, /listQualifiedTaskBenchmarkReceipts\(agentId, taskType, taskProfile\.complexity, models, referenceTime\)/);
+  assert.match(recommendation, /complexity: taskProfile\.complexity/);
+  assert.match(recommendation, /qualifiedCount: taskBenchmarkReceipts\.length/);
+  assert.match(recommendation, /taskProfile\.complexity !== "routine"/);
+  assert.match(recommendation, /BROWSER_QUANT_COMPLEX_SUITE\.taskType/);
+});
+
+test("Browser complex Quant benchmark uses its exact suite, independent Risk replay and a still-blocked v4 profile", async () => {
+  const [core, runtime, mission, policy, receiptContract] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/mission-control.tsx"),
+    read("agent-os/model-selection-policy-v4.mjs"),
+    read("agent-os/task-benchmark-receipt-contract.mjs"),
+  ]);
+  assert.match(core, /QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE/);
+  assert.match(core, /isQuantComplexBenchmarkTask/);
+  assert.match(core, /targetTaskInput\.complexity === "complex"/);
+  assert.match(core, /reviewQuantComplexBenchmarkArtifact\(output\)/);
+  assert.match(core, /complexity: quantBenchmarkSuite\.complexity/);
+  assert.match(core, /reviewTaskBenchmarkReceipt\(/);
+  assert.match(core, /taskBenchmarkReceiptQualification: receiptQualification/);
+  assert.match(runtime, /runBrowserQuantComplexTaskBenchmark/);
+  assert.match(runtime, /evaluateQuantComplexBenchmarkCase/);
+  assert.match(runtime, /reviewQuantComplexBenchmarkArtifact/);
+  assert.match(runtime, /complexQuantBenchmark:/);
+  assert.match(runtime, /COMPLEX QUANT MODEL-TASK BENCHMARK REVIEW/);
+  assert.match(mission, /Run complex Quant benchmark \+ Risk review/);
+  assert.match(mission, /complexity: "complex"/);
+  assert.match(mission, /quantComplexBenchmarkResult\.receiptQualified/);
+  assert.match(receiptContract, /QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE/);
+  assert.match(policy, /runtimeExecutionCommissioned: false/);
+  assert.match(policy, /recommendationAllowed: false/);
+  assert.match(policy, /Recommendations remain blocked/);
+  assert.match(policy, /qualified same-runtime Risk receipt/);
 });

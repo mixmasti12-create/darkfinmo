@@ -16,9 +16,13 @@ function fixture(t, now = "2026-11-30T12:00:00.000Z") {
 }
 function createQueuedTask(core, agentId = "data-scout") {
   const mission = core.createMission({ objective: "Research official monetary policy statements." });
+  const taskType = agentId === "quant-strategist" ? "finance_calculation" : "finance_research";
+  const objective = agentId === "quant-strategist"
+    ? "Calculate a bounded financial sensitivity from supplied values."
+    : "Collect and record the latest eligible central-bank publication.";
   const task = core.enqueueTask({
     missionId: mission.missionId, agentId, requestedByAgentId: "commander",
-    taskType: "finance_research", objective: "Collect and record the latest eligible central-bank publication.",
+    taskType, objective,
     input: { region: "IN" },
   });
   return { mission, task };
@@ -353,6 +357,63 @@ test("task bus enforces the assigned agent, one active lease and structured outp
   assert.equal(artifacts[0].contentHash, completed.outputHash);
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
   assert.equal(core.getSnapshot().metrics.runs, 1);
+});
+
+test("Node Agent OS applies BCL accountability before persisting root and delegated tasks", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Exercise role-owned Node task intake." });
+  const defaults = [
+    ["commander", "mission_planning"],
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  const queued = defaults.map(([agentId, expectedTaskType]) => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId,
+    requestedByAgentId: "commander",
+    objective: "Create the role-correct default task for " + agentId + ".",
+  }));
+  assert.deepEqual(queued.map((task) => [task.agentId, task.taskType]), defaults);
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "A Data Scout must not be assigned an independent Risk review.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "evolution-agent",
+    requestedByAgentId: "commander",
+    taskType: "learning-review",
+    objective: "Evolution must not enter the ordinary specialist execution queue.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "analysis",
+    objective: "An unregistered generic task family must not be persisted.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  const parent = queued.find((task) => task.agentId === "data-scout");
+  core.claimTask("data-scout", parent.taskId);
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout",
+    agentId: "risk-auditor",
+    taskType: "finance_calculation",
+    objective: "A delegated task must match the target agent's BCL responsibility.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.equal(core.getMission(mission.missionId).tasks.length, defaults.length,
+    "Mismatched, advisory and unsupported tasks must not enter the persistent queue.");
 });
 
 test("exact task claims never claim another queued task for the same specialist", (t) => {
@@ -760,6 +821,182 @@ test("parent tasks wait for child completion and Risk verification before checkp
   assert.equal(completed.status, "completed");
 });
 
+test("UX news research resumes between Data Scout completion and its exact sibling Risk receipt", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Research finance news and issuer developments using permitted public sources." });
+  const parent = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "ux-intelligence",
+    requestedByAgentId: "commander",
+    taskType: "news_research",
+    objective: "Coordinate finance-news research with Data Scout and independent Risk review.",
+    input: { query: "central bank policy and listed issuer developments" },
+  });
+  const firstParentRun = core.claimNextTask("ux-intelligence", parent.taskId);
+  assert.equal(firstParentRun.taskId, parent.taskId);
+
+  const scout = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Retrieve permitted finance-news sources and preserve publication and retrieval chronology.",
+    input: { query: "central bank policy and listed issuer developments", limit: 3 },
+  });
+  assert.equal(scout.parentTaskId, parent.taskId);
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Review the exact Data Scout news deliverable.",
+    input: { targetTaskId: scout.taskId },
+  }), error => error.code === "news_research_risk_target_not_reviewable",
+  "Risk review cannot be queued before the Data Scout child is complete.");
+
+  const firstWait = core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: firstParentRun.runId,
+  });
+  assert.equal(firstWait.waiting, true);
+  assert.deepEqual(firstWait.pendingChildTaskIds, [scout.taskId]);
+
+  const scoutRun = core.claimNextTask("data-scout", scout.taskId);
+  assert.equal(scoutRun.taskId, scout.taskId);
+  core.completeTask({
+    agentId: "data-scout",
+    taskId: scout.taskId,
+    output: {
+      summary: "Data Scout captured permitted finance-news source leads.",
+      runId: scoutRun.runId,
+      evidenceFactIds: [],
+      calculationIds: [],
+    },
+  });
+  assert.equal(core.getTask(parent.taskId).status, "queued",
+    "UX Intelligence resumes after Data Scout completion so it can request the next stage.");
+  assert.equal(core.getTask(scout.taskId).verificationStatus, "pending");
+
+  const secondParentRun = core.claimNextTask("ux-intelligence", parent.taskId);
+  assert.equal(secondParentRun.taskId, parent.taskId);
+  const riskChild = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify the exact Data Scout finance-news child artifact.",
+    input: { targetTaskId: scout.taskId },
+  });
+  assert.equal(riskChild.parentTaskId, parent.taskId);
+
+  const secondWait = core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: secondParentRun.runId,
+  });
+  assert.equal(secondWait.waiting, true);
+  assert.deepEqual(new Set(secondWait.pendingChildTaskIds), new Set([scout.taskId, riskChild.taskId]));
+
+  const riskRun = core.claimNextTask("risk-auditor", riskChild.taskId);
+  assert.equal(riskRun.taskId, riskChild.taskId);
+  const scoutArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === scout.taskId);
+  const checks = {
+    exactTargetArtifact: true,
+    completedTargetRun: true,
+    evidenceLinks: true,
+  };
+  const reviewerInvocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    taskId: riskChild.taskId,
+    missionId: mission.missionId,
+    runId: riskRun.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId: scout.taskId },
+  });
+  const reviewerOutput = {
+    summary: "Risk Auditor independently verified the exact Data Scout child artifact lineage.",
+    result: {
+      targetTaskId: scout.taskId,
+      targetRunId: scoutRun.runId,
+      targetArtifactId: scoutArtifact.artifactId,
+      targetArtifactHash: scoutArtifact.contentHash,
+      verificationPassed: true,
+      checks,
+    },
+    evidenceFactIds: [],
+    calculationIds: [],
+  };
+  const completedInvocation = core.completeToolInvocation({
+    invocationId: reviewerInvocation.invocationId,
+    agentId: "risk-auditor",
+    output: reviewerOutput,
+  });
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: scout.taskId,
+    passed: true,
+    reason: "Invocation-bound Risk review passed for the exact Data Scout child.",
+    receipt: {
+      reviewerTaskId: riskChild.taskId,
+      reviewerRunId: riskRun.runId,
+      reviewerInvocationId: reviewerInvocation.invocationId,
+      reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput,
+      targetRunId: scoutRun.runId,
+      targetArtifactId: scoutArtifact.artifactId,
+      targetArtifactHash: scoutArtifact.contentHash,
+      checks,
+    },
+  });
+  assert.equal(verification.task.verificationStatus, "passed");
+  assert.equal(core.getTask(parent.taskId).status, "waiting_children",
+    "the parent waits until the Risk reviewer has also completed its own task.");
+
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: riskChild.taskId,
+    output: {
+      summary: "Risk Auditor completed the independent review task.",
+      runId: riskRun.runId,
+      evidenceFactIds: [],
+      calculationIds: [],
+    },
+  });
+  assert.equal(core.getTask(parent.taskId).status, "queued",
+    "the completed Risk child wakes the UX parent only after recording the passed receipt.");
+
+  const children = core.listChildTasks(parent.taskId, "ux-intelligence");
+  const reviewedRiskChild = children.find(item => item.taskId === riskChild.taskId);
+  assert.deepEqual(reviewedRiskChild.reviewedTargetTaskIds, [scout.taskId]);
+  assert.equal(
+    children.find(item => item.taskId === scout.taskId).verifiedArtifact.contentHash,
+    core.getTask(scout.taskId).outputHash,
+  );
+
+  const resumedParent = core.claimNextTask("ux-intelligence", parent.taskId);
+  assert.equal(resumedParent.taskId, parent.taskId);
+  const finalGate = core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: resumedParent.runId,
+  });
+  assert.equal(finalGate.waiting, false);
+  assert.equal(finalGate.blocked, false);
+  const completedParent = core.completeTask({
+    agentId: "ux-intelligence",
+    taskId: parent.taskId,
+    output: {
+      summary: "UX Intelligence integrated the exact Risk-passed Data Scout research brief.",
+      runId: resumedParent.runId,
+      evidenceFactIds: [],
+      calculationIds: [],
+    },
+  });
+  assert.equal(completedParent.status, "completed");
+  assert.equal(completedParent.verificationStatus, "pending",
+    "the parent deliverable remains awaiting its own independent verification.");
+});
+
 test("a failed grandchild propagates blocking and Commander review through every waiting ancestor", (t) => {
   const { core } = fixture(t);
   const { mission, task: rootTask } = createQueuedTask(core, "data-scout");
@@ -1155,22 +1392,66 @@ test("agent workspace items persist across a SQLite process restart", (t) => {
   assert.deepEqual(restored.value, { pattern: "repeated executor timeout", reviewOnly: true });
 });
 
-test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
+test("scheduled triggers create BCL-mapped specialist tasks with role-matched work types", (t) => {
+  const { core } = fixture(t);
+  const expected = [
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  const firstDueAt = Date.parse("2026-11-30T11:00:00.000Z");
+  const schedules = expected.map(([agentId], index) => core.createSchedule({
+    name: "Daily " + agentId,
+    agentId,
+    objective: "Run an approved recurring task for " + agentId + ".",
+    intervalSeconds: 3600,
+    nextRunAt: new Date(firstDueAt + index * 1000).toISOString(),
+  }));
+  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
+  assert.equal(created.length, expected.length);
+  for (const [index, [agentId, taskType]] of expected.entries()) {
+    assert.equal(created[index].scheduleId, schedules[index].scheduleId);
+    const mission = core.getMission(created[index].missionId);
+    assert.equal(mission.scope, "finance_only");
+    assert.equal(mission.tasks.length, 1);
+    assert.equal(mission.tasks[0].agentId, agentId);
+    assert.equal(mission.tasks[0].taskType, taskType);
+    assert.equal(mission.tasks[0].status, "queued");
+  }
+  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+});
+
+test("recurring schedules reject coordinators and advisory agents before persistence", (t) => {
+  const { core } = fixture(t);
+  for (const agentId of ["commander", "evolution-agent"]) {
+    assert.throws(() => core.createSchedule({
+      name: "Unsupported " + agentId,
+      agentId,
+      objective: "Must not create a specialist execution schedule.",
+      intervalSeconds: 3600,
+    }), error => error.code === "business_capability_assignment_denied");
+  }
+  assert.equal(core.listSchedules().length, 0);
+});
+
+test("scheduled task creation rechecks BCL ownership for legacy schedule rows", (t) => {
   const { core } = fixture(t);
   const schedule = core.createSchedule({
-    name: "Daily RBI research", agentId: "data-scout",
+    name: "Daily RBI research",
+    agentId: "data-scout",
     objective: "Review newly published official monetary-policy documents.",
-    intervalSeconds: 3600, nextRunAt: "2026-11-30T11:00:00.000Z",
+    intervalSeconds: 3600,
+    nextRunAt: "2026-11-30T11:00:00.000Z",
   });
-  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
-  assert.equal(created.length, 1);
-  assert.equal(created[0].scheduleId, schedule.scheduleId);
-  const mission = core.getMission(created[0].missionId);
-  assert.equal(mission.scope, "finance_only");
-  assert.equal(mission.tasks.length, 1);
-  assert.equal(mission.tasks[0].agentId, "data-scout");
-  assert.equal(mission.tasks[0].status, "queued");
-  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+  // Simulate a legacy or externally modified schedule that no longer maps to
+  // an executable role; tick-time checks must block before a mission/task row.
+  core.db.prepare("UPDATE agent_schedules SET agent_id='evolution-agent' WHERE schedule_id=?")
+    .run(schedule.scheduleId);
+  assert.throws(() => core.runDueSchedules("2026-11-30T12:00:00.000Z"),
+    error => error.code === "business_capability_assignment_denied");
+  assert.equal(core.listMissions().length, 0);
+  assert.equal(core.listSchedules()[0].lastMissionId, null);
 });
 
 test("SQLite ledger survives a close and reopen", (t) => {
@@ -2083,4 +2364,43 @@ test("Node Agent OS evidence history excludes unverified completions, other prov
     }),
     error => error.code === "invalid_task_profile",
   );
+});
+
+
+test("Node Agent OS model-evidence cohort profiles follow BCL ownership rather than a duplicate role table", (t) => {
+  const { core } = fixture(t);
+  const validProfiles = [
+    ["ux-intelligence", "news_research"],
+    ["ux-intelligence", "ux_observation_review"],
+    ["ux-intelligence", "first_party_experience_review"],
+    ["quant-strategist", "quantitative_review"],
+    ["commander", "mission_planning"],
+  ];
+  for (const [agentId, taskType] of validProfiles) {
+    const result = core.listTaskModelEvidenceCohort({
+      agentId, taskType, complexity: "routine",
+      providerId: "node-agent-os.local-model-centre",
+      providerKind: "local_ollama",
+      now: "2026-12-07T13:00:00.000Z",
+    });
+    assert.equal(result.taskProfileId, "agent-task:" + taskType);
+  }
+  const invalidProfiles = [
+    ["data-scout", "news_research"],
+    ["data-scout", "company_research"],
+    ["ux-intelligence", "news_source_triage"],
+    ["evolution-agent", "learning-review"],
+    ["evolution-agent", "learning_review"],
+  ];
+  for (const [agentId, taskType] of invalidProfiles) {
+    assert.throws(
+      () => core.listTaskModelEvidenceCohort({
+        agentId, taskType, complexity: "routine",
+        providerId: "node-agent-os.local-model-centre",
+        providerKind: "local_ollama",
+      }),
+      error => error.code === "invalid_task_profile",
+      agentId + " / " + taskType + " must not enter a Node Agent OS task cohort",
+    );
+  }
 });

@@ -26,6 +26,17 @@ export interface UniversalEntityExecutionStep {
   error?: string | null;
 }
 
+export interface UniversalEntityExecutionBudget {
+  maxActiveMs: number;
+  maxTotalStepAttempts: number;
+  maxConcurrentSteps: 1 | 2 | 3 | 4;
+}
+
+export interface UniversalEntityPersistedExecutionBudget extends UniversalEntityExecutionBudget {
+  activeTimeMs: number;
+  totalStepAttempts: number;
+}
+
 export interface UniversalEntityExecutionPlan {
   version: 1;
   route: string;
@@ -33,6 +44,7 @@ export interface UniversalEntityExecutionPlan {
   approvalGate: EntityTaskApprovalGate;
   createdAt?: string;
   selectedAgentIds?: EntityCoreAgentId[];
+  executionBudget?: UniversalEntityExecutionBudget;
   steps: UniversalEntityExecutionStep[];
 }
 
@@ -48,6 +60,7 @@ export interface UniversalEntityTask {
   capabilityId: string;
   approvalGate: EntityTaskApprovalGate;
   planVersion: 1;
+  executionBudget?: UniversalEntityPersistedExecutionBudget;
   status: "planned" | "running" | "waiting_for_input" | "waiting_for_approval" | "blocked" | "completed" | "failed" | "cancelled";
   eventSequence?: number;
   selectedAgentIds: EntityCoreAgentId[];
@@ -108,6 +121,7 @@ export interface UniversalEntityExecutorInput {
   task: UniversalEntityTask;
   step: UniversalEntityExecutionStep;
   context: Record<string, unknown>;
+  signal?: AbortSignal;
   priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }>;
 }
 
@@ -145,6 +159,7 @@ export interface UniversalEntityOrchestrator {
   execute(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
   resume(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
   cancel(task: UniversalEntityTask, reason?: string): UniversalEntityExecutionResult;
+  cancelActive(task: UniversalEntityTask, reason?: string): Promise<UniversalEntityExecutionResult>;
   registerExecutor(executorId: string, executor: UniversalEntityExecutor): string;
   unregisterExecutor(executorId: string): boolean;
   getExecutorIds(): string[];

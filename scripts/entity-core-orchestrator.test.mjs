@@ -94,6 +94,8 @@ test("planner is the one entry point and emits a durable task-planned event", ()
   });
   assert.equal(planned.task.objective, "Analyse the company.");
   assert.equal(planned.task.conversationId, "chat-22");
+  assert.equal(planned.task.ownerId, "user-7",
+    "the authenticated account identity must be preserved on the Universal Agent task envelope");
   assert.equal(planned.events[0].type, "task_planned");
   assert.equal(observed.length, 1);
   assert.equal(observed[0].taskId, planned.task.taskId);
@@ -343,7 +345,7 @@ test("orchestrator refuses duplicate execution claims and unsafe cancellation of
   const planned = orchestrator.plan({ query: "Hello." });
   const running = { ...planned.task, status: "running" };
   await assert.rejects(() => orchestrator.execute(running), /cannot be claimed a second time/);
-  assert.throws(() => orchestrator.cancel(running), /active executor cancellation signal/);
+  assert.throws(() => orchestrator.cancel(running), /cancelActive\(\).*cooperative cancellation/);
 });
 
 
@@ -718,4 +720,187 @@ test("separate task identities can execute concurrently without sharing claims o
   assert.equal(first.task.taskId, "task_concurrent_one");
   assert.equal(second.task.taskId, "task_concurrent_two");
   assert.notDeepEqual(first, second);
+});
+
+test("running task cancellation waits for the active step and prevents subsequent steps", async () => {
+  let notifyStarted;
+  let settleActiveStep;
+  let observedSignal;
+  let laterStepCalls = 0;
+  const started = new Promise((resolve) => { notifyStarted = resolve; });
+  const activeStep = new Promise((resolve) => { settleActiveStep = resolve; });
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1,
+      route: "three-step-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [
+        { stepId: "collect", instruction: "Collect sources.", expectedOutcome: "Source evidence.", agentId: "data-scout" },
+        { stepId: "calculate", instruction: "Calculate results.", expectedOutcome: "Reproducible calculations.", agentId: "quant-strategist" },
+        { stepId: "audit", instruction: "Audit the result.", expectedOutcome: "Independent review.", agentId: "risk-auditor" },
+      ],
+    }),
+    executors: {
+      "data-scout": async ({ signal }) => {
+        observedSignal = signal;
+        notifyStarted();
+        await activeStep;
+        return { summary: "The active source collection step settled.", evidenceRefs: ["source-1"] };
+      },
+      "quant-strategist": async () => { laterStepCalls += 1; return { calculation: 1 }; },
+      "risk-auditor": async () => { laterStepCalls += 1; return { reviewed: true }; },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({ query: "Research and independently review this topic." });
+  const execution = orchestrator.execute(planned.task);
+  await started;
+  const cancellation = orchestrator.cancelActive(planned.task, "Owner requested cancellation.");
+  assert.equal(observedSignal.aborted, true, "the active executor receives the owner's cancellation signal");
+  settleActiveStep();
+  const [executionResult, cancellationResult] = await Promise.all([execution, cancellation]);
+  assert.equal(executionResult.status, "cancelled");
+  assert.equal(cancellationResult.status, "cancelled");
+  assert.equal(executionResult.task.error, "Owner requested cancellation.");
+  assert.equal(executionResult.task.steps[0].status, "completed", "the already-running read-only step is allowed to settle");
+  assert.equal(executionResult.task.steps[1].status, "skipped");
+  assert.equal(executionResult.task.steps[2].status, "skipped");
+  assert.equal(laterStepCalls, 0, "no subsequent employee step starts after cancellation");
+  assert.ok(observed.some((event) => event.type === "step_completed" && event.stepId === "collect"));
+  assert.ok(observed.some((event) => event.type === "task_cancelled"));
+  assert.equal(executionResult.task.cancelledAt, executionResult.task.updatedAt);
+});
+
+test("execution budgets are persisted on the task and reject invalid limits", () => {
+  const planned = createUniversalEntityTask({
+    query: "Run a bounded research task.",
+    executionPlan: {
+      ...financePlan(),
+      executionBudget: { maxActiveMs: 60_000, maxTotalStepAttempts: 8, maxConcurrentSteps: 2 },
+    },
+  }, { now: clockFactory(), makeId: idFactory() });
+  assert.deepEqual(planned.executionBudget, {
+    maxActiveMs: 60_000, maxTotalStepAttempts: 8, maxConcurrentSteps: 2,
+    activeTimeMs: 0, totalStepAttempts: 0,
+  });
+  const invalidBudgets = [
+    { maxActiveMs: 999, maxTotalStepAttempts: 4, maxConcurrentSteps: 2 },
+    { maxActiveMs: 60_000, maxTotalStepAttempts: 3, maxConcurrentSteps: 2 },
+    { maxActiveMs: 60_000, maxTotalStepAttempts: 49, maxConcurrentSteps: 2 },
+    { maxActiveMs: 60_000, maxTotalStepAttempts: 4, maxConcurrentSteps: 5 },
+    { maxActiveMs: 60_000, maxTotalStepAttempts: 4, maxConcurrentSteps: 2, allowUnlimited: true },
+  ];
+  for (const executionBudget of invalidBudgets) {
+    assert.throws(() => createUniversalEntityTask({
+      query: "Invalid budget", executionPlan: { ...financePlan(), executionBudget },
+    }), /Execution budget/);
+  }
+});
+
+test("per-task concurrency budgets narrow the runtime ceiling", async () => {
+  let active = 0, maximumActive = 0;
+  const plan = {
+    version: 1, route: "bounded-parallel", capabilityId: "general.bounded-parallel",
+    approvalGate: "user-action",
+    executionBudget: { maxActiveMs: 60_000, maxTotalStepAttempts: 3, maxConcurrentSteps: 1 },
+    steps: ["a", "b", "c"].map((stepId) => ({
+      stepId, instruction: "Run independent test work.", expectedOutcome: "Completed output.", dependsOn: [],
+    })),
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan, maxConcurrentSteps: 4, authorize: async () => true,
+    executors: {
+      commander: async ({ step }) => {
+        active += 1; maximumActive = Math.max(maximumActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return { summary: step.stepId };
+      },
+    },
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Run bounded parallel work." }).task);
+  assert.equal(result.status, "completed");
+  assert.equal(maximumActive, 1);
+  assert.equal(result.task.executionBudget.totalStepAttempts, 3);
+  assert.ok(result.task.executionBudget.activeTimeMs >= 0);
+});
+
+test("total step-attempt budget is retained across a waiting disposition", async () => {
+  let firstCalls = 0, secondCalls = 0;
+  const plan = {
+    version: 1, route: "bounded-retry", capabilityId: "general.bounded-retry",
+    approvalGate: "user-action",
+    executionBudget: { maxActiveMs: 60_000, maxTotalStepAttempts: 2, maxConcurrentSteps: 1 },
+    steps: [
+      { stepId: "first", instruction: "Collect input.", expectedOutcome: "Input resolved." },
+      { stepId: "second", instruction: "Complete follow-up.", expectedOutcome: "Follow-up completed." },
+    ],
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan, authorize: async () => true,
+    executors: {
+      commander: async ({ step }) => {
+        if (step.stepId === "first") {
+          firstCalls += 1;
+          return firstCalls === 1
+            ? { taskDisposition: "waiting-for-input", summary: "Need owner input." }
+            : { summary: "Input resolved." };
+        }
+        secondCalls += 1;
+        return { summary: "Done." };
+      },
+    },
+  });
+  const first = await orchestrator.execute(orchestrator.plan({ query: "Bound retries." }).task);
+  assert.equal(first.status, "waiting_for_input");
+  assert.equal(first.task.executionBudget.totalStepAttempts, 1);
+  const resumed = await orchestrator.resume(first.task);
+  assert.equal(firstCalls, 2);
+  assert.equal(secondCalls, 0);
+  assert.equal(resumed.status, "failed");
+  assert.match(resumed.task.error, /attempt budget exhausted/);
+  assert.equal(resumed.task.executionBudget.totalStepAttempts, 2);
+});
+
+test("active-time budget cooperatively aborts an executor and prevents dependent work", async () => {
+  let secondCalls = 0;
+  const plan = {
+    version: 1, route: "bounded-time", capabilityId: "general.bounded-time",
+    approvalGate: "user-action",
+    executionBudget: { maxActiveMs: 1_000, maxTotalStepAttempts: 2, maxConcurrentSteps: 1 },
+    steps: [
+      { stepId: "slow", instruction: "Wait for cancellation.", expectedOutcome: "Aborted by budget." },
+      { stepId: "dependent", instruction: "Run after slow.", expectedOutcome: "Not started." },
+    ],
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan, authorize: async () => true,
+    executors: {
+      commander: async ({ step, signal }) => {
+        if (step.stepId === "dependent") { secondCalls += 1; return { summary: "Should not run." }; }
+        await new Promise((resolve) => {
+          if (signal?.aborted) return resolve();
+          signal?.addEventListener("abort", resolve, { once: true });
+        });
+        return { summary: "Cooperatively aborted." };
+      },
+    },
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Enforce a wall-clock budget." }).task);
+  assert.equal(result.status, "failed");
+  assert.match(result.task.error, /active-time budget exhausted/);
+  assert.equal(secondCalls, 0);
+  assert.equal(result.task.executionBudget.activeTimeMs, 1_000);
+  assert.equal(result.task.steps[0].status, "failed");
+  assert.equal(result.task.steps[0].output, null,
+    "A result returned after the budget abort must not be committed as completed evidence.");
+  assert.deepEqual(result.outputs, [],
+    "A late executor result must not be published as a successful task output.");
+  assert.equal(result.events.filter((event) => event.type === "task_failed").length, 1,
+    "Budget exhaustion must persist exactly one terminal failure receipt.");
+  assert.equal(result.task.steps[1].status, "skipped");
 });

@@ -8,6 +8,7 @@ import type {
   EntityCoreTaskLedgerLinked,
   EntityCoreTaskLedgerRecorded,
   EntityCoreTaskLedgerUnavailable,
+  EntityCoreTaskRecoveryBundle,
   EntityCoreTaskModelEvidence,
   EntityCoreTaskModelEvidenceCohort,
   EntityCoreTaskExecutionClaimed,
@@ -130,4 +131,14 @@ export async function releaseCanonicalEntityCoreTaskExecutionClaim(
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
   return current.releaseExecutionClaim(input);
+}
+
+
+export async function readCanonicalEntityCoreTaskRecoveryBundle(
+  taskId: string,
+  options: { accountId?: string; eventLimit?: number; checkpointLimit?: number } = {},
+): Promise<EntityCoreTaskRecoveryBundle | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.readRecoveryBundle(taskId, options);
 }

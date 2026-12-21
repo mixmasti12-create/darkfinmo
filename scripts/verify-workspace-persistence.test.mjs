@@ -218,7 +218,7 @@ test("Agent OS snapshots export only user state and enforce a bounded, consisten
   assert.ok(agentCore.includes('format: "darkfinmo-agent-os-cloud-snapshot"'));
   assert.ok(agentCore.includes('this.db().transaction(storeNames, "readonly")'));
   assert.ok(agentCore.includes("transaction.objectStore(name).getAll()"));
-  const exportStores = agentCore.slice(agentCore.indexOf("const CLOUD_SNAPSHOT_STORE_NAMES"), agentCore.indexOf("const SAFE_TASK_TYPES"));
+  const exportStores = agentCore.slice(agentCore.indexOf("const CLOUD_SNAPSHOT_STORE_NAMES"), agentCore.indexOf("const EXECUTABLE_SPECIALIST_IDS"));
   for (const excluded of ['"agents"', '"skills"', '"workspaces"', '"meta"']) {
     assert.ok(!exportStores.includes(excluded), "snapshot must not export canonical " + excluded + " state");
   }

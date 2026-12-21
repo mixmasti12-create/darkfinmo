@@ -12,6 +12,25 @@ import { reviewFirstPartyExperience } from "../src/entity-core-experience-review
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+
+const FINANCE_REPORT_UX_CHECKS = [
+  "report_length_bounded",
+  "report_section_hierarchy_clear",
+  "request_scope_visible",
+  "accepted_sources_attributed",
+  "limitations_and_no_trade_boundary_visible",
+];
+
+function financeReportUxReceipt(reportSha256, evidenceRefs = ["memory-finance-1"]) {
+  return {
+    reviewType: "finance-report-presentation-review.v1",
+    reportSha256,
+    verificationStatus: "passed",
+    summary: "UX Intelligence completed bounded presentation checks for the exact report.",
+    evidenceRefs: [...evidenceRefs],
+    checks: FINANCE_REPORT_UX_CHECKS.map((checkId) => ({ checkId, status: "passed" })),
+  };
+}
 import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
@@ -104,6 +123,54 @@ function invocation(agentId = "data-scout", executorId = "entity-core-agent:data
     priorOutputs: [],
   };
 }
+
+test("authenticated account identity is forwarded to all Entity Core private workspace and checkpoint operations", async () => {
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const seen = { memoryRead: null, memoryWrite: null, checkpointLoad: null, checkpointWrites: [], workspaceLoad: null, workspaceWrite: null };
+  const { runtime } = makeRuntime({
+    handlers: {
+      "data-scout": async () => ({
+        summary: "Owner-scoped report summary.",
+        evidenceRefs: ["source-a"],
+        memoryEntries: [{ title: "Research preference", content: "Prioritize primary sources." }],
+        workspaceEntries: [{ title: "Research notes", content: "Bounded owner-specific research notes." }],
+      }),
+    },
+    memory: {
+      read: async (input) => {
+        seen.memoryRead = input;
+        return [];
+      },
+      append: async (input) => { seen.memoryWrite = input; },
+    },
+    checkpoints: {
+      load: async (input) => {
+        seen.checkpointLoad = input;
+        return null;
+      },
+      save: async (input) => { seen.checkpointWrites.push(input); },
+    },
+    workspaces: {
+      load: async (input) => {
+        seen.workspaceLoad = input;
+        return { agentId: input.agentId, taskId: input.taskId, traceId: input.traceId, artifacts: [] };
+      },
+      append: async (input) => { seen.workspaceWrite = input; },
+    },
+  });
+  const request = invocation();
+  request.task.executionRunId = "owner-bound-run";
+  request.context.entityCoreCanonicalAccountId = accountId;
+  await runtime.getExecutors()["entity-core-agent:data-scout"](request);
+
+  assert.equal(seen.memoryRead.accountId, accountId);
+  assert.equal(seen.checkpointLoad.accountId, accountId);
+  assert.equal(seen.workspaceLoad.accountId, accountId);
+  assert.equal(seen.memoryWrite.accountId, accountId);
+  assert.ok(seen.checkpointWrites.length >= 2);
+  assert.ok(seen.checkpointWrites.every((item) => item.accountId === accountId));
+  assert.equal(seen.workspaceWrite.accountId, accountId);
+});
 
 test("agent Model Centre calls are bound to immutable role, task, run, step and selected-provider identity", async () => {
   const calls = [];
@@ -199,6 +266,254 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
     assert.equal(call.options.providerId, "browser-webgpu");
   }
   assert.deepEqual(calls.map((call) => call.method), ["generate", "generateStreaming"]);
+});
+
+test("all six Entity Core roles bind Model Centre inference to the exact task, run, step, account and selected provider", async () => {
+  const calls = [];
+  const providerId = "browser-webgpu";
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const centre = {
+    defaultProviderId: providerId,
+    generate: async (messages, options) => {
+      calls.push({ messages, options });
+      return { content: "Bound result for " + options.agentId + "." };
+    },
+    recommendModels: async () => {
+      throw new Error("Role handlers must not receive model recommendation controls.");
+    },
+    setDefaultProviderId: () => {
+      throw new Error("Role handlers must not receive provider mutation controls.");
+    },
+  };
+  const handlers = Object.fromEntries(ENTITY_CORE_AGENT_IDS.map((agentId) => [
+    agentId,
+    async ({ identity, task, step, modelCentre }) => {
+      assert.equal(identity.agentId, agentId);
+      assert.equal(task.agentId, agentId);
+      assert.equal(step.agentId, agentId);
+      assert.equal(typeof modelCentre.recommendModels, "undefined");
+      assert.equal(typeof modelCentre.setDefaultProviderId, "undefined");
+      const response = await modelCentre.generate(
+        [{ role: "user", content: "Complete only the bounded " + agentId + " task." }],
+        { temperature: 0.1, maxTokens: 128 },
+      );
+      assert.equal(response.content, "Bound result for " + agentId + ".");
+      return { summary: response.content, evidenceRefs: [] };
+    },
+  ]));
+  const { runtime } = makeRuntime({
+    handlers,
+    modelCentre: centre,
+    authorize: async () => true,
+  });
+
+  const invocations = [];
+  for (const [index, agentId] of ENTITY_CORE_AGENT_IDS.entries()) {
+    const request = {
+      task: {
+        taskId: "task-model-centre-" + agentId,
+        traceId: "trace-model-centre-" + agentId,
+        executionRunId: "run-model-centre-" + agentId,
+        agentId,
+        objective: "Complete the bounded " + agentId + " model-provenance task.",
+        capabilityId: "entity-core.role-acceptance",
+        status: "running",
+      },
+      step: {
+        stepId: "step-model-centre-" + agentId,
+        instruction: "Perform only the registered role responsibility.",
+        expectedOutcome: "One bounded role-owned result.",
+        agentId,
+        executorId: "entity-core-agent:" + agentId,
+        attempt: index + 1,
+        status: "running",
+      },
+      context: {
+        userInitiated: true,
+        entityCoreCanonicalAccountId: accountId,
+      },
+      priorOutputs: [],
+    };
+    const result = await runtime.getExecutors()["entity-core-agent:" + agentId](request);
+    assert.equal(result.summary, "Bound result for " + agentId + ".");
+    invocations.push({
+      agentId,
+      taskId: request.task.taskId,
+      runId: request.task.executionRunId,
+      stepId: request.step.stepId,
+    });
+  }
+
+  assert.equal(calls.length, 6);
+  assert.deepEqual(calls.map((call) => call.options.agentId), ENTITY_CORE_AGENT_IDS);
+  for (const invocation of invocations) {
+    const matching = calls.filter((call) => call.options.agentId === invocation.agentId);
+    assert.equal(matching.length, 1, invocation.agentId + " must emit one invocation for this bounded step.");
+    const options = matching[0].options;
+    assert.equal(options.system, "entity-core");
+    assert.equal(options.sourceRuntime, "entity-core");
+    assert.equal(options.agentId, invocation.agentId);
+    assert.equal(options.sourceTaskId, invocation.taskId);
+    assert.equal(options.sourceExecutionRunId, invocation.runId);
+    assert.equal(options.sourceStepId, invocation.stepId);
+    assert.equal(options.sourceAccountId, accountId);
+    assert.equal(options.providerId, providerId);
+  }
+
+  const evolution = calls.find((call) => call.options.agentId === "evolution-agent");
+  assert.ok(evolution);
+  assert.match(
+    ENTITY_CORE_AGENT_PROFILES["evolution-agent"].autonomy,
+    /Advisory only/,
+    "Evolution's model invocation remains an advisory review, not a normal specialist execution privilege.",
+  );
+  assert.ok(!ENTITY_CORE_AGENT_PROFILES["evolution-agent"].permissions.some((permission) =>
+    /task\.execute|tool\.execute|trade|deploy|permission\.manage/i.test(permission),
+  ));
+});
+
+test("Entity Core reauthorizes each Model Centre inference and blocks permission revocation before the provider call", async () => {
+  for (const method of ["generate", "generateStreaming"]) {
+    let inferencePermitted = true;
+    let providerCalls = 0;
+    const centre = {
+      defaultProviderId: "browser-webgpu",
+      generate: async () => {
+        providerCalls += 1;
+        return { content: "Provider must not run after revocation." };
+      },
+      generateStreaming: async () => {
+        providerCalls += 1;
+        return { content: "Provider must not stream after revocation." };
+      },
+    };
+    const { runtime, calls } = makeRuntime({
+      modelCentre: centre,
+      authorize: async (request) => request.operation !== "agent.execute" || inferencePermitted,
+      handlers: {
+        "data-scout": async ({ modelCentre }) => {
+          // Simulate Core permission revocation after task execution began but
+          // immediately before the specialist attempts model inference.
+          inferencePermitted = false;
+          if (method === "generate") {
+            return modelCentre.generate([{ role: "user", content: "Continue research." }], { maxTokens: 64 });
+          }
+          return modelCentre.generateStreaming(
+            [{ role: "user", content: "Continue research." }],
+            { maxTokens: 64 },
+          );
+        },
+      },
+    });
+    const request = invocation();
+    request.task.executionRunId = "run-revocation-" + method;
+
+    await assert.rejects(
+      () => runtime.getExecutors()["entity-core-agent:data-scout"](request),
+      /Core permission check denied data-scout Model Centre inference/,
+      method + " must re-check the live Core authorization before contacting the provider.",
+    );
+    assert.equal(providerCalls, 0, method + " must not reach the provider after permission revocation.");
+    assert.equal(
+      calls.authorization.filter(item => item.operation === "agent.execute").length,
+      2,
+      method + " must perform one initial task authorization and one immediate pre-inference reauthorization.",
+    );
+    assert.equal(calls.checkpoints.at(-1).phase, "failed",
+      "A denied inference attempt must remain a failed checkpoint, not a successful task result.");
+  }
+});
+
+test("all six Entity Core roles block inference after pause or cancellation at the model boundary", async () => {
+  const modes = [
+    "role-paused-before-inference",
+    "task-cancelled-before-inference",
+    "role-paused-during-authorization",
+    "task-cancelled-during-authorization",
+  ];
+  const methods = ["generate", "generateStreaming"];
+
+  for (const agentId of ENTITY_CORE_AGENT_IDS) {
+    for (const method of methods) {
+      for (const mode of modes) {
+        let agentStatus = "active";
+        let providerCalls = 0;
+        let executeAuthorizationCalls = 0;
+        const controller = new AbortController();
+        const modelCentre = {
+          defaultProviderId: "browser-webgpu",
+          generate: async () => {
+            providerCalls += 1;
+            return { content: "A cancelled or paused role must not reach the provider." };
+          },
+          generateStreaming: async () => {
+            providerCalls += 1;
+            return { content: "A cancelled or paused role must not reach the provider." };
+          },
+        };
+        const authorize = async (request) => {
+          if (request.operation === "agent.execute") {
+            executeAuthorizationCalls += 1;
+            // The first agent.execute check is the task-start authorization.
+            // The second, when reached, is the Model Centre pre-inference check.
+            if (executeAuthorizationCalls === 2) {
+              if (mode === "role-paused-during-authorization") agentStatus = "paused";
+              if (mode === "task-cancelled-during-authorization") {
+                controller.abort("Owner requested cancellation during model authorization.");
+              }
+            }
+          }
+          return true;
+        };
+        const handler = async ({ modelCentre: scopedModelCentre }) => {
+          if (mode === "role-paused-before-inference") agentStatus = "paused";
+          if (mode === "task-cancelled-before-inference") {
+            controller.abort("Owner requested cancellation before model authorization.");
+          }
+          if (method === "generate") {
+            return scopedModelCentre.generate(
+              [{ role: "user", content: "Continue the bounded task." }],
+              { maxTokens: 64 },
+            );
+          }
+          return scopedModelCentre.generateStreaming(
+            [{ role: "user", content: "Continue the bounded task." }],
+            { maxTokens: 64 },
+          );
+        };
+        const workspaceWrites = [];
+        const { runtime, calls } = makeRuntime({
+          getAgentStatus: async () => agentStatus,
+          modelCentre,
+          authorize,
+          workspaces: {
+            load: async ({ agentId: owner, taskId, traceId }) => ({
+              agentId: owner, taskId, traceId, artifacts: [],
+            }),
+            append: async (input) => { workspaceWrites.push(input); },
+          },
+          handlers: { [agentId]: handler },
+        });
+        const request = invocation(agentId, "entity-core-agent:" + agentId);
+        request.task.executionRunId = "run-" + agentId + "-" + method + "-" + mode;
+        request.context.signal = controller.signal;
+
+        await assert.rejects(
+          () => runtime.getExecutors()["entity-core-agent:" + agentId](request),
+          new RegExp("Core permission check denied " + agentId + " Model Centre inference"),
+          agentId + "/" + method + "/" + mode + " must deny the provider call.",
+        );
+        assert.equal(providerCalls, 0, agentId + "/" + method + "/" + mode + " must not reach Model Centre.");
+        assert.equal(calls.checkpoints[0].phase, "started");
+        assert.equal(calls.checkpoints.at(-1).phase, "failed",
+          agentId + "/" + method + "/" + mode + " must remain a failed checkpoint, never a success.");
+        assert.deepEqual(calls.memoryWrites, [],
+          agentId + "/" + method + "/" + mode + " must not persist model-derived private memory.");
+        assert.deepEqual(workspaceWrites, [],
+          agentId + "/" + method + "/" + mode + " must not persist a successful workspace artifact.");
+      }
+    }
+  }
 });
 
 test("agent Model Centre refuses an account ID when authenticated task context is absent", async () => {
@@ -990,6 +1305,124 @@ test("Risk Auditor stores a separate source-provenance verification against a di
   assert.equal(JSON.stringify(state.executionVerifications).includes("collected timestamped"), false);
 });
 
+test("Risk Auditor records a completed no-source public-research disposition without fabricating a provenance pass", async () => {
+  let state = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: "public-web-research",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [
+      {
+        stepId: "collect-public-evidence",
+        instruction: "Collect timestamped public evidence.",
+        expectedOutcome: "A bounded evidence set or an explicit no-source disposition.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        dependsOn: [],
+      },
+      {
+        stepId: "audit-public-evidence",
+        instruction: "Review Data Scout's source-collection disposition.",
+        expectedOutcome: "An independently recorded source review or a completed no-source abstention.",
+        agentId: "risk-auditor",
+        executorId: "entity-core-public-research-risk-audit",
+        dependsOn: ["collect-public-evidence"],
+      },
+    ],
+  };
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: plan,
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        sourceCount: 0,
+        sources: [],
+        summary: "Data Scout's public search returned no eligible source leads.",
+        evidenceRefs: [],
+      }),
+      "entity-core-public-research-risk-audit": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        reviewedSourceCount: 0,
+        acceptedSourceCount: 0,
+        rejectedSourceCount: 0,
+        summary: "Risk Auditor confirmed zero source leads. No publisher claims were verified.",
+        evidenceRefs: [],
+      }),
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    authorize: async () => true,
+    loadSkills: async ({ agentId, capabilityId }) => [{
+      agentId,
+      capabilityId,
+      skillId: capabilityId,
+      requiredToolContracts: [{
+        executorId: agentId === "data-scout"
+          ? "entity-core-public-research" : "entity-core-public-research-risk-audit",
+        contractId: "entity-core:" + agentId,
+        permissionKeys: agentId === "data-scout"
+          ? ["entity.research.read"] : ["entity.evidence.review"],
+      }],
+    }],
+  });
+  const task = {
+    taskId: "task-empty-public-research",
+    traceId: "trace-empty-public-research",
+    executionRunId: "run-empty-public-research",
+    conversationId: "conversation-empty-public-research",
+    objective: "Research a topic and disclose when no sources are available.",
+    capabilityId: "general.public-web-research",
+    status: "running",
+  };
+  const scout = await bridge.executors["entity-core-public-research"]({
+    task,
+    step: {
+      stepId: "collect-public-evidence",
+      instruction: "Collect evidence.",
+      expectedOutcome: "Evidence or explicit no-source disposition.",
+      agentId: "data-scout",
+      executorId: "entity-core-public-research",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [],
+  });
+  const risk = await bridge.executors["entity-core-public-research-risk-audit"]({
+    task,
+    step: {
+      stepId: "audit-public-evidence",
+      instruction: "Review source collection.",
+      expectedOutcome: "Independent review or abstention disposition.",
+      agentId: "risk-auditor",
+      executorId: "entity-core-public-research-risk-audit",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [{
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      output: scout,
+    }],
+  });
+
+  assert.equal(risk.agentId, "risk-auditor");
+  assert.equal(risk.taskDisposition, "completed");
+  assert.equal(risk.sourceProvenanceStatus, "no_sources");
+  assert.match(risk.summary, /zero usable public source leads/i);
+  assert.equal(state.executionToolInvocations.length, 2,
+    "Both Data Scout collection and Risk Auditor's explicit empty-result review must retain tool receipts.");
+  assert.equal(state.executionVerifications.length, 0,
+    "An empty source set must not create a false passed source-provenance verification.");
+});
+
 test("chat agent bridge blocks capability execution when the Core agent permission check is denied", async () => {
   let state = createInitialEntityState();
   let capabilityCalls = 0;
@@ -1550,6 +1983,7 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     "Search titles and excerpts are discovery leads, not verified facts.",
     "No trade, broker order or external financial transaction was performed.",
   ].join("\n");
+  const reportSha256 = "sha256:" + "e".repeat(64);
   const valid = verifyEntityCoreFinanceReport({
     commanderReport: {
       reportText: expectedReportText,
@@ -1558,6 +1992,8 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     expectedReportText,
     expectedEvidenceRefs: ["memory-1"],
     acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: reportSha256,
+    financeReportUxReview: financeReportUxReceipt(reportSha256, ["memory-1"]),
   });
   assert.equal(valid.verificationStatus, "passed");
   assert.ok(valid.checks.every((item) => item.status === "passed"));
@@ -1571,6 +2007,8 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     expectedReportText,
     expectedEvidenceRefs: ["memory-1"],
     acceptedSourceUrls: ["https://example.com/filing", "https://example.com/second"],
+    expectedReportSha256: reportSha256,
+    financeReportUxReview: financeReportUxReceipt(reportSha256, ["memory-1"]),
   });
   assert.equal(tampered.verificationStatus, "failed");
   assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
@@ -1586,6 +2024,8 @@ test("Commander Finance & News report is published only after a persisted exact 
       reportText: "A deterministic Finance & News draft tied to the accepted evidence ledger.",
       evidenceRefs: ["memory-finance-1"],
     };
+    const financeReportSha256 = "sha256:" + "f".repeat(64);
+    const financeUxReview = financeReportUxReceipt(financeReportSha256, ["memory-finance-1"]);
     const executionPlan = {
       version: 1,
       route: "finance-news-direct-research",
@@ -1617,12 +2057,20 @@ test("Commander Finance & News report is published only after a persisted exact 
           dependsOn: ["audit-finance-evidence"],
         },
         {
+          stepId: "review-finance-report-ux",
+          instruction: "UX Intelligence checks presentation and disclosures on the exact Commander draft.",
+          expectedOutcome: "A five-check presentation receipt bound to the draft hash and accepted evidence.",
+          agentId: "ux-intelligence",
+          executorId: "entity-core-finance-news-ux-review",
+          dependsOn: ["synthesize-finance-report"],
+        },
+        {
           stepId: "audit-finance-report",
-          instruction: "Risk Auditor independently rebuilds and checks the Commander draft.",
+          instruction: "Risk Auditor independently rebuilds and checks the Commander draft and exact UX receipt.",
           expectedOutcome: "A task/run/step/invocation-bound commander-output-integrity verification.",
           agentId: "risk-auditor",
           executorId: "entity-core-finance-news-commander-risk-audit",
-          dependsOn: ["synthesize-finance-report"],
+          dependsOn: ["review-finance-report-ux"],
         },
         {
           stepId: "publish-finance-report",
@@ -1653,6 +2101,12 @@ test("Commander Finance & News report is published only after a persisted exact 
           evidenceRefs: ["memory-finance-1"],
           commanderReport,
         }),
+        "entity-core-finance-news-ux-review": async () => ({
+          taskDisposition: "completed",
+          summary: financeUxReview.summary,
+          evidenceRefs: ["memory-finance-1"],
+          financeReportUxReview: financeUxReview,
+        }),
         "entity-core-finance-news-commander-risk-audit": async () => ({
           taskDisposition: "completed",
           summary: reviewPass
@@ -1666,6 +2120,7 @@ test("Commander Finance & News report is published only after a persisted exact 
               { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
               { checkId: "accepted_source_urls_present", status: "passed" },
               { checkId: "limitations_and_no_trade_boundary_preserved", status: "passed" },
+              { checkId: "ux_review_bound_to_exact_report", status: "passed" },
             ],
           },
         }),
@@ -1700,6 +2155,9 @@ test("Commander Finance & News report is published only after a persisted exact 
           "risk-auditor": [
             { executorId: "entity-core-finance-news-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
             { executorId: "entity-core-finance-news-commander-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          "ux-intelligence": [
+            { executorId: "entity-core-finance-news-ux-review", permissionKeys: ["entity.experience.review", "entity.workspace.read", "entity.workspace.write"] },
           ],
           commander: [
             { executorId: "entity-core-finance-news-synthesis", permissionKeys: ["entity.task.synthesize"] },

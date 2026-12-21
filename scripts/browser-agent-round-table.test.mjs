@@ -32,6 +32,9 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(core, /approvalScope: finalStatus === "approved_for_staging" \? "staging_only"/);
   assert.doesNotMatch(runtime + core, /setInterval|setTimeout|new Worker|CreateWebWorkerMLCEngine|fetch\s*\(/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
+  assert.match(runtime, /revalidateQueuedBrowserAgentRoleInference/);
+  assert.equal((runtime.match(/modelJson\(api, kernel, state\.modelId,/g) ?? []).length, 4,
+    "both review rounds, Quant revision and Commander closeout must reauthorize at queue time");
 });
 
 test("Round Table cannot approve stale evidence, invalid calculations or a prior critical veto", async () => {
