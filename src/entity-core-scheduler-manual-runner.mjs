@@ -143,6 +143,7 @@ function assertLease(record, lease) {
     || !Number.isSafeInteger(lease.fencingToken) || lease.fencingToken < 1
     || !Number.isSafeInteger(lease.cancellationEpoch) || lease.cancellationEpoch < 0
     || !Number.isSafeInteger(lease.controlEpoch) || lease.controlEpoch < 0
+    || !Number.isSafeInteger(lease.issuedAtMs)
     || !Number.isSafeInteger(lease.expiresAtMs)) {
     fail("invalid_claim", "The adapter returned an incomplete or mismatched lease.");
   }
@@ -402,6 +403,17 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     }
     const record = assertRecord(selected.record, "claimed task record");
     const lease = Object.freeze({ ...assertLease(record, selected.lease) });
+    const requestedAtMs = Date.parse(firstNow);
+    const maximumExpiryMs = Math.min(
+      requestedAtMs + leaseDurationMs,
+      Date.parse(record.deadlineAt),
+    );
+    if (lease.workerId !== workerId
+      || lease.issuedAtMs !== requestedAtMs
+      || lease.expiresAtMs <= requestedAtMs
+      || lease.expiresAtMs > maximumExpiryMs) {
+      fail("adapter_contract_violation", "Claim lease must belong to this runner and remain within the requested duration and task deadline.");
+    }
     if (lease.controlEpoch !== control.controlEpoch) {
       fail("adapter_contract_violation", "Claim lease does not carry the transaction's current control epoch.");
     }
