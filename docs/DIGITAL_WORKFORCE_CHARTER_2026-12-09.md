@@ -1,7 +1,8 @@
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
-**Checkpoint:** 11 December 2026  
+**Original charter baseline:** 11 December 2026  
+**Latest strategic direction update:** 21 December 2026
 **Product identity:** Adaptive governed AI organization; Finance is the first proving domain, not an exclusive product boundary.
 
 ## Strategic direction update — 21 December 2026
