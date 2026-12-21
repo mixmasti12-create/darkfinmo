@@ -7,8 +7,9 @@ The authoritative production service is **darkfinmo-production**:
 - Production URL: https://darkfinmo-production.onrender.com
 - Render service: `srv-dc4l60e1egvs738s0r2g`
 - Source repository and branch: `https://github.com/mixmasti12-create/darkfinmo`, `main`
-- Application-source main at this checkpoint: `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).
-- Render deployment `dep-dckhiau7bikc7386nns0` is confirmed `live` on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.
+- GitHub `main`: `be33315f36ffe712001334cd3e158f1d7d53d351` (documentation-only PR #776; live production baseline).
+- Application-source change: `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 research-cancellation merge).
+- Render production deployment `dep-dckhp0c9v7es73bmupa0` is confirmed `live` on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`.
 
 The current production source implements `GET /api/v1/recovery/source.tar.gz` at:
 
