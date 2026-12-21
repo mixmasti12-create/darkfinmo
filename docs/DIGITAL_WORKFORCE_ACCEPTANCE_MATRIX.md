@@ -2,7 +2,7 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Render production deployment:** `dep-dckhiau7bikc7386nns0` targets this SHA and was `update_in_progress`; previous confirmed live SHA was `eec42e99ab43a634b07b556f1e9566938a3ba9da`.  
+**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
 **Product:** Entity Core is the single intelligence and owner command surface inside the existing DarkFinMo website.
 
 ## Current stage matrix
