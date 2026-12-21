@@ -182,7 +182,8 @@ test("coding assistance owns code generation and optional public technical resea
   const handler = chat.slice(handlerStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
-  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{\s*setActiveCapabilityIdentity\(input\);\s*return executeCodingAssistanceCapability\(input\);\s*\}/);
+  assert.match(handler, /const executeCodingAssistanceCapability = async \(input: UniversalEntityExecutorInput\) =>/);
   assert.match(dispatch, /capabilityId: "general\.coding-assistance"[\s\S]*?executorId: "entity-core-coding-assistance"[\s\S]*?agentId: "commander"/);
   assert.match(handler, /taskCapability !== "general\.coding-assistance"/);
   assert.match(handler, /domain !== "general"/);
@@ -322,9 +323,9 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
 
   assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
-  assert.ok(dataScout.includes("runPublicResearch(userText)"));
-  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
-  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes("runPublicResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText, input.signal)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText, input.signal)"));
   assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes("quantitativeReviewMaterial: instrument.quantitativeReviewMaterial"));
   assert.ok(dataScout.includes("financeResearchResult = research"));
