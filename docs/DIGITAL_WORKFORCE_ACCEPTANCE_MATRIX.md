@@ -25,7 +25,7 @@
 - **S0/S1:** in-memory simulator and lifecycle tests in main; not durable.
 - **S2:** database-agnostic serializable transaction contract in main; no real scheduler adapter or schema.
 - **S3:** first manual single-shot runner in main; injected executor is in-process. Disposable sandbox, OS-level secret denial, artifact and hard resource controls remain unproven.
-- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, is an assessment/aggregation module only. Core tests/build/server smoke, browser smoke, Android and CircleCI passed; isolated package publication was in progress. No independent review submission or inline review thread is recorded.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, is an assessment/aggregation module only. DarkFinMo CI (including typecheck, tests, production build, built-server/browser regression and the isolated Agent OS Function package publish job), browser smoke, Android Companion and CircleCI passed on this exact head. No independent review submission or inline review thread is recorded.
 - **S5/S6:** independent review and separate commissioning are not complete.
 
 No worker, database binding, production migration, timer, queue poller, automatic retry loop or recurring execution is enabled by these stages.
