@@ -8,8 +8,8 @@ The authoritative production service is **darkfinmo-production**:
 - Render service: `srv-dc4l60e1egvs738s0r2g`
 - Source repository and branch: `https://github.com/mixmasti12-create/darkfinmo`, `main`
 - GitHub main: `27ed9102ddb26bc24e664a07a4f186befd7fa7aa` (PR #773 merge).
-- Last confirmed live deployment: `dep-dckgp6gn74is73a4atdg`, commit `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`, status `live`.
-- New deployment for main: `dep-dckguj67bikc7385ro50`, commit `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, status `build_in_progress` at the checkpoint. Do not claim the current main release is live until Render confirms this exact deployment as `live`.
+- Last confirmed live deployment: `dep-dckguj67bikc7385ro50`, exact current main commit `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`, status `live`.
+- Render deployment `dep-dckguj67bikc7385ro50` is confirmed `live` on this exact main commit.
 
 The current production source implements `GET /api/v1/recovery/source.tar.gz` at:
 
