@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Current-main qualification baseline: 9e9e8789af363b8f84d09b51266d8743fc7821e3.
 import { createAgentOS } from "../agent-os/core.mjs";
 import { createAgentRuntime } from "../agent-os/runtime.mjs";
 import { createTrustedToolExecutors } from "../agent-os/tool-adapters.mjs";
