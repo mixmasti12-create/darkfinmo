@@ -15,7 +15,7 @@ PR #775 merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates canc
 - **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
 - **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
 - **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
-- **S4:** PR #769 is open at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current main `0af11b6` and zero commits behind. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. At observation, core CI and browser smoke were still running; Android and CircleCI passed. No independent review is recorded.
+- **S4:** PR #769 is open at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current main `0af11b6` and zero commits behind. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. On exact head, DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 - **Governance:** GitHub main metadata reports `protected=false` and required status-check enforcement off; this remains a hardening gap.
 
