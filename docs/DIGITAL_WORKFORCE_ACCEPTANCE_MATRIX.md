@@ -34,7 +34,7 @@
 | S0/S1 | Deterministic in-memory simulator and lifecycle tests are in main; not durable or cross-process. |
 | S2 | Database-agnostic serializable transaction contract is in main; no real scheduler DB adapter, schema/migration or database conformance proof. |
 | S3 | Manual single-shot runner is in main and invokes an injected in-process executor. It is not runtime-registered or production-enabled. Disposable process/workspace isolation, independent secret denial, OS-level filesystem/network/resource controls, forceful cancellation, artifact redaction/integrity and isolated fault injection remain open. |
-| S4 | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes current main `0af11b6` and is zero commits behind. It adds read-only recovery assessment and privacy-allowlisted observation aggregation only; no state mutation, durable telemetry, recovery executor or worker. At this checkpoint its DarkFinMo CI and browser smoke were still running, Android had passed, and CircleCI had passed. No independent review or review thread is recorded. |
+| S4 | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes current main `0af11b6` and is zero commits behind. It adds read-only recovery assessment and privacy-allowlisted observation aggregation only; no state mutation, durable telemetry, recovery executor or worker. Exact-head DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review or review thread is recorded. |
 | S5 | Independent security/governance review not accepted. |
 | S6 | Not started; separate commissioning decision remains mandatory. |
 
