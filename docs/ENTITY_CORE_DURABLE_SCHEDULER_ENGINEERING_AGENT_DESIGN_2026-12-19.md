@@ -163,3 +163,39 @@ PR #760 has merged into GitHub main as `4d8d21f1ab4c19d6e1861b2b0c9a02f97576f46a
 **Remaining sequence:** S2 defines and tests a transactional durable-adapter contract without applying a production migration. S3 qualifies a disposable isolated runner and secret/artifact boundaries. S4 fault-tests recovery, observability, budgets and fairness. S5 requires independent security/governance review. S6 remains a separate explicit commissioning decision. No production worker or schedule is authorized by S0/S1.
 
 The scheduler remains a control-plane capability of the existing Entity Core / Universal Agent Runtime. Entity Core remains the command surface; Commander coordinates; Risk Auditor retains independent veto; Evolution stays advisory and owner-triggered. The six permanent employee identities and the three distinct stores/workspaces remain unchanged.
+
+
+## 15. S2/S3 implementation tracking — 21 December 2026
+
+**Verified GitHub main:** `512f5944f657b8abc06fe44445b8d047659e30cf`.  
+**Verified production:** Render deployment `dep-dckg7s0n74is73a3j4u0` is live on that exact commit.  
+**Exact-main automated checks:** DarkFinMo CI run [50783140048](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783140048), browser/account-isolation run [50783139867](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139867), Android Companion run [50783139999](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139999), GitLab mirror run [50783139921](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50783139921) and CircleCI all passed on the exact main SHA.
+
+### S2 — contract complete, real adapter outstanding
+
+PR #764 merged the database-agnostic scheduler durable-transaction interface, operation types, atomicity requirements and invariants. The contract requires serializable transactions and owner-scoped reads/writes, task-version compare-and-set, fencing/cancellation/control epochs, append-only events, owner-scoped idempotency, deadline enforcement, atomic checkpoint transitions and evidence/Risk receipt binding.
+
+This is an interface contract only. There is no scheduler-specific PostgreSQL adapter, scheduler schema/migration, database conformance run, multi-session race proof, crash/rollback test against a real database or durable scheduler store. Existing PostgreSQL-backed task and Agent OS systems are adjacent capabilities, not proof that this scheduler contract is persisted.
+
+### S3 — first one-shot orchestration slice merged; full qualification open
+
+PR #767 merged these files:
+- `src/entity-core-scheduler-manual-runner.mjs`
+- `src/entity-core-scheduler-manual-runner.d.mts`
+- `scripts/entity-core-scheduler-manual-runner.test.mjs`
+
+The explicitly invoked function claims and processes at most one eligible task per call through injected adapter, authorization, payload, execution and Risk-review ports. It checks pause/stop state, lease ownership/expiry and task/control/cancellation fences, permission before private-payload read and again before execution, payload digest, reported budget usage, evidence references and the required task/deliverable-bound Risk receipt. Its tests use an in-memory adapter fixture.
+
+**This is not completion of the full S3 acceptance gate in section 12.** The module does not provision or supervise a disposable isolated execution workspace, prove secret denial, redact/attest artifacts, authenticate injected service identities or enforce hard CPU/network/memory/side-effect cancellation against an uncooperative executor. It validates fields and checks reported usage; those are not substitutes for trusted service authentication or executor-enforced resource ceilings. Full S3 must remain open until those controls and their fault-injection tests are implemented and independently reviewed.
+
+The runner is not registered in Entity Core or Universal Agent Runtime application routing, has no real database binding or production store, and does not start a worker, queue poller, timer, recurring schedule or retry loop. Its source being present in the live website deployment does **not** activate it.
+
+### Remaining gated sequence
+
+1. Implement a scheduler-specific durable adapter and schema through a reviewed migration PR; prove transactional invariants with real PostgreSQL sessions, concurrency races, idempotency, rollback, stale fencing and crash/fault-injection tests. Do not apply a production migration without separate authorization and governance review.
+2. Complete the full S3 disposable-workspace, secret-denial, artifact-redaction/integrity, hard-budget/cancellation and exact-head CI qualification.
+3. Implement S4 observability/recovery, checkpoint consistency, expired-lease recovery, fairness, cancellation latency, backup/restore and measured recovery objectives. Recovery may not replay non-idempotent external effects.
+4. Obtain independent S5 security/governance approval, including authenticated least-privilege service composition, tenant isolation, kill switch, quotas, incident/rollback and steward review.
+5. Treat S6 commissioning as a separate decision. No production worker or recurring execution is authorized by S0–S3 code merges.
+
+**Evidence boundary:** passing CI and a live deployment prove code validation and publication only. They do not prove durable scheduler operation, safe autonomous execution, backup restorability, employee task quality or real-world fairness outcomes.
