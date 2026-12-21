@@ -16,7 +16,11 @@ import {
   ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
   withEntityCoreSchedulerDurableTransaction,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
-import { ENTITY_CORE_SCHEDULER_LIMITS } from "./entity-core-scheduler-simulator.mjs";
+import {
+  ENTITY_CORE_SCHEDULER_LIMITS,
+  ENTITY_CORE_SCHEDULER_STATES,
+  normalizeEntityCoreScheduledWorkEnvelope,
+} from "./entity-core-scheduler-simulator.mjs";
 
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const MIN_LEASE_MS = ENTITY_CORE_SCHEDULER_LIMITS.minLeaseDurationMs;
@@ -80,13 +84,55 @@ function assertDigest(value, field) {
 
 function assertRecord(record, field) {
   plainObject(record, field);
-  requiredText(record.taskId, field + ".taskId");
-  requiredText(record.ownerId, field + ".ownerId");
-  requiredText(record.status, field + ".status");
+  const normalizedEnvelope = normalizeEntityCoreScheduledWorkEnvelope({
+    schema: record.schema,
+    schemaVersion: record.schemaVersion,
+    taskId: record.taskId,
+    ownerId: record.ownerId,
+    rootTaskId: record.rootTaskId,
+    parentTaskId: record.parentTaskId,
+    conversationId: record.conversationId,
+    traceId: record.traceId,
+    taskVersion: record.taskVersion,
+    planRevision: record.planRevision,
+    agentId: record.agentId,
+    supervisorAgentId: record.supervisorAgentId,
+    reviewerAgentId: record.reviewerAgentId,
+    requiresRiskReview: record.requiresRiskReview,
+    capabilityIds: record.capabilityIds,
+    permissionCeiling: record.permissionCeiling,
+    toolAllowlist: record.toolAllowlist,
+    executionSurface: record.executionSurface,
+    privacyClass: record.privacyClass,
+    modelProfileId: record.modelProfileId,
+    createdAt: record.createdAt,
+    notBeforeAt: record.notBeforeAt,
+    deadlineAt: record.deadlineAt,
+    maxAttempts: record.maxAttempts,
+    idempotencyKey: record.idempotencyKey,
+    payloadDigest: record.payloadDigest,
+    checkpointVersion: record.checkpointVersion,
+    cancellationEpoch: record.cancellationEpoch,
+    priority: record.priority,
+    budget: record.budget,
+    evidenceRequirementIds: record.evidenceRequirementIds,
+  });
+  if (record.taskId !== normalizedEnvelope.taskId || record.ownerId !== normalizedEnvelope.ownerId
+    || !ENTITY_CORE_SCHEDULER_STATES.includes(record.status)) {
+    fail("invalid_record", field + " contains an invalid task identity or scheduler state.");
+  }
   positiveSafeInteger(record.schedulerVersion, field + ".schedulerVersion");
   nonNegativeSafeInteger(record.eventSequence, field + ".eventSequence");
-  canonicalUtc(record.deadlineAt, field + ".deadlineAt");
-  plainObject(record.budget, field + ".budget");
+  nonNegativeSafeInteger(record.attempts, field + ".attempts");
+  nonNegativeSafeInteger(record.fencingToken, field + ".fencingToken");
+  if (record.attempts > record.maxAttempts) fail("invalid_record", field + " exceeds its attempt ceiling.");
+  if (record.lease !== null && record.lease !== undefined
+    && !["leased", "running", "checkpointed"].includes(record.status)) {
+    fail("invalid_record", field + " retains a lease outside an active leased state.");
+  }
+  if (["leased", "running", "checkpointed"].includes(record.status) && !record.lease) {
+    fail("invalid_record", field + " is active without its fenced lease.");
+  }
   return record;
 }
 
@@ -101,6 +147,7 @@ function assertLease(record, lease) {
     fail("invalid_claim", "The adapter returned an incomplete or mismatched lease.");
   }
   if (record.status !== "leased" || record.lease?.leaseId !== lease.leaseId
+    || record.lease?.controlEpoch !== lease.controlEpoch
     || record.fencingToken !== lease.fencingToken
     || record.cancellationEpoch !== lease.cancellationEpoch) {
     fail("invalid_claim", "The claimed task record does not match its lease fencing fields.");
@@ -158,11 +205,12 @@ async function updateState(adapter, record, lease, nextState, eventType, now, pa
   });
 }
 
-function validateAuthorization(decision, envelope) {
+function validateAuthorization(decision, envelope, purpose) {
   plainObject(decision, "permission decision");
   if (decision.allowed !== true) return null;
-  if (decision.ownerId !== envelope.ownerId || decision.taskId !== envelope.taskId) {
-    fail("invalid_authorization", "The permission decision is not bound to the exact owner and task.");
+  if (decision.ownerId !== envelope.ownerId || decision.taskId !== envelope.taskId
+    || decision.purpose !== purpose) {
+    fail("invalid_authorization", "The permission decision is not bound to the exact owner, task and authorization stage.");
   }
   const decisionId = requiredText(decision.decisionId, "permission decision ID", 180);
   const evidenceRef = requiredText(decision.evidenceRef, "permission evidence reference", 180);
@@ -380,6 +428,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     const permissionDecision = await awaitWithAbort(authorize(Object.freeze({
       ownerId: record.ownerId,
       taskId: record.taskId,
+      purpose: "read_task_payload",
       agentId: record.agentId,
       capabilityIds: record.capabilityIds,
       permissionCeiling: record.permissionCeiling,
@@ -391,8 +440,8 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     if (!permissionDecision || permissionDecision.allowed !== true) {
       return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
     }
-    const authority = validateAuthorization(permissionDecision, record);
-    if (!authority) {
+    const payloadAuthority = validateAuthorization(permissionDecision, record, "read_task_payload");
+    if (!payloadAuthority) {
       return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
     }
 
@@ -404,6 +453,25 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       signal,
     })), signal);
     const payload = validatePayload(loadedPayload, record);
+    const executionPermissionDecision = await awaitWithAbort(authorize(Object.freeze({
+      ownerId: record.ownerId,
+      taskId: record.taskId,
+      purpose: "execute_task",
+      agentId: record.agentId,
+      capabilityIds: record.capabilityIds,
+      permissionCeiling: record.permissionCeiling,
+      toolAllowlist: record.toolAllowlist,
+      executionSurface: record.executionSurface,
+      privacyClass: record.privacyClass,
+      signal,
+    })), signal);
+    if (!executionPermissionDecision || executionPermissionDecision.allowed !== true) {
+      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"));
+    }
+    const authority = validateAuthorization(executionPermissionDecision, record, "execute_task");
+    if (!authority) {
+      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"));
+    }
 
     phase = "start";
     const startedAt = canonicalUtc(now(), "runner time");
@@ -429,7 +497,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       toolAllowlist: Object.freeze([...record.toolAllowlist]),
       evidenceRequirementIds: Object.freeze([...record.evidenceRequirementIds]),
       budget: Object.freeze({ ...record.budget }),
-      lease: record.lease ? Object.freeze({ ...record.lease }) : null,
+      lease: null,
     });
     const execution = await awaitWithAbort(execute(Object.freeze({
       record: executionRecord,
@@ -440,7 +508,11 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     })), signal);
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
     const output = validateExecutionResult(execution);
-    const completionEvidenceRefs = Object.freeze([...new Set([...output.evidenceRefs, authority.evidenceRef])]);
+    const completionEvidenceRefs = Object.freeze([...new Set([
+      ...output.evidenceRefs,
+      payloadAuthority.evidenceRef,
+      authority.evidenceRef,
+    ])]);
 
     let reviewReceipt;
     if (record.requiresRiskReview) {
