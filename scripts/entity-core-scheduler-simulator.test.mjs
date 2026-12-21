@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ENTITY_CORE_SCHEDULER_LIMITS,
   ENTITY_CORE_SCHEDULER_SCHEMA,
   EntityCoreSchedulerError,
   createEntityCoreSchedulerSimulator,
@@ -141,6 +142,36 @@ test("expired lease is fenced before re-claim and stale executor cannot write af
   assert.throws(() => queue.start(taskId, first.lease, { now: clock.now() }), (error) =>
     error instanceof EntityCoreSchedulerError && error.code === "stale_lease");
   assert.equal(queue.start(taskId, second.lease, { now: clock.now() }).status, "running");
+});
+
+test("heartbeats never extend a lease beyond five minutes from its issue time", () => {
+  const clock = schedulerClock();
+  const queue = createEntityCoreSchedulerSimulator({ now: clock.now });
+  queue.enqueue(envelope({ deadlineAt: "2026-12-20T00:20:00.000Z" }));
+  const claim = queue.claimNext({ workerId: "worker-a", leaseDurationMs: 60_000 });
+  queue.start(taskId, claim.lease);
+  const issuedAtMs = claim.lease.issuedAtMs;
+
+  clock.add(30_000);
+  const firstRenewal = queue.heartbeat(taskId, claim.lease, {
+    now: clock.now(),
+    extensionMs: ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs,
+  });
+  assert.equal(firstRenewal.issuedAtMs, issuedAtMs);
+  assert.equal(firstRenewal.expiresAtMs, issuedAtMs + ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs);
+
+  clock.set(issuedAtMs + ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs - 1);
+  const finalRenewal = queue.heartbeat(taskId, firstRenewal, {
+    now: clock.now(),
+    extensionMs: 30_000,
+  });
+  assert.equal(finalRenewal.expiresAtMs, issuedAtMs + ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs);
+
+  clock.set(issuedAtMs + ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs);
+  assert.throws(
+    () => queue.heartbeat(taskId, finalRenewal, { now: clock.now(), extensionMs: 30_000 }),
+    (error) => error instanceof EntityCoreSchedulerError && error.code === "stale_lease",
+  );
 });
 
 test("heartbeats never extend a lease beyond the absolute task deadline", () => {
