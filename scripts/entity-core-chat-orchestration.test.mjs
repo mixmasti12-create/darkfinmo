@@ -194,7 +194,7 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /getSavedCheckpoint\("public-search"\)/);
   assert.match(handler, /let reusedCompletedPublicSearch = false/);
   assert.match(handler, /reusedCompletedPublicSearch = true/);
-  assert.match(handler, /runPublicResearch\(userText\)/);
+  assert.match(handler, /runPublicResearch\(userText, input\.signal\)/);
   assert.match(handler, /getSavedCheckpoint\("evidence-ledger"\)/);
   assert.match(handler, /savedEvidence\?\.status === "completed"[\s\S]*?!shouldResearch \|\| reusedCompletedPublicSearch/);
   assert.match(handler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
