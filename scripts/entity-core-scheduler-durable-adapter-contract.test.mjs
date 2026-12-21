@@ -62,11 +62,11 @@ test("transaction wrapper forwards a serializable write transaction and returns 
 test("transaction wrapper refuses incomplete contexts before the operation callback runs", async () => {
   let operationCalls = 0;
   const durableAdapter = adapter({
-    transaction: async (callback) => callback(transactionContext({ appendTaskEvent: undefined })),
+    transaction: async (callback) => callback(transactionContext({ appendCheckpointAndTransition: undefined })),
   });
   await assert.rejects(
     withEntityCoreSchedulerDurableTransaction(durableAdapter, async () => { operationCalls += 1; }),
-    /appendTaskEvent|appendCheckpointAndTransition/,
+    /appendCheckpointAndTransition/,
   );
   assert.equal(operationCalls, 0);
 });
