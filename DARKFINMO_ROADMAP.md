@@ -3,9 +3,10 @@
 ## Verified checkpoint — 21 December 2026
 
 **Repository:** `mixmasti12-create/darkfinmo`  
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873` (PR #775 merge).  
 **Production service:** `darkfinmo-production`, Render service `srv-dc4l60e1egvs738s0r2g`, `main`, auto-deploy after checks pass.  
-**Verified live production:** Render deployment `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`, confirmed 21 December 2026.
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 
 ### Verified merged change
 
@@ -20,7 +21,7 @@
 | S0/S1 | Deterministic in-memory simulator and lifecycle tests are in main; not durable or cross-process. |
 | S2 | Database-agnostic serializable transaction contract is in main; no real scheduler DB adapter, schema/migration or database conformance proof. |
 | S3 | Manual single-shot runner is in main and invokes an injected in-process executor. It is not runtime-registered or production-enabled. Disposable process/workspace isolation, independent secret denial, OS-level filesystem/network/resource controls, forceful cancellation, artifact redaction/integrity and isolated fault injection remain open. |
-| S4 | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes current main `0af11b6` and is zero commits behind. It adds read-only recovery assessment and privacy-allowlisted observation aggregation only; no state mutation, durable telemetry, recovery executor or worker. Exact-head DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review or review thread is recorded. |
+| S4 | PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, is based on current GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351` and is zero commits behind. It provides read-only recovery assessment and privacy-allowlisted aggregate observations only; it does not mutate scheduler state, persist telemetry, execute recovery or register a worker. A restored `queued` record at `attempts >= maxAttempts` now fails closed as `attempt_limit_reached`, with regression coverage. Exact-head DarkFinMo CI [50801778965](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50801778965), browser/workspace smoke [50801779029](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50801779029), Android Companion [50801779137](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50801779137), CircleCI and isolated Agent OS Function bundle/publication all passed. No independent review or inline review thread is recorded; do not merge before independent review. |
 | S5 | Independent security/governance review not accepted. |
 | S6 | Not started; separate commissioning decision remains mandatory. |
 

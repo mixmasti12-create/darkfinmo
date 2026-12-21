@@ -1,13 +1,14 @@
 # Universal Entity Core build checkpoint — verified current checkpoint — 21 December 2026
 
 **Repository:** `mixmasti12-create/darkfinmo`  
-**Application-source main:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
-**Verified live Render deployment:** `dep-dckhiau7bikc7386nns0` is live on exact application-source SHA `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**GitHub main:** `be33315f36ffe712001334cd3e158f1d7d53d351` (PR #776 documentation-only reconciliation).  
+**Application-source change:** `0af11b61427229c1e47becfbbc3ca788ecd2f873`.  
+**Verified live production:** Render deployment `dep-dckhp0c9v7es73bmupa0` is live on exact GitHub-main SHA `be33315f36ffe712001334cd3e158f1d7d53d351`, confirmed 21 December 2026.
 **Product:** Entity Core remains inside the existing DarkFinMo website; no separate app or chatbot product.
 
 ## Latest merged application change
 
-PR #775 merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates cancellation through Entity Core public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Post-merge DarkFinMo CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed. Render deployment of this SHA was still in progress at the checkpoint observation.
+PR #775 merged as application-source change `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates cancellation through Entity Core public research, Finance & News, instrument search, World Bank research and subsequent page retrieval. Post-merge DarkFinMo CI, browser smoke, real-source/Evolution qualification, GitLab mirror and CircleCI passed. Documentation-only PR #776 then advanced GitHub main to `be33315f36ffe712001334cd3e158f1d7d53d351`; Render deployment `dep-dckhp0c9v7es73bmupa0` is live on that exact main SHA.
 
 ## Current scheduler engineering state
 
@@ -15,7 +16,7 @@ PR #775 merged as `0af11b61427229c1e47becfbbc3ca788ecd2f873`. It propagates canc
 - **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
 - **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
 - **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
-- **S4:** PR #769 is open at exact head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, based on current main `0af11b6` and zero commits behind. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. On exact head, DarkFinMo CI, browser smoke and Android Companion all passed; CircleCI also passed. No independent review is recorded.
+- **S4:** PR #769 is open at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries; exhausted queued attempts fail closed as `attempt_limit_reached`. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and Agent OS Function bundle/publication all passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 - **Governance:** GitHub main metadata reports `protected=false` and required status-check enforcement off; this remains a hardening gap.
 
