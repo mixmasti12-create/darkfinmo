@@ -2,8 +2,8 @@
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
-**Last verified live Render deployment:** `dep-dckgp6gn74is73a4atdg` on `d4c64b6f05081c9c90fc2eb2906fa3f78a747a7d`.  
-**Latest main deployment:** `dep-dckguj67bikc7385ro50`, commit `27ed910`, still building at checkpoint time.  
+**Verified live Render deployment:** `dep-dckguj67bikc7385ro50` on exact current main `27ed9102ddb26bc24e664a07a4f186befd7fa7aa`.  
+**Latest main deployment:** `dep-dckguj67bikc7385ro50`, commit `27ed910`, is confirmed live.  
 **Product:** Entity Core inside the existing DarkFinMo website; no separate app or chatbot product.
 
 ## Latest merged application change
@@ -16,7 +16,7 @@ PR #773 merged the shared UX Intelligence/Risk Auditor observation-normalizer fi
 - **S2:** database-agnostic serializable transaction contract and type surface; no real scheduler database adapter, migration or DB conformance proof.
 - **S3:** manual single-shot orchestration module in main; executor is injected and in-process, with no production runtime registration.
 - **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
-- **S4:** PR #769 is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based on current main. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. Tests/build/server smoke, browser smoke, Android and CircleCI passed; isolated Agent OS package publication remains in progress. No independent review is recorded.
+- **S4:** PR #769 is open at head `14eadd0d7ca8f9638caeebae2bc63fdab9188f3b`, based on current main. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries. Tests/build/server smoke, browser smoke, Android and CircleCI passed; isolated Agent OS package publication passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
 
 S4 is not recovery execution, durable telemetry, runtime registration or scheduler activation. No worker, queue poller, timer, retry loop, production migration or recurring schedule is enabled.
