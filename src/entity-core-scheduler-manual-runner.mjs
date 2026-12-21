@@ -1,0 +1,478 @@
+/**
+ * Isolated S3 single-shot Entity Core scheduler runner.
+ *
+ * This is an explicitly invoked orchestration function. It claims at most one
+ * task through an injected durable adapter, re-checks current permissions,
+ * reads the task payload from its existing owner-scoped store, executes one
+ * bounded capability, optionally obtains an independent Risk receipt, and
+ * commits completion through the same durable transaction contract.
+ *
+ * There is no adapter binding, application registration, worker, timer loop,
+ * queue poller, recurring schedule, or production activation in this module.
+ * The executor and payload loader must honour the supplied AbortSignal.
+ */
+import { randomUUID } from "node:crypto";
+import {
+  ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
+  withEntityCoreSchedulerDurableTransaction,
+} from "./entity-core-scheduler-durable-adapter-contract.mjs";
+import { ENTITY_CORE_SCHEDULER_LIMITS } from "./entity-core-scheduler-simulator.mjs";
+
+const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const MIN_LEASE_MS = ENTITY_CORE_SCHEDULER_LIMITS.minLeaseDurationMs;
+const MAX_LEASE_MS = ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs;
+
+export class EntityCoreSchedulerManualRunnerError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "EntityCoreSchedulerManualRunnerError";
+    this.code = code;
+  }
+}
+
+function fail(code, message) {
+  throw new EntityCoreSchedulerManualRunnerError(code, message);
+}
+
+function plainObject(value, field) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || Object.getPrototypeOf(value) !== Object.prototype) {
+    fail("invalid_input", field + " must be a plain object.");
+  }
+  return value;
+}
+
+function requiredFunction(value, field) {
+  if (typeof value !== "function") fail("invalid_input", field + " must be a function.");
+  return value;
+}
+
+function requiredText(value, field, maximum = 180) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > maximum) {
+    fail("invalid_input", field + " must contain 1 to " + maximum + " characters.");
+  }
+  return value.trim();
+}
+
+function canonicalUtc(value, field) {
+  if (typeof value !== "string") fail("invalid_clock", field + " must be a canonical UTC timestamp.");
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed) || new Date(parsed).toISOString() !== value) {
+    fail("invalid_clock", field + " must be a canonical UTC timestamp.");
+  }
+  return value;
+}
+
+function positiveSafeInteger(value, field) {
+  if (!Number.isSafeInteger(value) || value < 1) fail("invalid_input", field + " must be a positive safe integer.");
+  return value;
+}
+
+function nonNegativeSafeInteger(value, field) {
+  if (!Number.isSafeInteger(value) || value < 0) fail("invalid_input", field + " must be a non-negative safe integer.");
+  return value;
+}
+
+function assertDigest(value, field) {
+  if (typeof value !== "string" || !DIGEST.test(value)) fail("invalid_result", field + " must be a sha256 digest.");
+  return value;
+}
+
+function assertRecord(record, field) {
+  plainObject(record, field);
+  requiredText(record.taskId, field + ".taskId");
+  requiredText(record.ownerId, field + ".ownerId");
+  requiredText(record.status, field + ".status");
+  positiveSafeInteger(record.schedulerVersion, field + ".schedulerVersion");
+  nonNegativeSafeInteger(record.eventSequence, field + ".eventSequence");
+  canonicalUtc(record.deadlineAt, field + ".deadlineAt");
+  plainObject(record.budget, field + ".budget");
+  return record;
+}
+
+function assertLease(record, lease) {
+  plainObject(lease, "scheduler lease");
+  if (lease.taskId !== record.taskId
+    || typeof lease.leaseId !== "string" || !lease.leaseId
+    || !Number.isSafeInteger(lease.fencingToken) || lease.fencingToken < 1
+    || !Number.isSafeInteger(lease.cancellationEpoch) || lease.cancellationEpoch < 0
+    || !Number.isSafeInteger(lease.controlEpoch) || lease.controlEpoch < 0
+    || !Number.isSafeInteger(lease.expiresAtMs)) {
+    fail("invalid_claim", "The adapter returned an incomplete or mismatched lease.");
+  }
+  if (record.status !== "leased" || record.lease?.leaseId !== lease.leaseId
+    || record.fencingToken !== lease.fencingToken
+    || record.cancellationEpoch !== lease.cancellationEpoch) {
+    fail("invalid_claim", "The claimed task record does not match its lease fencing fields.");
+  }
+  return lease;
+}
+
+function createFence(record, lease) {
+  return Object.freeze({
+    ownerId: record.ownerId,
+    taskId: record.taskId,
+    expectedTaskVersion: record.schedulerVersion,
+    expectedState: record.status,
+    leaseId: lease.leaseId,
+    fencingToken: lease.fencingToken,
+    cancellationEpoch: lease.cancellationEpoch,
+    controlEpoch: lease.controlEpoch,
+    deadlineAt: record.deadlineAt,
+  });
+}
+
+function createEvent(record, eventType, occurredAt, payloadDigest) {
+  return Object.freeze({
+    eventId: randomUUID(),
+    ownerId: record.ownerId,
+    taskId: record.taskId,
+    sequence: record.eventSequence + 1,
+    taskVersion: record.schedulerVersion + 1,
+    eventType,
+    occurredAt,
+    payloadDigest: assertDigest(payloadDigest, "event payload digest"),
+  });
+}
+
+function assertMutationRecord(result, expectedState, taskId) {
+  if (!result || result.outcome !== "applied") return null;
+  const record = result.record;
+  if (!record || record.taskId !== taskId || record.status !== expectedState) {
+    fail("adapter_contract_violation", "The durable adapter did not return the committed task state.");
+  }
+  return assertRecord(record, "committed task record");
+}
+
+async function updateState(adapter, record, lease, nextState, eventType, now, patch) {
+  const event = createEvent(record, eventType, now, record.payloadDigest);
+  return withEntityCoreSchedulerDurableTransaction(adapter, async (transaction) => {
+    const mutation = await transaction.compareAndSetTaskAndAppendEvent({
+      fence: createFence(record, lease),
+      nextState,
+      patch: Object.freeze({ ...patch }),
+      event,
+    });
+    return assertMutationRecord(mutation, nextState, record.taskId);
+  });
+}
+
+function validateAuthorization(decision, envelope) {
+  plainObject(decision, "permission decision");
+  if (decision.allowed !== true) return null;
+  if (!Array.isArray(decision.grantedPermissions) || !Array.isArray(decision.grantedTools)) {
+    fail("invalid_authorization", "The permission decision must list the permissions and tools actually granted.");
+  }
+  const permissionCeiling = new Set(envelope.permissionCeiling);
+  const toolAllowlist = new Set(envelope.toolAllowlist);
+  const grantedPermissions = [...new Set(decision.grantedPermissions.map((value) =>
+    requiredText(value, "granted permission", 120)))];
+  const grantedTools = [...new Set(decision.grantedTools.map((value) =>
+    requiredText(value, "granted tool", 120)))];
+  if (grantedPermissions.some((value) => !permissionCeiling.has(value))
+    || grantedTools.some((value) => !toolAllowlist.has(value))) {
+    fail("permission_ceiling_violation", "The permission service attempted to exceed the task's permission or tool ceiling.");
+  }
+  return Object.freeze({ grantedPermissions, grantedTools });
+}
+
+function validatePayload(loaded, record) {
+  plainObject(loaded, "loaded task payload");
+  if (!Object.hasOwn(loaded, "payload")) fail("invalid_payload", "The owner-scoped task payload is missing.");
+  const loadedDigest = assertDigest(loaded.payloadDigest, "loaded payload digest");
+  if (loadedDigest !== record.payloadDigest) {
+    fail("payload_digest_mismatch", "The loaded task payload does not match the pointer-only scheduler envelope.");
+  }
+  return loaded.payload;
+}
+
+function validateUsage(usage, budget, elapsedMs) {
+  plainObject(usage, "execution usage");
+  const fields = [
+    ["toolInvocations", "maxToolInvocations"],
+    ["networkBytes", "maxNetworkBytes"],
+    ["inputBytes", "maxInputBytes"],
+    ["outputBytes", "maxOutputBytes"],
+    ["modelTokens", "maxModelTokens"],
+  ];
+  for (const [usedField, budgetField] of fields) {
+    const used = nonNegativeSafeInteger(usage[usedField], "usage." + usedField);
+    if (used > budget[budgetField]) {
+      fail("budget_exceeded", "The task exceeded its " + usedField + " budget.");
+    }
+  }
+  if (elapsedMs > budget.wallTimeMs) {
+    fail("budget_exceeded", "The task exceeded its wall-time budget.");
+  }
+  return Object.freeze({
+    toolInvocations: usage.toolInvocations,
+    networkBytes: usage.networkBytes,
+    inputBytes: usage.inputBytes,
+    outputBytes: usage.outputBytes,
+    modelTokens: usage.modelTokens,
+    wallTimeMs: Math.ceil(elapsedMs),
+  });
+}
+
+function createExecutionSignal(record, now) {
+  const remainingToDeadline = Date.parse(record.deadlineAt) - Date.parse(now);
+  const maximumDuration = Math.min(record.budget.wallTimeMs, remainingToDeadline);
+  if (!Number.isSafeInteger(maximumDuration) || maximumDuration < 1) {
+    fail("deadline_elapsed", "The task deadline has elapsed before execution.");
+  }
+  return AbortSignal.timeout(maximumDuration);
+}
+
+function awaitWithAbort(promise, signal) {
+  if (signal.aborted) {
+    return Promise.reject(new EntityCoreSchedulerManualRunnerError("budget_exceeded", "The task execution deadline elapsed."));
+  }
+  let onAbort;
+  const aborted = new Promise((resolve, reject) => {
+    onAbort = () => reject(new EntityCoreSchedulerManualRunnerError(
+      "budget_exceeded",
+      "The task execution deadline elapsed; the executor must stop on the supplied AbortSignal.",
+    ));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([Promise.resolve(promise), aborted]).finally(() => {
+    signal.removeEventListener("abort", onAbort);
+  });
+}
+
+function validateExecutionResult(result) {
+  plainObject(result, "execution result");
+  const deliverableDigest = assertDigest(result.deliverableDigest, "deliverable digest");
+  if (!Array.isArray(result.evidenceRefs) || result.evidenceRefs.length < 1 || result.evidenceRefs.length > 40) {
+    fail("missing_evidence", "Execution must return between one and forty durable evidence references.");
+  }
+  const evidenceRefs = [...new Set(result.evidenceRefs.map((value) => requiredText(value, "evidence reference", 180)))];
+  if (!evidenceRefs.length) fail("missing_evidence", "Execution must return at least one durable evidence reference.");
+  return Object.freeze({ deliverableDigest, evidenceRefs });
+}
+
+function validateRiskReceipt(receipt, record, deliverableDigest) {
+  plainObject(receipt, "Risk Auditor receipt");
+  if (receipt.status !== "passed"
+    || receipt.reviewerAgentId !== "risk-auditor"
+    || receipt.taskId !== record.taskId
+    || receipt.deliverableDigest !== deliverableDigest
+    || typeof receipt.reviewId !== "string" || !receipt.reviewId.trim()
+    || receipt.reviewId.length > 180) {
+    fail("risk_review_failed", "The independent Risk Auditor receipt is missing, failed or bound to a different task/deliverable.");
+  }
+  return Object.freeze({
+    status: "passed",
+    reviewerAgentId: "risk-auditor",
+    taskId: record.taskId,
+    deliverableDigest,
+    reviewId: receipt.reviewId.trim(),
+  });
+}
+
+async function recordBlocked(adapter, record, lease, code, now) {
+  const updated = await updateState(adapter, record, lease, "blocked", "task_blocked", now, {
+    lease: null,
+    blockedReasonCode: code,
+  });
+  return updated
+    ? Object.freeze({ status: "blocked", taskId: record.taskId, reasonCode: code, record: updated })
+    : Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
+}
+
+async function recordFailed(adapter, record, lease, code, now) {
+  const updated = await updateState(adapter, record, lease, "failed", "task_failed", now, {
+    lease: null,
+    failureCode: code,
+  });
+  return updated
+    ? Object.freeze({ status: "failed", taskId: record.taskId, reasonCode: code, record: updated })
+    : Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
+}
+
+/**
+ * Manually claim and process no more than one eligible scheduler item.
+ *
+ * The caller must supply the real durable adapter and existing owner-scoped
+ * payload, permission, executor and Risk-review services. This function does
+ * not create any of those services or make them available to the application.
+ */
+export async function runOneEntityCoreScheduledWorkItem(input) {
+  plainObject(input, "manual runner input");
+  if (input.adapter?.schema !== ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA) {
+    fail("invalid_adapter", "The manually invoked runner requires the versioned durable scheduler adapter.");
+  }
+  const workerId = requiredText(input.workerId, "workerId", 120);
+  const leaseDurationMs = input.leaseDurationMs === undefined ? 30_000 : input.leaseDurationMs;
+  if (!Number.isSafeInteger(leaseDurationMs) || leaseDurationMs < MIN_LEASE_MS || leaseDurationMs > MAX_LEASE_MS) {
+    fail("invalid_lease_duration", "Lease duration must be between 1 second and 5 minutes.");
+  }
+  const now = requiredFunction(input.now, "now");
+  const authorize = requiredFunction(input.authorize, "authorize");
+  const loadPayload = requiredFunction(input.loadPayload, "loadPayload");
+  const execute = requiredFunction(input.execute, "execute");
+  const riskReview = input.riskReview === undefined ? null : requiredFunction(input.riskReview, "riskReview");
+  const monotonicNow = typeof input.monotonicNow === "function" ? input.monotonicNow : () => performance.now();
+  const firstNow = canonicalUtc(now(), "runner time");
+
+  const claim = await withEntityCoreSchedulerDurableTransaction(input.adapter, async (transaction) => {
+    const control = await transaction.readControlState();
+    if (!control || !Number.isSafeInteger(control.controlEpoch) || control.controlEpoch < 0
+      || typeof control.paused !== "boolean" || typeof control.stopped !== "boolean") {
+      fail("adapter_contract_violation", "The adapter returned an invalid scheduler control state.");
+    }
+    if (control.paused || control.stopped) {
+      return Object.freeze({
+        controlState: Object.freeze({ ...control }),
+        claim: null,
+        idleReason: control.stopped ? "scheduler_stopped" : "scheduler_paused",
+      });
+    }
+    const selected = await transaction.claimNextEligibleTask({
+      workerId,
+      now: firstNow,
+      leaseDurationMs,
+      expectedControlEpoch: control.controlEpoch,
+    });
+    if (!selected) {
+      return Object.freeze({ controlState: Object.freeze({ ...control }), claim: null, idleReason: "no_eligible_task" });
+    }
+    const record = assertRecord(selected.record, "claimed task record");
+    const lease = assertLease(record, selected.lease);
+    if (lease.controlEpoch !== control.controlEpoch) {
+      fail("adapter_contract_violation", "Claim lease does not carry the transaction's current control epoch.");
+    }
+    return Object.freeze({
+      controlState: Object.freeze({ ...control }),
+      claim: Object.freeze({ record, lease }),
+      idleReason: null,
+    });
+  });
+
+  if (!claim.claim) {
+    return Object.freeze({ status: "idle", reason: claim.idleReason, controlEpoch: claim.controlState.controlEpoch });
+  }
+
+  let record = claim.claim.record;
+  const lease = claim.claim.lease;
+  let phase = "permission";
+  try {
+    const permissionDecision = await authorize(Object.freeze({
+      ownerId: record.ownerId,
+      taskId: record.taskId,
+      agentId: record.agentId,
+      capabilityIds: record.capabilityIds,
+      permissionCeiling: record.permissionCeiling,
+      toolAllowlist: record.toolAllowlist,
+      executionSurface: record.executionSurface,
+      privacyClass: record.privacyClass,
+      signal: createExecutionSignal(record, canonicalUtc(now(), "runner time")),
+    }));
+    if (!permissionDecision || permissionDecision.allowed !== true) {
+      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
+    }
+    const authority = validateAuthorization(permissionDecision, record);
+    if (!authority) {
+      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
+    }
+
+    phase = "payload";
+    const signal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
+    const loadedPayload = await awaitWithAbort(loadPayload(Object.freeze({
+      ownerId: record.ownerId,
+      taskId: record.taskId,
+      payloadDigest: record.payloadDigest,
+      signal,
+    })), signal);
+    const payload = validatePayload(loadedPayload, record);
+
+    const startedAt = monotonicNow();
+    phase = "start";
+    const runningRecord = await updateState(
+      input.adapter,
+      record,
+      lease,
+      "running",
+      "task_started",
+      canonicalUtc(now(), "runner time"),
+      { startedAt: canonicalUtc(now(), "runner time"), lease },
+    );
+    if (!runningRecord) {
+      return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
+    }
+    record = runningRecord;
+
+    phase = "execute";
+    const executionSignal = createExecutionSignal(record, canonicalUtc(now(), "runner time"));
+    const execution = await awaitWithAbort(execute(Object.freeze({
+      record,
+      payload,
+      authority,
+      budget: record.budget,
+      signal: executionSignal,
+    })), executionSignal);
+    if (executionSignal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
+    const elapsedMs = Math.max(0, monotonicNow() - startedAt);
+    const normalizedUsage = validateUsage(execution?.usage, record.budget, elapsedMs);
+    const output = validateExecutionResult(execution);
+
+    let reviewReceipt;
+    if (record.requiresRiskReview) {
+      if (!riskReview) fail("risk_review_unavailable", "Required independent Risk Auditor review service is unavailable.");
+      phase = "risk_review";
+      const reviewed = await awaitWithAbort(riskReview(Object.freeze({
+        ownerId: record.ownerId,
+        taskId: record.taskId,
+        rootTaskId: record.rootTaskId,
+        traceId: record.traceId,
+        agentId: record.agentId,
+        deliverableDigest: output.deliverableDigest,
+        evidenceRefs: output.evidenceRefs,
+        signal: executionSignal,
+      })), executionSignal);
+      reviewReceipt = validateRiskReceipt(reviewed, record, output.deliverableDigest);
+    }
+
+    phase = "complete";
+    const completionEvent = createEvent(
+      record,
+      "task_completed",
+      canonicalUtc(now(), "runner time"),
+      output.deliverableDigest,
+    );
+    const completed = await withEntityCoreSchedulerDurableTransaction(input.adapter, async (transaction) => {
+      const result = await transaction.completeTaskAndAppendEvidence({
+        fence: createFence(record, lease),
+        deliverableDigest: output.deliverableDigest,
+        evidenceRefs: output.evidenceRefs,
+        requiresRiskReview: record.requiresRiskReview,
+        ...(reviewReceipt ? { riskReviewReceipt: reviewReceipt } : {}),
+        event: completionEvent,
+      });
+      return assertMutationRecord(result, "completed", record.taskId);
+    });
+    if (!completed) {
+      return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
+    }
+    return Object.freeze({
+      status: "completed",
+      taskId: record.taskId,
+      record: completed,
+      usage: normalizedUsage,
+    });
+  } catch (error) {
+    const code = error instanceof EntityCoreSchedulerManualRunnerError
+      ? error.code
+      : error?.name === "AbortError" || error?.name === "TimeoutError"
+        ? "execution_aborted"
+        : "execution_failed";
+    const at = canonicalUtc(now(), "runner time");
+    if (phase === "permission" || phase === "payload") {
+      return await recordBlocked(input.adapter, record, lease, code, at);
+    }
+    if (phase === "start") {
+      return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "start_transition_not_confirmed" });
+    }
+    return await recordFailed(input.adapter, record, lease, code, at);
+  }
+}
