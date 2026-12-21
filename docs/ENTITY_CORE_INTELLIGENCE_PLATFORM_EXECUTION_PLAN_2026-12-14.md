@@ -21,7 +21,7 @@
 - **S2:** database-agnostic serializable transaction contract in main; no real scheduler database adapter, schema/migration, durable binding or database conformance proof.
 - **S3:** manually invoked one-task runner exists; executor remains injected and in-process. No runtime registration or production worker.
 - **S3 acceptance open:** disposable process/workspace, OS-level network/filesystem/secret/resource isolation, forceful cancellation, artifact redaction/integrity and isolated fault injection.
-- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes application-source main `0af11b6` and is zero commits behind. It implements read-only recovery classification and allowlisted aggregate summaries. At observation, core CI and browser smoke were running; Android and CircleCI passed. Independent review is outstanding.
+- **S4 under review:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769), head `0b9921d8dab807a7da36002b46ac4a93ffcd2e4c`, includes application-source main `0af11b6` and is zero commits behind. It implements read-only recovery classification and allowlisted aggregate summaries. Exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. Independent review is outstanding.
 - **S5/S6:** independent security/governance review and separate commissioning remain open.
 - **Branch governance:** main reports `protected=false` and required status enforcement off. Address before increasing autonomy.
 
