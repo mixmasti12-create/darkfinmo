@@ -427,3 +427,26 @@ test("an explicit connector selection overrides a different pending connector co
   assert.equal(result.capabilityId, "general.github-readonly");
   assert.equal(result.intentResolution.selectionMethod, "selected-connector");
 });
+
+
+test("planner treats common AI and platform acronyms as technical terms, not stock symbols", () => {
+  for (const query of [
+    "Explain how GPT works",
+    "Compare LLM agents and RAG systems",
+    "Explain the Model Context Protocol (MCP)",
+    "Describe AWS architecture and NLP applications",
+  ]) {
+    const result = planEntityCoreRequest({ query }, fixedNow);
+    assert.equal(result.domain, "general", query);
+    assert.equal(result.route, "conversation-assistance", query);
+    assert.equal(result.capabilityId, "general.conversation-assistance", query);
+  }
+
+  const researched = planEntityCoreRequest({
+    query: "Search for the latest GPT models and LLM agent developments",
+  }, fixedNow);
+  assert.equal(researched.domain, "general");
+  assert.equal(researched.route, "public-web-research");
+  assert.equal(researched.capabilityId, "general.public-web-research");
+  assert.equal(researched.shouldResearch, true);
+});
