@@ -23,7 +23,7 @@
 - **S0/S1:** deterministic in-memory simulator and lifecycle tests are merged. No durable storage or live queue.
 - **S2:** transaction contract with serializable-isolation, atomicity, owner isolation, fencing, idempotency and terminal-state requirements is merged. No adapter or database migration exists.
 - **S3:** PR [#767](https://github.com/mixmasti12-create/darkfinmo/pull/767) is merged at `512f5944f657b8abc06fe44445b8d047659e30cf`; exact-head GitHub Actions and CircleCI passed, and post-merge main checks passed. It supplies an explicitly invoked one-task runner with injected permission, payload, executor and Risk-review services. It is not a disposable process/workspace sandbox; executor secret isolation and artifact scrubbing remain open.
-- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is under review at head `4cfda568f43c8759514a81b1e7b8d3a77dde8292`. It adds read-only owner-scoped recovery recommendations and privacy-safe metric aggregation. It does not perform recovery, persist telemetry or report production measurements.
+- **S4:** PR [#769](https://github.com/mixmasti12-create/darkfinmo/pull/769) is under review at head `394dc31048ef72bc77bdb52d81abf0be8bf5bcdc`. It adds read-only owner-scoped recovery recommendations and privacy-safe metric aggregation. It does not perform recovery, persist telemetry or report production measurements.
 - **S5/S6:** independent security/governance review and explicit commissioning are not complete.
 
 ## Verified deployment
