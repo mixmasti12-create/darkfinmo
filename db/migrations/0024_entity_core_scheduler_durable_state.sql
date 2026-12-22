@@ -150,9 +150,11 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
       AND risk_review_receipt ? 'status'
       AND risk_review_receipt ? 'reviewerAgentId'
       AND risk_review_receipt ? 'reviewId'
+      AND jsonb_typeof(risk_review_receipt->'status') = 'string'
+      AND jsonb_typeof(risk_review_receipt->'reviewerAgentId') = 'string'
+      AND jsonb_typeof(risk_review_receipt->'reviewId') = 'string'
       AND risk_review_receipt->>'status' = 'passed'
       AND risk_review_receipt->>'reviewerAgentId' = 'risk-auditor'
-      AND jsonb_typeof(risk_review_receipt->'reviewId') = 'string'
       AND length(risk_review_receipt->>'reviewId') BETWEEN 1 AND 180
       AND (
         (
@@ -165,19 +167,29 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
           AND risk_review_receipt->>'reviewedTaskId' <> task_id::text
           AND risk_review_receipt ? 'reviewedDeliverableDigest'
           AND jsonb_typeof(risk_review_receipt->'reviewedDeliverableDigest') = 'string'
-          AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}        )
+          AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+        )
         OR
         (
           agent_id <> 'risk-auditor'
           AND requires_risk_review
           AND reviewer_agent_id = 'risk-auditor'
+          AND deliverable_digest IS NOT NULL
           AND risk_review_receipt ? 'taskId'
           AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
           AND risk_review_receipt->>'taskId' = task_id::text
           AND risk_review_receipt ? 'deliverableDigest'
           AND jsonb_typeof(risk_review_receipt->'deliverableDigest') = 'string'
-          AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
-          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt->>'riskReviewTaskId' <> task_id::text
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'reviewTaskDeliverableDigest') = 'string'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
           AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
           AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
           AND risk_review_receipt ? 'reviewerCompletionEventId'
