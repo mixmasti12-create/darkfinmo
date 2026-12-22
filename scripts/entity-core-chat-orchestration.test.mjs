@@ -168,7 +168,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
   assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
-  assert.match(chat, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
   assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
 });
 
@@ -916,7 +916,7 @@ test("Entity Core Quant source sensitivity is bound to captured page hashes and 
     readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chatStore, /pageExcerptSha256\?: string \| null/);
-  assert.match(chat, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
+  assert.match(pageRetrieval, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
   assert.match(chat, /const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates\(acceptedSources\)/);
   assert.match(chat, /createEntityCoreQuantSourceSensitivity\(quantSourceCandidateReview\.candidate\)/);
   assert.match(chat, /reviewEntityCoreQuantSourceSensitivity\(\{/);
