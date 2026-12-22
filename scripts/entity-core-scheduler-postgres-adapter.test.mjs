@@ -103,6 +103,31 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
     await admin.query(fixture);
     await admin.query(migration);
+
+    const serviceRole = await admin.query(
+      `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolinherit
+         FROM pg_roles
+        WHERE rolname = 'darkfinmo_entity_core_scheduler_service'`,
+    );
+    assert.deepEqual(serviceRole.rows[0], {
+      rolcanlogin: false,
+      rolsuper: false,
+      rolcreatedb: false,
+      rolcreaterole: false,
+      rolbypassrls: false,
+      rolinherit: false,
+    }, "migration 0024 must downgrade an unsafe pre-existing scheduler role");
+
+    const membership = await admin.query(
+      `SELECT 1
+         FROM pg_auth_members m
+         JOIN pg_roles granted ON granted.oid = m.roleid
+         JOIN pg_roles member ON member.oid = m.member
+        WHERE granted.rolname = 'darkfinmo_entity_core_scheduler_service'
+          AND member.rolname = 'neondb_owner'`,
+    );
+    assert.equal(membership.rowCount, 1, "neondb_owner must be able to switch into the constrained role");
+
     adapter = createEntityCoreSchedulerPostgresAdapter({
       pool,
       getOwnerId: async () => OWNER,
