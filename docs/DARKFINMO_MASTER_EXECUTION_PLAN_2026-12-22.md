@@ -359,34 +359,25 @@ Acceptance: the owner explicitly accepts backend inference in the existing DarkF
 
 ## 8. Parallel workstreams and integration order
 
-Run independent work in parallel only after shared contracts and file ownership are clear.
+Parallelism is allowed only among work that belongs to the **existing P0–P10 roadmap** and has stable contracts/file ownership. The backend Model Centre workstream is P11 and is explicitly deferred until all existing milestones pass.
 
-| Workstream | Scope | Dependencies | Output |
-|---|---|---|---|
-| A — Chat/search correctness | P0 transcript, search relevance, bounded retrieval, cancellation and reload | canonical chat-result and task contracts | useful same-turn answer with evidence |
-| B — Backend Model Centre | registry, artifact lifecycle, private host, Ollama/llama.cpp adapters, queue, attestation | model-service contract, identity and permission contract | backend inference with no browser weight download |
-| C — Scheduler/database | PostgreSQL S2, Risk provenance, object storage, S4 read-only recovery | scheduler transaction contract and clean publisher base | durable task/evidence/recovery foundation |
-| D — Secure executor | sandbox, cgroups, secrets, filesystem/network controls, artifact redaction | canonical task budget and atomic evidence writer | bounded isolated capability execution |
-| E — Runtime/capabilities | intent, plan, capability registry, orchestration and deterministic tools | Universal Agent Runtime contracts | one governed execution path |
-| F — Six employees | role-specific real-work tasks, model routing and review | A, B and E interfaces | independently verified work |
-| G — Dynamic specialists | templates, private scope, permissions, quotas and expiry | task identity and permission contracts | safe bounded specialist creation |
-| H — Research and domains | free/public sources, provenance and non-finance capabilities | source/evidence contract | reliable multi-domain tasks |
-| I — Evolution | post-mortem, experiments and measurement | settled task outcomes and independent review | evidence-backed improvement |
-| J — Quality/governance | integration, negative paths, branch protection, backup and owner acceptance | all relevant workstreams | release/commissioning evidence |
+| Workstream | Scope | Dependency / sequence |
+|---|---|---|
+| A — Chat/search correctness | Transcript result pipeline, relevance, bounded retrieval, cancellation, reload and answer-first browser acceptance | P0; current queue #798/#799/#800 |
+| B — Current scheduler and safe execution | PostgreSQL S2, Risk provenance, object storage, read-only S4 and Linux sandbox | P1 dependency chain #798 → #801 → #803/#805 → #806 → #807 |
+| C — Free/public research | Provider-neutral public discovery/page retrieval, timestamp semantics, source rights and independent corroboration | P2; can proceed alongside stable P0/P1 interfaces |
+| D — Entity Core runtime and BCL | Intent planning, task lifecycle, capability registry, bounded dependencies, progress, cancellation and verification | P3; depends on canonical chat/task/evidence contracts |
+| E — Specialist factory | Reviewed templates, isolated identities/workspaces, permissions, budgets and expiry | P4; depends on runtime identity and permission contract |
+| F — Six employee real-work acceptance | Role-specific tasks, model invocation provenance, independent review and deliverables | P5; depends on tested model path and runtime/BCL |
+| G — Current local-first model and deterministic capability | Existing Browser WebLLM/optional phone-local provider reliability, deterministic tools, artifact integrity and cost controls | P6; complete current provider before any migration |
+| H — Evolution | Evidence-linked post-mortems, controlled experiments and settled outcome measurement | P7; depends on stable task/evidence outcomes |
+| I — Reliability, recovery and governance | Host/process loss, backups, cross-device restore, security, branch protection and production-like acceptance | P8; builds on P1 code without premature worker activation |
+| J — Domain proving | Finance and at least one non-finance end-to-end owner task | P9; depends on research, employees and independent review |
+| K — Final pre-backend owner session | Signed-in acceptance of the existing roadmap on the current provider | P10; must be complete before P11 begins |
+| L — Backend Model Centre redesign | Backend registry/artifact lifecycle, private model host, centralized loading/queue/resource controls and attestation | P11 only, after every P0–P10 acceptance gate is complete |
+| M — Backend provider cutover | Governed switch to backend as primary, browser transition/rollback path and final backend owner acceptance | P12 only, after P11 host, security and multi-role gates pass |
 
-The current PR dependency map is part of this schedule:
-- **#798** is the clean publisher-safety base; it requires independent review and exact-head checks before merge.
-- **#799** combines search relevance and bounded source retrieval; it is stacked on #798.
-- **#800** combines owner-visible browser model-load cancellation with task-driven inference cancellation; it is stacked on #798. It is transition-path safety work, not the target backend architecture.
-- **#801** is the clean PostgreSQL durable scheduler base on #798.
-- **#803** is the clean Neon object-storage successor stacked on #801.
-- **#805** is the clean persisted independent Risk Auditor provenance successor stacked on #801.
-- **#806** is read-only S4 recovery assessment stacked after #803.
-- **#795/#796** and **#786** are legacy dependent branches with clean successors; rebase or close as superseded only after successor proof and dependency reconciliation.
-- **#780** remains a draft sandbox proposal on an older base. Preserve its useful test evidence, but rebase/replace it onto the current clean scheduler chain and rerun all exact-head/host tests before acceptance.
-- **#476** is an old branding proposal; do not merge unchanged if it would roll back current artwork. Restage only a still-required delta from current main.
-
-Do not duplicate the same feature across PRs. Do not merge a dependent PR before its parent; after parent merge, rebase/reconcile each child and rerun exact-head checks. A green result on a superseded SHA is not validation for the current head. Require independent review for security, scheduler, model-host and permission-boundary work. No production migration, Render configuration change, new worker or commissioning action is authorized by the existence of these PRs.
+Use separate branches for independent changes, avoid concurrent edits to shared contracts, and do not duplicate features across PRs. Exact-head validation and independent review must be repeated after every rebase. No workstream may merge around an unresolved prerequisite. The daily execution cadence prioritizes P0/P1 and then the next unfinished pre-backend milestone; P11/P12 must not displace current work.
 
 ## 9. Acceptance scoreboard — what exists versus what remains
 
