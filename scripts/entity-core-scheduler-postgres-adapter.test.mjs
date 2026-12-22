@@ -126,6 +126,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(result.record.status, "queued");
       assert.equal(result.record.schedulerVersion, 1);
       assert.equal(result.record.eventSequence, 1);
+      assert.equal(result.record.controlEpoch, 0,
+        "durable scheduler reads expose the owner control epoch at record level for recovery assessment");
 
       const duplicate = await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
       assert.equal(duplicate.outcome, "applied");
