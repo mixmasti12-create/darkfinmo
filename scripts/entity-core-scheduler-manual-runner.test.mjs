@@ -5,6 +5,7 @@ import {
   ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
 } from "../src/entity-core-scheduler-durable-adapter-contract.mjs";
 import {
+  EntityCoreSchedulerManualRunnerError,
   runOneEntityCoreScheduledWorkItem,
 } from "../src/entity-core-scheduler-manual-runner.mjs";
 
@@ -13,6 +14,7 @@ const TASK = "22222222-2222-4222-8222-222222222222";
 const ROOT = "33333333-3333-4333-8333-333333333333";
 const DIGEST_A = "sha256:" + "a".repeat(64);
 const DIGEST_B = "sha256:" + "b".repeat(64);
+const REVIEW_TASK_ID = "55555555-5555-4555-8555-555555555555";
 const NOW = "2026-12-21T12:00:00.000Z";
 
 function clone(value) {
@@ -59,6 +61,7 @@ function createRecord(overrides = {}) {
       maxModelTokens: 2_000,
     },
     evidenceRequirementIds: ["source-capture", "risk-review"],
+    riskReviewReceipt: null,
     status: "queued",
     attempts: 0,
     fencingToken: 0,
@@ -80,6 +83,7 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
   let control = { controlEpoch: 0, paused, stopped };
   let leaseCounter = 0;
   const events = [];
+  const riskReviewTasks = new Map();
   const calls = { claims: 0, stateWrites: 0, completions: 0, transactions: 0 };
 
   const adapter = {
@@ -144,12 +148,34 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
           if (!Array.isArray(command.evidenceRefs) || command.evidenceRefs.length < 1) {
             throw new Error("completion evidence is required");
           }
-          if (command.requiresRiskReview && (!command.riskReviewReceipt
-            || command.riskReviewReceipt.status !== "passed"
-            || command.riskReviewReceipt.reviewerAgentId !== "risk-auditor"
-            || command.riskReviewReceipt.taskId !== record.taskId
-            || command.riskReviewReceipt.deliverableDigest !== command.deliverableDigest)) {
-            throw new Error("digest-bound Risk receipt required");
+          if (command.riskReviewReceipt !== undefined) {
+            throw new EntityCoreSchedulerManualRunnerError(
+              "risk_review_failed", "Free-form Risk receipts are not accepted",
+            );
+          }
+          if (command.requiresRiskReview) {
+            const review = riskReviewTasks.get(command.riskReviewTaskId);
+            if (!review || review.status !== "completed" || review.agentId !== "risk-auditor"
+              || review.reviewedTaskId !== record.taskId
+              || review.reviewedDeliverableDigest !== command.deliverableDigest
+              || review.reviewerWorkerId === record.lease?.workerId) {
+              throw new EntityCoreSchedulerManualRunnerError(
+                "risk_review_failed", "A persisted independent Risk Auditor task is required",
+              );
+            }
+            record.riskReviewReceipt = {
+              status: "passed",
+              reviewerAgentId: "risk-auditor",
+              taskId: record.taskId,
+              deliverableDigest: command.deliverableDigest,
+              reviewId: review.reviewId,
+              riskReviewTaskId: command.riskReviewTaskId,
+              reviewerWorkerId: review.reviewerWorkerId,
+            };
+          } else if (command.riskReviewTaskId !== undefined || command.riskReviewAttestation !== undefined) {
+            throw new EntityCoreSchedulerManualRunnerError(
+              "risk_review_failed", "Unexpected Risk review data on a task without a review requirement",
+            );
           }
           record.evidenceRefs = [...command.evidenceRefs];
           record.deliverableDigest = command.deliverableDigest;
@@ -198,6 +224,7 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
     get record() { return clone(record); },
     setControl(next) { control = { ...control, ...next }; },
     mutateRecord(mutator) { mutator(record); },
+    registerRiskReviewTask(value) { riskReviewTasks.set(value.riskReviewTaskId, clone(value)); },
   };
 }
 
@@ -231,13 +258,18 @@ function baseInput(fixture, overrides = {}) {
         modelTokens: 100,
       },
     }),
-    riskReview: async ({ taskId, deliverableDigest }) => ({
-      status: "passed",
-      reviewerAgentId: "risk-auditor",
-      taskId,
-      deliverableDigest,
-      reviewId: "risk-review-1",
-    }),
+    riskReview: async ({ taskId, deliverableDigest }) => {
+      fixture.registerRiskReviewTask({
+        riskReviewTaskId: REVIEW_TASK_ID,
+        status: "completed",
+        agentId: "risk-auditor",
+        reviewedTaskId: taskId,
+        reviewedDeliverableDigest: deliverableDigest,
+        reviewerWorkerId: "independent-risk-auditor-worker",
+        reviewId: "risk-review-1",
+      });
+      return { status: "completed", riskReviewTaskId: REVIEW_TASK_ID };
+    },
     ...overrides,
   };
 }
@@ -384,21 +416,26 @@ test("a pointer digest mismatch blocks execution before task content reaches the
   assert.equal(executions, 0);
 });
 
-test("completion is blocked unless the independent Risk receipt binds the exact task and output digest", async () => {
+test("completion fails closed when a persisted Risk Auditor task attests to a different output digest", async () => {
   const fixture = createAdapter();
   const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture, {
-    riskReview: async ({ taskId }) => ({
-      status: "passed",
-      reviewerAgentId: "risk-auditor",
-      taskId,
-      deliverableDigest: DIGEST_A,
-      reviewId: "wrong-digest-review",
-    }),
+    riskReview: async ({ taskId }) => {
+      fixture.registerRiskReviewTask({
+        riskReviewTaskId: REVIEW_TASK_ID,
+        status: "completed",
+        agentId: "risk-auditor",
+        reviewedTaskId: taskId,
+        reviewedDeliverableDigest: DIGEST_A,
+        reviewerWorkerId: "independent-risk-auditor-worker",
+        reviewId: "wrong-digest-review",
+      });
+      return { status: "completed", riskReviewTaskId: REVIEW_TASK_ID };
+    },
   }));
   assert.equal(result.status, "failed");
   assert.equal(result.reasonCode, "risk_review_failed");
   assert.equal(fixture.record.status, "failed");
-  assert.equal(fixture.calls.completions, 0);
+  assert.equal(fixture.calls.completions, 1);
 });
 
 test("execution usage above any task budget fails the claimed run", async () => {
