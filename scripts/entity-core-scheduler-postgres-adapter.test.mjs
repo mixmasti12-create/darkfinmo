@@ -101,6 +101,7 @@ async function runRiskAuditorTask(adapter, target, reviewedDeliverableDigest, wo
     conversationId: target.conversationId,
     traceId: "risk-review-" + randomUUID(),
     agentId: "risk-auditor",
+    privacyClass: target.privacyClass,
     reviewerAgentId: null,
     requiresRiskReview: false,
     capabilityIds: [...target.capabilityIds],
