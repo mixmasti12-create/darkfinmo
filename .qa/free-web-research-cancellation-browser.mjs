@@ -122,9 +122,10 @@ try {
   await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
   await researchPanel.getByRole("button", { name: "Stop public web search" }).click();
-  const stoppedSearchNotice = researchPanel.locator(".free-web-search-form + .free-web-status")
-    .getByText("Search stopped. No partial results were added.", { exact: true });
-  await stoppedSearchNotice.waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const status = document.querySelector(".page.active .free-web-research .free-web-search-form + .free-web-status");
+    return status?.textContent?.trim() === "Search stopped. No partial results were added.";
+  });
   const searchNoticeAfterStop = await researchPanel.locator(".free-web-search-form + .free-web-status").innerText();
   assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.",
     "the stop handler must update the visible Free Web Research status");
@@ -151,7 +152,10 @@ try {
   await researchPanel.getByRole("button", { name: "Bring into analysis", exact: true }).click();
   await pageRecoveryStarted;
   await researchPanel.getByRole("button", { name: "Stop public page recovery" }).click();
-  await researchPanel.locator(".free-web-import-status .free-web-status").getByText("Page recovery stopped. No page content was saved.", { exact: true }).waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const status = document.querySelector(".page.active .free-web-research .free-web-import-status .free-web-status");
+    return status?.textContent?.trim() === "Page recovery stopped. No page content was saved.";
+  });
 
   releasePageRecoveryResponse();
   await pageResponseSettled;
