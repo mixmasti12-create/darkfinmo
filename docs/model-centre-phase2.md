@@ -1,3 +1,11 @@
+> **Architecture update — 22 December 2026 (backend-first direction):** This document records the earlier browser/phone-local provider implementation. It is no longer the governing provider priority. The current target is a centrally managed **backend Model Centre** using a private, resource-qualified local/open model runtime (initial adapters: Ollama and llama.cpp), with approved model registry and artifact integrity, explicit load/unload, bounded inference queues, cancellation, health/resource management and exact invocation attestation. See [DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
+>
+> Render's existing Free web service remains the website/control plane and must not host large model weights or substantial inference. The existing Node Agent OS integration is loopback-only and is a starting point; do not weaken that restriction or expose a public model endpoint to make remote connectivity work. A private authenticated service boundary and independently qualified model host are required before website cutover.
+>
+> Browser WebLLM remains an explicit optional transition/edge provider until backend parity and real-host acceptance pass. The Android/Termux provider remains optional and foreground-only; it is not a prerequisite for the website. No provider may silently fall back to cloud or paid inference. Do not remove the current browser path until a replacement is fully accepted.
+
+---
+
 # DarkFinMo Model Centre — browser and phone-local providers
 
 Status: PR #173 adds an optional, explicit Termux/llama.cpp provider to the Android companion. Browser WebLLM remains the default provider. The Termux bridge is source-reviewed and covered by automated Android/Model Centre tests; physical-device installation and inference remain release gates.
