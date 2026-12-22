@@ -611,6 +611,27 @@ test("accepts a result at exactly half-query term coverage", async () => {
   assert.match(result.warning, /low-relevance.*withheld/i);
 });
 
+test("does not treat an abbreviation embedded in a longer word as an exact phrase", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "substring-collision-search", name: "Substring collision public search",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Orbital careers and recruitment",
+        url: "https://careers.example/orbital-roles",
+        snippet: "A job listing for space engineering roles.",
+      }],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when an adapter returns a result"); },
+  });
+
+  const result = await service.search("RBI");
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, []);
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /no public result met the relevance threshold/i);
+});
+
 test("withholds every low-relevance result when no provider returns a strong candidate", async () => {
   const service = createFreeWebSearchService({
     sourceAdapters: [{
