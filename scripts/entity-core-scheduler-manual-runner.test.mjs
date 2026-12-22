@@ -307,6 +307,30 @@ function baseInput(fixture, overrides = {}) {
   };
 }
 
+
+test("manual runner refuses caller-supplied worker IDs and roles before any claim", async () => {
+  const fixture = createAdapter();
+  await assert.rejects(
+    runOneEntityCoreScheduledWorkItem(baseInput(fixture, { workerId: "forged-worker" })),
+    error => error?.code === "untrusted_worker_identity",
+  );
+  await assert.rejects(
+    runOneEntityCoreScheduledWorkItem(baseInput(fixture, { authorizedAgentIds: ["risk-auditor"] })),
+    error => error?.code === "untrusted_worker_identity",
+  );
+  assert.equal(fixture.calls.claims, 0);
+  assert.equal(fixture.calls.completions, 0);
+});
+
+test("manual runner derives the persisted worker ID from the verified principal", async () => {
+  const fixture = createAdapter();
+  const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture));
+  assert.equal(result.status, "completed");
+  assert.equal(result.record.lease, null);
+  assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, undefined);
+  assert.equal(fixture.record.riskReviewReceipt.reviewerWorkerId, undefined);
+});
+
 test("manual invocation processes at most one task and requires the owner-scoped permission and payload checks", async () => {
   const fixture = createAdapter();
   const payloadCalls = [];
@@ -538,4 +562,5 @@ test("the S3 runner exposes no timer loop, worker, persistence binding or retry 
   assert.equal((source.match(/claimNextEligibleTask/g) ?? []).length, 1);
   assert.match(normalizedSource, /async function runOneEntityCoreScheduledWorkItem/);
   assert.match(normalizedSource, /export function createEntityCoreSchedulerManualRunner/);
+  assert.doesNotMatch(normalizedSource, /export async function runOneEntityCoreScheduledWorkItem/);
 });
