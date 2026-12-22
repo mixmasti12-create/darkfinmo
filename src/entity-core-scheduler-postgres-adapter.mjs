@@ -450,9 +450,6 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
   if (!["user", "worker", "system"].includes(actorType) || typeof actorId !== "string" || !actorId.trim() || actorId.length > 160) {
     throw fail("invalid_event_actor", "The canonical scheduler event actor is invalid.");
   }
-  if (actorType === "worker" && (typeof event.workerKeyId !== "string" || !event.workerCredentialId)) {
-    throw fail("worker_identity_missing", "Persisted worker events require verified key and one-use credential metadata.");
-  }
   const workerIdentityDetails = event.workerKeyId ? {
     workerKeyId: text(event.workerKeyId, "event.workerKeyId", 120),
     workerCredentialId: uuid(event.workerCredentialId, "event.workerCredentialId"),
