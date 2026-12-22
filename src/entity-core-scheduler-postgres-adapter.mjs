@@ -525,7 +525,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           for (const value of [comparable, requested]) {
             delete value.status; delete value.attempts; delete value.fencingToken;
             delete value.lease; delete value.checkpointRef; delete value.checkpointDigest;
-            delete value.checkpointVersion; delete value.cancellationEpoch;
+            delete value.checkpointVersion; delete value.cancellationEpoch; delete value.controlEpoch;
             delete value.riskReviewReceipt;
             delete value.queuedAt; delete value.updatedAt; delete value.terminalAt;
             delete value.schedulerVersion; delete value.eventSequence; delete value.evidenceRefs;
