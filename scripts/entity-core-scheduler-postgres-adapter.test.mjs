@@ -232,6 +232,32 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(stored.rows[0].plan_json, null);
     });
 
+    await t.test("database rejects reviewed terminal states without a persisted Risk attestation", async () => {
+      const riskAuditorEnvelope = envelope({
+        agentId: "risk-auditor",
+        reviewerAgentId: null,
+        requiresRiskReview: false,
+      });
+      const inserted = await tx(adapter, (transaction) =>
+        transaction.insertTaskAndReserveIdempotency(enqueueCommand(riskAuditorEnvelope)));
+      assert.equal(inserted.outcome, "applied");
+
+      const assertReviewReceiptRequired = async (taskId) => {
+        await assert.rejects(
+          admin.query(
+            `UPDATE public.entity_core_scheduler_task_state
+                SET scheduler_status='completed', terminal_at=$3::timestamptz
+              WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskId, NOW],
+          ),
+          (error) => error?.code === "23514"
+            && error?.constraint === "entity_core_scheduler_task_state_completed_review_check",
+        );
+      };
+      await assertReviewReceiptRequired(taskA.taskId);
+      await assertReviewReceiptRequired(riskAuditorEnvelope.taskId);
+    });
+
     await t.test("an interrupted enqueue rolls back canonical task, sidecar and event together", async () => {
       const command = enqueueCommand(envelope());
       rollbackTask = command.envelope;
