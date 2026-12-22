@@ -31,6 +31,20 @@ test("browser model load cancellation rejects promptly while the worker request 
   completeWorkerLoad({ loaded: true });
 });
 
+test("an abort immediately after scheduling prevents the deferred worker operation from starting", async () => {
+  const controller = new AbortController();
+  let operationStarted = false;
+  const pending = raceBrowserModelLoadWithAbort(() => {
+    operationStarted = true;
+    return Promise.resolve("unexpected");
+  }, controller.signal);
+
+  controller.abort(new Error("Stopped before worker start."));
+  await assert.rejects(pending, /Stopped before worker start/);
+  await Promise.resolve();
+  assert.equal(operationStarted, false);
+});
+
 test("an already-aborted signal prevents the browser model load from starting", async () => {
   const controller = new AbortController();
   controller.abort(new Error("Cancelled before worker creation."));
