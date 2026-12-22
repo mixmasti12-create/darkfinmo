@@ -1,6 +1,9 @@
 import type {
   EntityCoreSchedulerDurableAdapter,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
+import type {
+  EntityCoreSchedulerWorkerIdentityVerifier,
+} from "./entity-core-scheduler-worker-identity.mjs";
 
 export interface EntityCoreSchedulerPostgresQueryResult<Row extends Record<string, unknown> = Record<string, unknown>> {
   rows: Row[];
@@ -24,6 +27,8 @@ export interface EntityCoreSchedulerPostgresAdapterOptions {
   pool: EntityCoreSchedulerPostgresPool;
   /** Must return the authenticated owner's UUID from a trusted server-side session verifier. */
   getOwnerId: () => string | Promise<string>;
+  /** Server-owned verifier used inside each transactional worker claim; includes atomic replay prevention. */
+  workerIdentityVerifier: EntityCoreSchedulerWorkerIdentityVerifier;
   /** Injectable clock for deterministic lease/deadline conformance tests. */
   now?: () => Date;
 }
