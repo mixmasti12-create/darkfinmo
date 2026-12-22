@@ -153,11 +153,23 @@ function artifactBytes(artifact, index) {
 
 function objectKeys({ prefix, ownerHash, taskId, digestHex, name, artifactSha256, manifestSha256 }) {
   const root = prefix + "/owners/" + ownerHash + "/tasks/" + taskId + "/" + digestHex;
-  return Object.freeze({
-    root,
-    artifact: root + "/artifacts/" + artifactSha256 + "/" + hashHex(name) + "/" + name,
-    manifest: root + "/manifests/" + manifestSha256 + ".json",
-  });
+  const keys = { root };
+
+  if (artifactSha256 !== undefined || name !== undefined) {
+    if (typeof artifactSha256 !== "string" || typeof name !== "string") {
+      fail("invalid_configuration", "Artifact object keys require both the content digest and artifact name.");
+    }
+    keys.artifact = root + "/artifacts/" + artifactSha256 + "/" + hashHex(name) + "/" + name;
+  }
+
+  if (manifestSha256 !== undefined) {
+    if (typeof manifestSha256 !== "string") {
+      fail("invalid_configuration", "Manifest object keys require the manifest content digest.");
+    }
+    keys.manifest = root + "/manifests/" + manifestSha256 + ".json";
+  }
+
+  return Object.freeze(keys);
 }
 
 function objectRef(bucket, key) {
