@@ -84,6 +84,8 @@ await page.route("**/api/v1/research/page", async (route) => {
 
 try {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  // On compact screens the workspace links live inside the inert mobile drawer.
+  await page.locator("#menuBtn").click();
   await page.getByRole("button", { name: "Finance & News", exact: true }).click();
   await page.locator(".free-web-research").waitFor({ state: "visible" });
 
