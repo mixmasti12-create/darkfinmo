@@ -18,10 +18,12 @@ import {
   validateEntityCoreScheduleTransition,
 } from "./entity-core-scheduler-simulator.mjs";
 import { ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA } from "./entity-core-scheduler-durable-adapter-contract.mjs";
+import { ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA } from "./entity-core-scheduler-worker-identity.mjs";
 
 const SERVICE_ROLE = "darkfinmo_entity_core_scheduler_service";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const AGENT_IDS = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const AGENT_IDS = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const ACTIVE = new Set(["leased", "running", "checkpointed"]);
 const TERMINAL = new Set(["completed", "failed", "cancelled", "expired"]);
@@ -558,9 +560,14 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
   plainObject(options, "PostgreSQL scheduler adapter options");
   const pool = options.pool;
   const getOwnerId = options.getOwnerId;
+  const workerIdentityVerifier = options.workerIdentityVerifier;
   const nowProvider = typeof options.now === "function" ? options.now : () => new Date();
   if (!pool || typeof pool.connect !== "function" || typeof getOwnerId !== "function") {
     throw new Error("The PostgreSQL scheduler adapter requires a pool and a trusted getOwnerId callback.");
+  }
+  if (workerIdentityVerifier?.schema !== ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA
+    || typeof workerIdentityVerifier.verify !== "function") {
+    throw new Error("The PostgreSQL scheduler adapter requires the server-owned signed worker identity verifier.");
   }
 
   async function transaction(callback, txOptions) {
@@ -585,7 +592,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
       );
       const effectiveOwner = await readOwner(client);
       if (effectiveOwner !== ownerId) throw fail("owner_context_mismatch", "The scheduler transaction could not confirm its authenticated owner context.");
-      const tx = createTransactionContext(client, ownerId, nowProvider, readOnly);
+      const tx = createTransactionContext(client, ownerId, nowProvider, readOnly, workerIdentityVerifier);
       const result = await callback(tx);
       await client.query("COMMIT");
       began = false;
@@ -605,7 +612,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
     }
   }
 
-  function createTransactionContext(client, ownerId, now, readOnly) {
+  function createTransactionContext(client, ownerId, now, readOnly, workerIdentityVerifier) {
     async function loadFence(fence) {
       plainObject(fence, "task fencing request");
       if (uuid(fence.ownerId, "fence.ownerId") !== ownerId) throw fail("owner_scope_mismatch", "The task fence escaped the authenticated owner scope.");
@@ -779,19 +786,33 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
 
       async claimNextEligibleTask(command) {
         plainObject(command, "claim command");
-        const workerId = text(command.workerId, "workerId", 120);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(workerId)) {
-          throw fail("invalid_worker_id", "workerId must be a bounded opaque identifier, not free-form text.");
+        plainObject(command, "claim command");
+        const allowedCommandKeys = ["expectedControlEpoch", "leaseDurationMs", "now", "workerCredential"];
+        if (Object.keys(command).sort().join(",") !== allowedCommandKeys.join(",")) {
+          throw fail("untrusted_worker_identity", "Claims accept only the signed worker credential; caller-supplied worker IDs and role grants are forbidden.");
         }
-        const authorizedAgentIds = command.authorizedAgentIds;
+        if (typeof command.workerCredential !== "string" || !command.workerCredential) {
+          throw fail("worker_credential_required", "A signed worker credential is required for every claim.");
+        }
+        let verifiedPrincipal;
+        try { verifiedPrincipal = plainObject(await workerIdentityVerifier.verify(command.workerCredential), "verified worker principal"); }
+        catch (error) {
+          if (error?.code) throw error;
+          throw fail("worker_identity_unavailable", "The server-owned worker identity verifier could not authenticate this claim.");
+        }
+        const workerId = text(verifiedPrincipal.workerId, "verified worker ID", 120);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(workerId)) {
+          throw fail("invalid_worker_id", "The verified worker ID is not a bounded opaque identifier.");
+        }
+        const authorizedAgentIds = verifiedPrincipal.authorizedAgentIds;
         if (!Array.isArray(authorizedAgentIds) || authorizedAgentIds.length < 1
           || authorizedAgentIds.length > AGENT_IDS.size
           || new Set(authorizedAgentIds).size !== authorizedAgentIds.length
           || authorizedAgentIds.some(agentId => typeof agentId !== "string" || !AGENT_IDS.has(agentId))) {
-          throw fail("worker_role_not_authorized", "A claim requires a non-empty verified employee-role allowlist.");
+          throw fail("worker_role_not_authorized", "The signed worker identity has an invalid employee-role allowlist.");
         }
-        const workerKeyId = text(command.workerKeyId, "workerKeyId", 120);
-        const workerCredentialId = uuid(command.workerCredentialId, "workerCredentialId");
+        const workerKeyId = text(verifiedPrincipal.keyId, "verified worker key ID", 120);
+        const workerCredentialId = uuid(verifiedPrincipal.credentialId, "verified worker credential ID");
         const nowIso = iso(command.now, "claim time");
         const nowMs = millis(nowIso);
         if (!Number.isSafeInteger(command.leaseDurationMs)
@@ -854,7 +875,13 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         };
         await appendCanonicalEvent(client, ownerId, base, fresh, event, "leased", { leaseId, workerId, canonicalTaskStatus: fresh.canonical_status });
         const record = await readRecord(client, ownerId, taskId);
-        return Object.freeze({ record, lease: record.lease });
+        return Object.freeze({ record, lease: record.lease, workerPrincipal: Object.freeze({
+          workerId, keyId: workerKeyId, credentialId: workerCredentialId,
+          credentialVersion: verifiedPrincipal.credentialVersion,
+          authorizedAgentIds: Object.freeze([...authorizedAgentIds]),
+          authenticatedAt: verifiedPrincipal.authenticatedAt,
+          expiresAt: verifiedPrincipal.expiresAt,
+        }) });
       },
 
       async compareAndSetTaskAndAppendEvent(command) {
