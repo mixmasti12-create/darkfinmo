@@ -13,7 +13,7 @@
 
 ## 1. Executive decision
 
-DarkFinMo will move to a **backend-first Model Centre**. Model discovery, approved artifact download, integrity verification, loading, unloading, resource management, inference queuing and model health will be owned by a controlled backend model runtime. Entity Core and the Universal Agent Runtime will request model work through one governed interface. Browser clients will send tasks and receive streamed or completed results; they will not be required to download or host large model weights for the primary website workflow.
+DarkFinMo's target architecture is a **backend-first Model Centre**, but its implementation is deliberately deferred until the currently active chat/search, CI, scheduler, storage, Risk-provenance, recovery and sandbox work is completed and verified. Model discovery, approved artifact download, integrity verification, loading, unloading, resource management, inference queuing and model health will ultimately be owned by a controlled backend model runtime. Entity Core and the Universal Agent Runtime will request model work through one governed interface. Browser clients will send tasks and receive streamed or completed results; they will not be required to download or host large model weights for the primary website workflow. This is an approved future direction, not the next implementation priority.
 
 This is **not** a decision to load a large model inside the existing Render web service. The verified production service is on Render's Free plan and remains the website/control plane. Model weights and inference must run in a separately managed, resource-qualified runtime with a private, authenticated connection to the application. The current Node Agent OS local Ollama/llama.cpp integration is a starting implementation to extend, not proof that a remote backend connection or production model host already exists.
 
@@ -188,7 +188,31 @@ Acceptance:
 - no stale result overwrites a newer turn;
 - CI, browser/account isolation and CircleCI pass on the exact final PR head.
 
-### P1 — Backend-first Model Centre contract and model lifecycle
+### P1 — Finish the work already in progress (current execution priority)
+
+**Priority rule:** complete this phase before beginning backend Model Centre implementation in P2. The backend-first architecture is approved and documented, but it must not displace existing work or trigger a premature model migration.
+
+Work in this phase:
+1. **CI/release-safety base — PR #798:** complete independent workflow/security review and exact-head checks for the read-only pull-request validator and main-only publisher separation. Merge only when all gates pass.
+2. **Chat/search quality — PR #799:** after #798 is integrated, rebase and validate the relevance filter, bounded parallel source retrieval, cancellation, warnings, partial/no-result handling and same-turn chat deliverable. Confirm the actual answer appears in the originating Entity Core conversation.
+3. **Current model reliability — PR #800:** after #798 is integrated, rebase and validate owner-visible stop-model-load plus task-driven cancellation of streaming/non-streaming WebLLM inference. This is required to make the current provider safe while it remains in use; it is not the backend migration.
+4. **Durable scheduler — PR #801:** after #798 is integrated, complete the exact-head PostgreSQL adapter, migrations and disposable PostgreSQL 18 conformance. Do not apply the proposal to production Neon.
+5. **Storage and independent review evidence — PRs #803 and #805:** once #801 is accepted, rebase and validate the Neon object-storage adapter and separately persisted Risk Auditor task-provenance flow. Close the private bucket policy, atomic ledger binding/reconciliation and server-authenticated distinct reviewer identity gaps.
+6. **Recovery — PR #806:** after the storage parent is integrated, validate the read-only S4 assessment, bounded privacy-safe observation and current-schema isolated rehearsal. It must remain assessment-only until separately commissioned.
+7. **Sandbox — PR #807:** complete the clean S2–S4 successor to #780, including per-task cgroup v2 enforcement, Bubblewrap namespaces, seccomp hardening, secret/network/filesystem denial, cancellation/deadline termination, artifact redaction/digest and injected evidence-writer contract. Obtain independent review and qualify the actual target host separately.
+8. **Legacy queue cleanup:** #807 is the clean-history successor to draft #780; preserve #780 as audit history and close it as superseded only after #807's exact-head validation and review are complete. #795/#796 and #786 are legacy predecessors to #806/#805/#803; do not merge duplicate branches. Keep #476 (branding) separate from this critical path; do not merge it unchanged if it rolls back current artwork.
+
+The dependencies are not all parallel: #798 is the clean parent; #799, #800 and #801 must be reconciled on the resulting main; #803 and #805 follow #801 and may progress independently after the parent is stable; #806 follows #803; #807 follows the clean S2/storage/S4 chain. Rebase each child to the actual current main after a parent merge and rerun exact-head checks. A green check from an old head does not validate a rebased head.
+
+**P1 acceptance:**
+- Every active PR above is merged safely or explicitly closed/superseded with its replacement proven; no duplicate implementation remains active.
+- All required exact-head GitHub Actions and CircleCI results pass; independent review is recorded for CI/security, database, storage, Risk identity and sandbox boundaries.
+- P0 chat/search browser acceptance passes on the integrated main branch; current browser model loading/inference can be cancelled safely.
+- S2/S3/S4 work is validated to its documented scope; no production Neon migration, model host, worker, poller, timer, recovery executor or recurring schedule is enabled without separate commissioning.
+- Post-merge tests and Render production deployment are verified on the resulting exact main SHA.
+- Only after this completion gate is satisfied may P2 backend Model Centre implementation become the next major architecture workstream.
+
+### P2 — Backend-first Model Centre contract and model lifecycle (deferred until current work is complete)
 
 Work:
 - define the internal Model Centre provider-neutral API and typed request/response/error contract;
@@ -211,7 +235,7 @@ Acceptance:
 - exact runtime/model/artifact identity is recorded;
 - backend path passes real host qualification before becoming default.
 
-### P2 — Governed provider cutover and chat integration
+### P3 — Governed provider cutover and chat integration (after backend acceptance)
 
 Work:
 - route Entity Core and the six canonical roles through the shared Model Centre contract;
@@ -230,7 +254,7 @@ Acceptance:
 - backend failure does not trigger an unapproved cloud or paid fallback;
 - browser remains responsive while backend inference runs.
 
-### P3 — Durable scheduler, artifact binding and recovery foundation
+### P4 — Durable scheduler, artifact binding and recovery foundation
 
 Continue S0–S6 as one integrated governed runtime, not a second orchestrator.
 
@@ -250,7 +274,7 @@ Acceptance:
 - model/runtime/artifact calls correlate to the canonical task without merging stores;
 - no production migration or worker is activated by a PR that only proposes an adapter.
 
-### P4 — Universal Agent Runtime intelligence and Business Capability Layer
+### P5 — Universal Agent Runtime intelligence and Business Capability Layer
 
 Work:
 - use one task lifecycle; do not build a hidden orchestration loop inside the chat component;
@@ -267,7 +291,7 @@ Acceptance:
 - permissions are checked before every tool and model invocation;
 - missing capability yields a bounded truthful result, not fabricated tool access or success.
 
-### P5 — Six permanent employees: real operational acceptance
+### P6 — Six permanent employees: real operational acceptance
 
 For each employee, prove exact role × task type × runtime × model profile × source class. Do not accept a role because a persona, profile, tool manifest or synthetic fixture exists.
 
@@ -283,7 +307,7 @@ Acceptance:
 - synthetic results and human owner-run results remain clearly separate;
 - negative paths cover paused/revoked role, unavailable model/tool, stale evidence, Risk veto, cancellation, timeout, retry and recovery.
 
-### P6 — Bounded dynamic specialists and adaptive capability
+### P7 — Bounded dynamic specialists and adaptive capability
 
 Work:
 - identify genuine capability gaps before creating a specialist;
@@ -296,7 +320,7 @@ Acceptance:
 - one real non-finance capability gap is handled by a single bounded specialist and independently reviewed;
 - the specialist cannot access unrelated memory or exceed its mandate and expires correctly.
 
-### P7 — Free-first research, deterministic capability and domain generalization
+### P8 — Free-first research, deterministic capability and domain generalization
 
 Work:
 - audit and reuse existing same-origin public research adapters before adding providers;
@@ -313,7 +337,7 @@ Acceptance:
 - finance and at least one non-finance workflow return useful chat deliverables with timestamped source evidence and explicit uncertainty;
 - no paid key is mandatory and no hidden paid/cloud fallback exists.
 
-### P8 — Evolution, measurement and continuous improvement
+### P9 — Evolution, measurement and continuous improvement
 
 Work:
 - capture outcome, failures, user correction and review findings as bounded runtime-specific evidence;
@@ -327,7 +351,7 @@ Acceptance:
 - at least one proposal is evaluated against a settled independent outcome cohort with documented before/after measures;
 - synthetic benchmark pass is not described as causal learning or real-world improvement.
 
-### P9 — System reliability, security, backup and governance
+### P10 — System reliability, security, backup and governance
 
 Work:
 - verify end-to-end trace correlation across chat, parent/child tasks, employees, tools, model calls, artifacts, Risk and final answer;
@@ -344,7 +368,7 @@ Acceptance:
 - offsite backups and an actual restore exercise are verified;
 - no L3/L4 authority is inferred from green CI or merged code.
 
-### P10 — Final owner-operated verification and staged commissioning
+### P11 — Final owner-operated verification and staged commissioning
 
 This remains the last acceptance phase and must not block independent source-side work, tests, documentation or mocked-auth acceptance.
 
@@ -414,6 +438,8 @@ Do not duplicate the same feature across PRs. Do not merge a dependent PR before
 **Current verified repository/deployment baseline:** GitHub `main` is `d7557d94d38cdb83fda96f6808a91577c651ee77`. Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA via deployment `dep-dckru6s9v7es739ju7n0`. The service remains the existing Free Singapore web service, auto-deploying after checks pass. This baseline is a source/deployment fact, not proof that all acceptance stages are complete.
 
 ## 10. Daily continuation and execution cadence
+
+**Standing priority:** P0 and P1 existing work must be completed before P2 backend Model Centre implementation. Documentation, research and architecture preparation for P2 may remain available, but do not move implementation effort away from P0/P1 unless the user explicitly changes this order.
 
 At every continuation:
 1. Re-read this master plan and check current GitHub `main` SHA.
