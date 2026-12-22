@@ -5,6 +5,28 @@ const baseUrl = process.env.DARKFINMO_BASE_URL ?? "http://127.0.0.1:4173";
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 page.setDefaultTimeout(15_000);
+await page.addInitScript(() => {
+  const originalAddEventListener = EventTarget.prototype.addEventListener;
+  window.__darkfinmoClickListenerRegistrations = [];
+  window.__darkfinmoReactStopHandlerCalls = 0;
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (type === "click") {
+      const target = this;
+      const targetName = target === window ? "window"
+        : target === document ? "document"
+        : target instanceof Element
+          ? target.tagName.toLowerCase() + (target.id ? "#" + target.id : "")
+          : Object.prototype.toString.call(target);
+      window.__darkfinmoClickListenerRegistrations.push({
+        target: targetName,
+        capture: typeof options === "boolean" ? options : options?.capture === true,
+        listenerType: typeof listener,
+        listenerSource: typeof listener === "function" ? String(listener).slice(0, 180) : "object-listener",
+      });
+    }
+    return originalAddEventListener.call(this, type, listener, options);
+  };
+});
 
 let searchCalls = 0;
 let pageCalls = 0;
@@ -124,6 +146,14 @@ try {
   await researchPanel.evaluate((panel) => {
     const stopButton = panel.querySelector(".free-web-search-form button[aria-label='Stop public web search']");
     if (!(stopButton instanceof HTMLButtonElement)) throw new Error("Stop button was not mounted in the active research panel.");
+    const reactPropsKey = Object.keys(stopButton).find((key) => key.startsWith("__reactProps$"));
+    const reactProps = reactPropsKey ? stopButton[reactPropsKey] : null;
+    if (!reactProps || typeof reactProps.onClick !== "function") throw new Error("React Stop handler was not available for instrumentation.");
+    const originalOnClick = reactProps.onClick;
+    reactProps.onClick = (...args) => {
+      window.__darkfinmoReactStopHandlerCalls += 1;
+      return originalOnClick(...args);
+    };
     stopButton.dataset.darkfinmoNativeClickCount = "0";
     window.__darkfinmoStopEventTrace = [];
     const traceNodes = [
@@ -159,6 +189,9 @@ try {
     activePageId: panel.closest(".page")?.id ?? null,
     searchNotice: panel.querySelector(".free-web-status")?.textContent?.trim() ?? null,
     stopEventTrace: window.__darkfinmoStopEventTrace ?? [],
+    reactStopHandlerCalls: window.__darkfinmoReactStopHandlerCalls ?? 0,
+    clickListenerRegistrations: (window.__darkfinmoClickListenerRegistrations ?? []).filter((listener) =>
+      listener.target === "document" || listener.target.includes("#researchDeskMount")),
     buttons: Array.from(panel.querySelectorAll(".free-web-search-form button")).map((button) => {
       const reactPropsKey = Object.keys(button).find((key) => key.startsWith("__reactProps$"));
       const reactProps = reactPropsKey ? button[reactPropsKey] : null;
@@ -174,29 +207,10 @@ try {
     }),
   }));
   console.log("Free Web Research search stop UI:", JSON.stringify({ stoppedStatusObserved, ...stopUiSnapshot }));
-  let directHandlerStatusObserved = false;
-  if (!stoppedStatusObserved) {
-    await researchPanel.evaluate((panel) => {
-      const button = panel.querySelector(".free-web-search-form button[aria-label='Stop public web search']");
-      const reactPropsKey = button && Object.keys(button).find((key) => key.startsWith("__reactProps$"));
-      const handler = reactPropsKey ? button[reactPropsKey]?.onClick : null;
-      if (typeof handler !== "function") throw new Error("React Stop handler is not exposed on the mounted button.");
-      handler();
-    });
-    try {
-      await researchPanel.locator(".free-web-status").first().getByText("Search stopped. No partial results were added.", { exact: true }).waitFor({ state: "visible", timeout: 2_000 });
-      directHandlerStatusObserved = true;
-    } catch {
-      // Preserve the direct-call result in the failure diagnostic.
-    }
-    console.log("Free Web Research direct React handler diagnostic:", JSON.stringify({
-      directHandlerStatusObserved,
-      searchNotice: await researchPanel.locator(".free-web-status").first().innerText(),
-      buttonTexts: await researchPanel.locator(".free-web-search-form button").allInnerTexts(),
-    }));
-  }
+  assert.equal(stopUiSnapshot.reactStopHandlerCalls, 1,
+    "the native click must dispatch the mounted React onClick handler: " + JSON.stringify(stopUiSnapshot));
   assert.equal(stoppedStatusObserved, true,
-    "a real browser click must invoke the React Stop handler and publish the stopped notice: " + JSON.stringify({ ...stopUiSnapshot, directHandlerStatusObserved }));
+    "a real browser click must publish the stopped notice: " + JSON.stringify(stopUiSnapshot));
   assert.ok(stopUiSnapshot.buttons.some((button) => button.text === "Search free web" && button.visible),
     "the stop action must return the active search form to its idle submit control: " + JSON.stringify(stopUiSnapshot));
   const searchNoticeAfterStop = stopUiSnapshot.searchNotice;
