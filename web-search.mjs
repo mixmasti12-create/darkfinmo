@@ -433,7 +433,10 @@ function measureSearchResultRelevance(query, result) {
   }
 
   const phrase = normalizedSearchPhrase(query);
-  const exactPhraseMatch = Boolean(phrase && (title.includes(phrase) || snippet.includes(phrase)));
+  const exactPhraseMatch = Boolean(phrase && (
+    (" " + title + " ").includes(" " + phrase + " ")
+    || (" " + snippet + " ").includes(" " + phrase + " ")
+  ));
   score += terms.length ? (matchedTermCount / terms.length) * 1.5 : 0;
   if (phrase && title.includes(phrase)) score += 8;
   else if (phrase && snippet.includes(phrase)) score += 3;
