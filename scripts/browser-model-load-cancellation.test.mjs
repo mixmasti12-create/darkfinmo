@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { raceBrowserModelLoadWithAbort } from "../src/browser-model-load-cancellation.mjs";
+import { BrowserModelKernel, DEFAULT_SHARED_BROWSER_MODEL_ID } from "../src/browser-model-kernel.ts";
 
 test("browser model load returns its result when the worker operation completes", async () => {
   const controller = new AbortController();
@@ -69,4 +70,74 @@ test("worker-load failures propagate without being rewritten as cancellation", a
     /Pinned model integrity check failed/,
   );
   assert.equal(controller.signal.aborted, false);
+});
+
+
+test("owner cancellation disposes the real browser model kernel worker and clears loading state", async () => {
+  const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+
+  class PendingLoadWorker {
+    static instances = [];
+    listeners = new Map();
+    posted = [];
+    terminated = false;
+
+    constructor() {
+      PendingLoadWorker.instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    removeEventListener(type, listener) {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    postMessage(message) {
+      this.posted.push(message);
+      // Deliberately leave the model-load request pending until the owner stops it.
+    }
+
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    writable: true,
+    value: PendingLoadWorker,
+  });
+
+  const kernel = new BrowserModelKernel();
+  try {
+    const loading = kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(PendingLoadWorker.instances.length, 1);
+    const worker = PendingLoadWorker.instances[0];
+    assert.ok(worker.posted.some((message) => message.type === "darkfinmo-browser-model-load"));
+    assert.equal(kernel.getStatus().loading, true);
+
+    assert.equal(kernel.cancelLoad("Browser model loading was cancelled by the owner test."), true);
+    await assert.rejects(loading, /cancelled by the owner test/);
+
+    assert.equal(worker.terminated, true, "cancelling must terminate the actual worker, not only reject the UI wait");
+    assert.equal(kernel.getStatus().loading, false);
+    assert.equal(kernel.getStatus().loaded, false);
+    assert.equal(kernel.getStatus().modelAttestation, null);
+    assert.match(kernel.getStatus().message, /loading cancelled/i);
+    assert.match(kernel.getStatus().lastError, /cancelled by the owner test/);
+    assert.equal(kernel.cancelLoad(), false, "a completed cancellation cannot be applied twice");
+  } finally {
+    await kernel.unload().catch(() => undefined);
+    if (originalWorkerDescriptor) {
+      Object.defineProperty(globalThis, "Worker", originalWorkerDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
+  }
 });
