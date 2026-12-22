@@ -158,6 +158,7 @@ export function FreeWebResearch() {
     const request = searchRequestRef.current;
     if (!request || request.controller.signal.aborted) return;
     request.cancelledByOwner = true;
+    searchRequestRef.current = null;
     request.controller.abort();
     setSearchError("");
     setSearchNotice("Search stopped. No partial results were added.");
@@ -168,6 +169,7 @@ export function FreeWebResearch() {
     const request = importRequestRef.current;
     if (!request || request.controller.signal.aborted) return;
     request.cancelledByOwner = true;
+    importRequestRef.current = null;
     request.controller.abort();
     setImportError("");
     setImportNotice("Page recovery stopped. No page content was saved.");
