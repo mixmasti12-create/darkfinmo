@@ -192,6 +192,7 @@ test("owning-task cancellation terminates the active browser worker and requires
     assert.equal(activeWorker.terminated, true, "the in-flight worker must be hard-stopped");
     assert.equal(kernel.getStatus().loaded, false, "cancelled inference must invalidate the loaded model");
     assert.match(kernel.getStatus().message, /task cancellation/i);
+    assert.match(kernel.getStatus().lastError, /cancelled with its owning Entity Core task/i);
 
     await assert.rejects(
       kernel.generate(messages, { temperature: 0.2, maxTokens: 64, system: "entity-core" }),
