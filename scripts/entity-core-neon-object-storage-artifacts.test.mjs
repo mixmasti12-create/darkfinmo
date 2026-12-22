@@ -26,6 +26,7 @@ function makeHarness(options = {}) {
   const calls = [];
   let putCount = 0;
   let getCount = 0;
+  const streamMetrics = { chunksRead: 0, transformCalls: 0 };
 
   class PutObjectCommand {
     constructor(input) { this.input = input; }
@@ -78,7 +79,7 @@ function makeHarness(options = {}) {
             },
             async transformToByteArray() {
               streamMetrics.transformCalls += 1;
-              return Buffer.alloc(value.ContentLength + 1, 0x61);
+              return Buffer.alloc(stored.ContentLength + 1, 0x61);
             },
           };
         }
@@ -95,6 +96,7 @@ function makeHarness(options = {}) {
     client,
     PutObjectCommand,
     GetObjectCommand,
+    streamMetrics,
     store: createEntityCoreNeonObjectStorageArtifactStore({
       client,
       bucket: BUCKET,
