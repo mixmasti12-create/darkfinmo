@@ -132,6 +132,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       const events = await tx(adapter, (transaction) => transaction.readTaskEvents({ ownerId: OWNER, taskId: taskA.taskId }));
       assert.equal(events.length, 1);
       assert.equal(events[0].eventType, "task_enqueued");
+      assert.equal(events[0].eventId, command.initialEvent.eventId);
       assert.equal(events[0].payloadDigest, DIGEST);
 
       const stored = await admin.query(
@@ -153,7 +154,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(hidden, null);
       await assert.rejects(
         tx(otherAdapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskA.taskId })),
-        /authenticated scheduler transaction owner|owner scope/i,
+        /requested owner does not match|owner scope/i,
       );
     });
 
