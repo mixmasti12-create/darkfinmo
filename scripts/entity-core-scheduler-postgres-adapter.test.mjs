@@ -391,10 +391,18 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.ok(result.record.evidenceRefs.includes("evidence://manual-runner/deliverable"));
     });
 
-    await t.test("owner cancellation fences and terminates a separate queued task", async () => {
+    await t.test("owner cancellation fences a leased task and records the authenticated owner as actor", async () => {
       const command = enqueueCommand(envelope());
       taskB = command.envelope;
       await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
+      const claim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+        workerId: "scheduler-worker-cancel-test",
+        now: NOW,
+        leaseDurationMs: 60_000,
+        expectedControlEpoch: 0,
+      }));
+      assert.equal(claim.record.taskId, taskB.taskId);
+      assert.equal(claim.record.status, "leased");
       const before = await tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
       const cancelled = await tx(adapter, (transaction) => transaction.cancelOwnerTaskAndAppendEvent({
         ownerId: OWNER,
@@ -411,7 +419,16 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(cancelled.outcome, "applied");
       assert.equal(cancelled.record.status, "cancelled");
       assert.equal(cancelled.record.cancellationEpoch, 1);
-      assert.equal(cancelled.record.fencingToken, 1);
+      assert.equal(cancelled.record.fencingToken, 2);
+      assert.equal(cancelled.record.lease, null);
+      const cancellationEvent = await admin.query(
+        `SELECT actor_type, actor_id FROM public.entity_core_task_events
+          WHERE user_id=$1 AND task_id=$2 AND event_type='task_cancelled'
+          ORDER BY sequence DESC LIMIT 1`,
+        [OWNER, taskB.taskId],
+      );
+      assert.equal(cancellationEvent.rows[0]?.actor_type, "user");
+      assert.equal(cancellationEvent.rows[0]?.actor_id, OWNER);
       const repeated = await tx(adapter, (transaction) => transaction.cancelOwnerTaskAndAppendEvent({
         ownerId: OWNER, taskId: taskB.taskId, reason: "owner_cancelled", now: NOW,
         event: { eventId: randomUUID(), ownerId: OWNER, taskId: taskB.taskId,
