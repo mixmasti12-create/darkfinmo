@@ -7,6 +7,17 @@
 
 ### Current open pull requests and exact-head state
 
+### Live queue delta — 22 December 2026
+
+This observation supersedes older exact-head and workflow claims for PRs #787, #789, #790 and #791 in this file. GitHub heads and workflow states were checked directly; completed runs apply only to the exact SHA shown.
+
+- **Main and production:** main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. Render `darkfinmo-production` is live on that exact SHA via deployment `dep-dckru6s9v7es739ju7n0`. No feature branch has been deployed.
+- **#787 — main-only worker publisher and checkpoint reconciliation:** current head `e80a9d286b0f461a2eaa84417adb3ae4c076e36b`; push CI `50974359353` and PR CI `50974361368` passed. It remains unreviewed and unmerged. **#785** is a duplicate publisher fix; do not merge both.
+- **#789 — bounded public page retrieval:** current head `012bb2b9f812f5dc7320481883eb6fc03c2954ab`. New behavior tests prove two concurrent reads, a two-page cap, stable source ordering, parent-cancellation propagation and timeout abort. The push run `50983249246` has passed typecheck, the 2,209-test suite, production build and built-server/API smoke; its full browser regression is still running. PR run `50983255580` and broad browser smoke `50983255522` were still running at this observation. Real-source/Evolution `50983255527`, signed-in owner acceptance `50983255601`, and Android Companion `50983255541` passed. It remains unreviewed and unmerged.
+- **#790 — stop local model inference on cancellation:** current head `ab3e7bebb53489697a5a7e7906625fba713567a9`; exact-head DarkFinMo CI `50978205607`, real-source/Evolution `50978205573`, owner acceptance `50978205443`, and browser smoke `50978205406` passed. Its publisher dependency remains: wait for #787 to reach main. It also remains unreviewed and unmerged.
+- **#791 — persisted independent Risk Auditor provenance:** current head `8f8fb68a2d6fdc6c2d0cc4557825ebb7b1d2f276`, based on #784 head `1d808d97efdb771a35d4177f814e41c7682020a4`, not main. At this observation, exact-head push/PR DarkFinMo CI and PostgreSQL conformance were in progress. Its evidence relies on a separately persisted Risk task and server-side runner identity; that runner ID is not a cryptographic identity attestation. No production worker or queue is activated.
+- **Review and activation:** no independent review submissions were present for #787, #789, #790 or #791. Passing automation is not approval. No production Neon migration, scheduler activation, worker registration or queue/poller commissioning is authorized.
+
 All PRs below were open and unmerged at this verification. The latest review queries returned no independent review submissions for them. Passing automation does not authorize a merge.
 
 - **#789 — bounded public research-page fanout**, head `bbda295d811daa3a35f6b1c60d7032c5f3f08f92`: exact-head DarkFinMo CI, browser/workspace/account smoke, signed-in owner-review acceptance, and real-source/Evolution qualification passed. It bounds parallel public source-page reads and preserves result ordering/cancellation. It remains unreviewed and unmerged.
