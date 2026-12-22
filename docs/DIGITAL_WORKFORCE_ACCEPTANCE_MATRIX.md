@@ -2,18 +2,9 @@
 
 The current governing architecture and execution order is [the Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). This update supersedes older matrix rows where the browser WebLLM provider is described as the default target. Older qualification evidence remains valid for the exact scope tested.
 
-### Backend-first Model Centre acceptance
+### Sequencing gate
 
-| Gate | Required evidence | Current state |
-|---|---|---|
-| Model control plane | Entity Core/Universal Agent Runtime use one provider-neutral, permission-checked model contract | Contract exists in parts; full central backend integration remains open |
-| Backend runtime | Ollama/llama.cpp managed by a backend Model Centre on a qualified private host | Node Agent OS has loopback-only local adapters; private website-to-host connectivity and production host are not accepted |
-| Artifact lifecycle | Approved model catalogue, license/revision, pinned manifest, bounded download, byte size and SHA-256 validation, staging/quarantine, persistent cache | Browser model artifacts have pins/attestation; backend-managed artifact lifecycle remains open |
-| Load and resource management | Central load/unload, single-flight locks, health, memory/VRAM budgets, queue and concurrency limits | Browser load cancellation exists in open #800; backend manager lifecycle and resource controls remain open |
-| Invocation governance | Per-call account, employee, task/run/step, provider/model, artifact digest, authorization snapshot and usage receipt | Existing identity and provenance infrastructure is partial; backend route acceptance remains open |
-| Cancellation and failure | Stop load, abort buffered/streaming inference, host loss/timeout/overload and no silent fallback | Browser-side cancellation in #800; backend host failure/cancellation acceptance remains open |
-| Owner experience | Model status, actual loaded identity, readiness, progress, limits and errors in the existing Entity Core UI | Existing Model Centre UI is present; backend status projection remains open |
-| Cutover | Backend passes real-host, security, multi-role, browser regression and owner acceptance before becoming default | Not accepted; Browser WebLLM must not be removed prematurely |
+Backend Model Centre work is a later milestone, not the immediate priority. First complete the existing P0 chat/search path and in-flight PR chain: #798 → #799/#800/#801 → #803/#805 → #806/#807, with documented dependency ordering, independent reviews, exact-head checks, post-merge checks and production SHA verification. #807 is the clean sandbox successor to #780. Only after that work is integrated and verified does backend Model Centre implementation begin. Until then, keep the existing browser provider intact, except for completing its already-open cancellation/reliability fixes. Do not start a premature provider cutover.
 
 ### Updated top-level acceptance status
 
