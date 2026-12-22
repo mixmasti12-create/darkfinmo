@@ -13,7 +13,7 @@
 ### User-visible cancellation and source retrieval
 
 - #799 search quality and #800 browser model cancellation passed exact-head push/PR CI and CircleCI.
-- #809 Free Web Research stop control remains blocked on browser acceptance. At head `1c1359b4b2611eb1ee78783579aff3a16ccf8346`, CI run [51054696105](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51054696105) showed the Stop click left the UI in its searching state. The current probe head is `daefc6d2e6322ece591061ce28a5ada1f4a9d0a6`; its exact-head runs must pass before this control is accepted. No cancellation success or merge is claimed.
+- #809 Free Web Research stop control now passes browser acceptance on exact head `5ad6c8d30b942e7130c3af7f573875e5e797fb74`: push DarkFinMo CI [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), PR CI [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376) and CircleCI passed. Browser logs confirmed stop-search and stop-recovery, late-response suppression, and clean cancellation UI. It remains draft/unmerged, stacked on #799, and has no independent review.
 - #810 oversized artifact text guard passed exact-head push/PR DarkFinMo CI and CircleCI; it depends on #803 and remains unmerged.
 
 ### Recovery and commissioning gates
