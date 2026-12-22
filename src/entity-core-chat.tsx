@@ -3,6 +3,7 @@ import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
+import { retrieveEntityCorePublicResearchPages } from "./entity-core-public-page-retrieval.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
@@ -325,7 +326,6 @@ function getEntityChatExecutionSessionId(): string {
 
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
-const MAX_RESEARCH_PAGE_FETCHES = 2;
 
 const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
@@ -597,83 +597,10 @@ async function retrievePublicResearchPages(
   sources: EntityChatSource[],
   parentSignal?: AbortSignal,
 ): Promise<ResearchResponse> {
-  if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
-  const pageWarnings: string[] = [];
-  for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
-    const linkedAbort = createForwardedResearchAbortController(parentSignal);
-    try {
-      const { pageResponse, pageBody } = await runWithTimeout(async () => {
-        const pageResponse = await fetch("/api/v1/research/page", {
-          method: "POST",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({ url: source.url }),
-          signal: linkedAbort.controller.signal,
-        });
-        const pageBody: unknown = await pageResponse.json().catch(() => null);
-        return { pageResponse, pageBody };
-      }, {
-        timeoutMs: 15_000,
-        errorMessage: "Public source page retrieval timed out after 15 seconds.",
-        onTimeout: () => linkedAbort.controller.abort(),
-      });
-      if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
-        const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
-          ? (pageBody as Record<string, unknown>).message
-          : null;
-        pageWarnings.push(source.title + ": " + (typeof failure === "string" ? failure.slice(0, 140) : "Public page retrieval was unavailable."));
-        continue;
-      }
-      const page = pageBody as Record<string, unknown>;
-      const pageText = typeof page.text === "string" ? page.text.trim() : "";
-      const pageRetrievedAt = typeof page.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
-        ? new Date(page.retrievedAt).toISOString()
-        : null;
-      if (!pageText || !pageRetrievedAt) {
-        pageWarnings.push(source.title + ": the reader returned no bounded text or retrieval timestamp.");
-        continue;
-      }
-      const pageFinalUrl = typeof page.finalUrl === "string" ? safePublicUrl(page.finalUrl) : null;
-      if (page.finalUrl !== undefined && page.finalUrl !== null && !pageFinalUrl) {
-        pageWarnings.push(source.title + ": the page reader returned an invalid final URL.");
-        continue;
-      }
-      const canonicalUrlDeclared = page.canonicalUrlDeclared === true;
-      const canonicalUrlValue = Object.prototype.hasOwnProperty.call(page, "canonicalUrlTarget")
-        ? page.canonicalUrlTarget : page.canonicalUrl;
-      const pageCanonicalUrl = canonicalUrlDeclared && typeof canonicalUrlValue === "string"
-        ? safePublicUrl(canonicalUrlValue) : null;
-      source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
-      source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
-      source.pageRetrievedAt = pageRetrievedAt;
-      source.pageFinalUrl = pageFinalUrl;
-      source.pageFinalUrlStatus = pageFinalUrl ? "reported_unverified" : "not_reported";
-      source.pageCanonicalUrl = pageCanonicalUrl;
-      source.pageCanonicalUrlStatus = !canonicalUrlDeclared ? "not_reported"
-        : pageCanonicalUrl ? "declared_unverified" : "declared_unusable";
-      const { sanitizeEntityCoreCapturedPageExcerpt } = await import("./entity-core-quant-source-candidates.mjs");
-       const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
-      source.pageExcerpt = pageExcerpt;
-      source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
-      source.pageStatus = "retrieved-unverified";
-    } catch (caught) {
-      if (parentSignal?.aborted) throw caught;
-      pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
-    } finally {
-      linkedAbort.cleanup();
-    }
-  }
-  const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
-  return {
-    sources,
-    warning: pageWarnings.length
-      ? "Retrieved " + retrievedCount + " of up to " + Math.min(sources.length, MAX_RESEARCH_PAGE_FETCHES)
-        + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
-      : null,
-    analysis: null,
-  };
+  return retrieveEntityCorePublicResearchPages(sources, parentSignal, {
+    safePublicUrl,
+  });
 }
-
 async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
@@ -10778,7 +10705,7 @@ export function EntityCoreChat() {
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
               <div className="entity-chat-avatar">D</div>
               <div className="entity-chat-message-body">
-                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Generating locally…</small></div>
+                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Working on your request…</small></div>
                 <p>{streamingText}</p>
               </div>
             </article>
