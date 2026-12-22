@@ -10,6 +10,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
+import {
   normalizeEntityCoreScheduledWorkEnvelope,
   validateEntityCoreScheduleTransition,
 } from "./entity-core-scheduler-simulator.mjs";
@@ -267,7 +271,7 @@ function normalizeRiskReviewAttestation(value, reviewerTaskId) {
   });
 }
 
-async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTaskIdInput, deliverableDigest) {
+async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTaskIdInput, deliverableDigest, evidenceRefs) {
   const targetTaskId = String(targetRow.task_id).toLowerCase();
   const reviewTaskId = uuid(reviewTaskIdInput, "riskReviewTaskId");
   if (reviewTaskId === targetTaskId) {
@@ -310,6 +314,15 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
   if (attestation.reviewedTaskId !== targetTaskId
     || attestation.reviewedDeliverableDigest !== deliverableDigest) {
     throw fail("risk_review_failed", "Persisted Risk Auditor review does not bind the exact target task and deliverable digest.");
+  }
+  const expectedReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+    reviewedTaskId: targetTaskId,
+    reviewedDeliverableDigest: deliverableDigest,
+    evidenceRefs,
+  });
+  const expectedReviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(expectedReviewPayload);
+  if (reviewRow.payload_digest !== expectedReviewPayloadDigest) {
+    throw fail("risk_review_failed", "Risk review task payload does not bind the exact source evidence references.");
   }
 
   const eventResult = await client.query(
@@ -910,7 +923,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
               throw fail("risk_review_failed", "Free-form Risk receipts are not accepted; completion requires a persisted independent Risk Auditor task.");
             }
             receipt = await resolvePersistedRiskReview(
-              client, ownerId, row, command.riskReviewTaskId, digest,
+              client, ownerId, row, command.riskReviewTaskId, digest, combinedEvidence,
             );
           } else if (command.requiresRiskReview !== false
             || command.riskReviewTaskId !== undefined
