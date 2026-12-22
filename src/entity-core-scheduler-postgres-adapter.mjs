@@ -10,6 +10,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
+import {
   normalizeEntityCoreScheduledWorkEnvelope,
   validateEntityCoreScheduleTransition,
 } from "./entity-core-scheduler-simulator.mjs";
@@ -207,7 +211,6 @@ function normalizeRecord(row) {
     status: row.scheduler_status,
     attempts: Number(row.attempts),
     fencingToken: Number(row.fencing_token),
-    controlEpoch: Number(row.control_epoch),
     lease,
     checkpointRef: row.checkpoint_ref,
     checkpointDigest: row.checkpoint_digest,
@@ -246,6 +249,139 @@ const TASK_SELECT = `
 
 async function selectTask(client, ownerId, taskId, lock = false) {
   return client.query(TASK_SELECT + (lock ? " FOR UPDATE OF s, t" : ""), [ownerId, taskId]);
+}
+
+function normalizeRiskReviewAttestation(value, reviewerTaskId) {
+  const attestation = plainObject(value, "Risk Auditor task attestation");
+  const reviewedTaskId = uuid(attestation.reviewedTaskId, "riskReviewAttestation.reviewedTaskId");
+  const reviewedDeliverableDigest = validDigest(
+    attestation.reviewedDeliverableDigest,
+    "riskReviewAttestation.reviewedDeliverableDigest",
+  );
+  if (attestation.status !== "passed" || attestation.reviewerAgentId !== "risk-auditor"
+    || reviewedTaskId === reviewerTaskId) {
+    throw fail("risk_review_failed", "A Risk Auditor task must record a passing review of a different canonical task.");
+  }
+  return Object.freeze({
+    status: "passed",
+    reviewerAgentId: "risk-auditor",
+    reviewedTaskId,
+    reviewedDeliverableDigest,
+    reviewId: text(attestation.reviewId, "riskReviewAttestation.reviewId", 180),
+  });
+}
+
+async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTaskIdInput, deliverableDigest, evidenceRefs) {
+  const targetTaskId = String(targetRow.task_id).toLowerCase();
+  const reviewTaskId = uuid(reviewTaskIdInput, "riskReviewTaskId");
+  if (reviewTaskId === targetTaskId) {
+    throw fail("risk_review_failed", "Risk review must be performed by a separate canonical task.");
+  }
+
+  const selected = await selectTask(client, ownerId, reviewTaskId, true);
+  const reviewRow = selected.rows[0];
+  if (!reviewRow || reviewRow.scheduler_status !== "completed"
+    || reviewRow.canonical_status !== "completed" || !reviewRow.canonical_completed_at
+    || !reviewRow.terminal_at || reviewRow.agent_id !== "risk-auditor"
+    || reviewRow.requires_risk_review !== false || reviewRow.reviewer_agent_id !== null
+    || !reviewRow.deliverable_digest) {
+    throw fail("risk_review_failed", "Required review task is not a completed independent Risk Auditor execution.");
+  }
+
+  const targetParentId = targetRow.parent_task_id ? String(targetRow.parent_task_id).toLowerCase() : null;
+  const reviewParentId = reviewRow.parent_task_id ? String(reviewRow.parent_task_id).toLowerCase() : null;
+  const expectedRootId = targetParentId
+    ? String(targetRow.root_task_id).toLowerCase()
+    : targetTaskId;
+  const expectedParentId = targetParentId ?? targetTaskId;
+  const targetCapabilities = parseJson(targetRow.capability_ids, []);
+  const reviewCapabilities = parseJson(reviewRow.capability_ids, []);
+  if (String(reviewRow.root_task_id).toLowerCase() !== expectedRootId
+    || reviewParentId !== expectedParentId
+    || reviewRow.conversation_id !== targetRow.conversation_id
+    || reviewRow.execution_surface !== targetRow.execution_surface
+    || reviewRow.privacy_class !== targetRow.privacy_class
+    || reviewRow.trace_id === targetRow.trace_id
+    || !Array.isArray(targetCapabilities) || targetCapabilities.length < 1
+    || !Array.isArray(reviewCapabilities) || !reviewCapabilities.includes(targetCapabilities[0])) {
+    throw fail("risk_review_failed", "Risk review task must be a separate child or sibling in the same canonical owner task scope.");
+  }
+
+  const attestation = normalizeRiskReviewAttestation(
+    parseJson(reviewRow.risk_review_receipt, null),
+    reviewTaskId,
+  );
+  if (attestation.reviewedTaskId !== targetTaskId
+    || attestation.reviewedDeliverableDigest !== deliverableDigest) {
+    throw fail("risk_review_failed", "Persisted Risk Auditor review does not bind the exact target task and deliverable digest.");
+  }
+  const expectedReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+    reviewedTaskId: targetTaskId,
+    reviewedDeliverableDigest: deliverableDigest,
+    evidenceRefs,
+  });
+  const expectedReviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(expectedReviewPayload);
+  if (reviewRow.payload_digest !== expectedReviewPayloadDigest) {
+    throw fail("risk_review_failed", "Risk review task payload does not bind the exact source evidence references.");
+  }
+
+  const eventResult = await client.query(
+    `SELECT event_id, sequence, event_type, actor_type, actor_id, to_status, details_json
+       FROM public.entity_core_task_events
+      WHERE user_id=$1 AND task_id=$2
+        AND event_type IN ('task_started','task_completed')
+      ORDER BY sequence ASC`,
+    [ownerId, reviewTaskId],
+  );
+  const completionEvents = eventResult.rows.filter((event) => event.event_type === "task_completed");
+  if (completionEvents.length !== 1) {
+    throw fail("risk_review_failed", "Risk Auditor task must have exactly one persisted completion event.");
+  }
+  const completion = completionEvents[0];
+  const startEvents = eventResult.rows.filter((event) => event.event_type === "task_started"
+    && Number(event.sequence) < Number(completion.sequence));
+  const started = startEvents.at(-1);
+  const reviewerWorkerId = typeof completion.actor_id === "string" ? completion.actor_id.trim() : "";
+  const startedWorkerId = typeof started?.actor_id === "string" ? started.actor_id.trim() : "";
+  const targetWorkerId = typeof targetRow.lease_worker_id === "string" ? targetRow.lease_worker_id.trim() : "";
+  const startedDetails = parseJson(started?.details_json, {});
+  const completionDetails = parseJson(completion.details_json, {});
+  const persistedEventAttestation = completionDetails?.riskReviewAttestation;
+  const reviewerFencingToken = Number(reviewRow.fencing_token);
+  const startedFencingToken = Number(startedDetails?.fencingToken);
+  const completedFencingToken = Number(completionDetails?.fencingToken);
+  const reviewerDeliverableDigest = validDigest(reviewRow.deliverable_digest, "Risk review task deliverable digest");
+  if (!started || started.to_status !== "running" || started.actor_type !== "worker"
+    || startedDetails?.schedulerState !== "running"
+    || completion.to_status !== "completed" || completion.actor_type !== "worker"
+    || completionDetails?.schedulerState !== "completed"
+    || !Number.isSafeInteger(reviewerFencingToken) || reviewerFencingToken < 1
+    || startedFencingToken !== reviewerFencingToken
+    || completedFencingToken !== reviewerFencingToken
+    || !reviewerWorkerId || reviewerWorkerId !== startedWorkerId
+    || !targetWorkerId || reviewerWorkerId === targetWorkerId
+    || completionDetails?.deliverableDigest !== reviewerDeliverableDigest
+    || !persistedEventAttestation
+    || persistedEventAttestation.status !== attestation.status
+    || persistedEventAttestation.reviewerAgentId !== attestation.reviewerAgentId
+    || persistedEventAttestation.reviewedTaskId !== attestation.reviewedTaskId
+    || persistedEventAttestation.reviewedDeliverableDigest !== attestation.reviewedDeliverableDigest
+    || persistedEventAttestation.reviewId !== attestation.reviewId) {
+    throw fail("risk_review_failed", "Risk Auditor attestation must be backed by a completed worker execution distinct from the target task executor.");
+  }
+
+  return Object.freeze({
+    status: "passed",
+    reviewerAgentId: "risk-auditor",
+    taskId: targetTaskId,
+    deliverableDigest,
+    reviewId: attestation.reviewId,
+    riskReviewTaskId: reviewTaskId,
+    reviewTaskDeliverableDigest: reviewerDeliverableDigest,
+    reviewerWorkerId,
+    reviewerCompletionEventId: uuid(completion.event_id, "risk review completion event ID"),
+    reviewerCompletionEventSequence: Number(completion.sequence),
+  });
 }
 async function readRecord(client, ownerId, taskId) {
   const result = await selectTask(client, ownerId, taskId);
@@ -774,32 +910,47 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         }
         const evidenceRefs = [...new Set(command.evidenceRefs.map((value) => text(value, "evidence reference", 180)))];
         if (evidenceRefs.length !== command.evidenceRefs.length) throw fail("duplicate_evidence", "Completion evidence references must be unique.");
-        let receipt = null;
-        if (row.requires_risk_review) {
-          receipt = plainObject(command.riskReviewReceipt, "Risk Auditor receipt");
-          if (command.requiresRiskReview !== true || receipt.status !== "passed"
-            || receipt.reviewerAgentId !== "risk-auditor"
-            || row.reviewer_agent_id !== "risk-auditor"
-            || row.agent_id === row.reviewer_agent_id
-            || receipt.reviewerAgentId !== row.reviewer_agent_id
-            || uuid(receipt.taskId, "riskReceipt.taskId") !== taskId
-            || receipt.deliverableDigest !== digest
-            || !text(receipt.reviewId, "riskReceipt.reviewId", 180)) {
-            throw fail("risk_review_failed", "Completion requires a passing independent Risk Auditor receipt bound to the exact task and deliverable digest.");
-          }
-        } else if (command.requiresRiskReview !== false) {
-          throw fail("risk_review_mismatch", "Completion review requirement does not match the canonical task.");
-        }
         const existingEvidence = parseJson(row.evidence_refs, []);
         const combinedEvidence = [...new Set([...existingEvidence, ...evidenceRefs])];
         if (combinedEvidence.length > 40 || Buffer.byteLength(json(combinedEvidence), "utf8") > 4096) {
           throw fail("evidence_limit", "The canonical Entity Core task evidence count or byte limit was exceeded.");
         }
-        const mutation = await appendCanonicalEvent(client, ownerId, row, row, command.event, "completed", {
+        let receipt = null;
+        if (row.agent_id === "risk-auditor") {
+          if (row.requires_risk_review !== false || row.reviewer_agent_id !== null
+            || command.requiresRiskReview !== false
+            || command.riskReviewTaskId !== undefined
+            || command.riskReviewReceipt !== undefined) {
+            throw fail("risk_review_mismatch", "Risk Auditor work must be a non-recursive, separately assigned review task.");
+          }
+          receipt = normalizeRiskReviewAttestation(command.riskReviewAttestation, taskId);
+        } else {
+          if (command.riskReviewAttestation !== undefined) {
+            throw fail("risk_review_mismatch", "Only a canonical Risk Auditor task may write a review attestation.");
+          }
+          if (row.requires_risk_review) {
+            if (command.requiresRiskReview !== true || command.riskReviewReceipt !== undefined) {
+              throw fail("risk_review_failed", "Free-form Risk receipts are not accepted; completion requires a persisted independent Risk Auditor task.");
+            }
+            receipt = await resolvePersistedRiskReview(
+              client, ownerId, row, command.riskReviewTaskId, digest, combinedEvidence,
+            );
+          } else if (command.requiresRiskReview !== false
+            || command.riskReviewTaskId !== undefined
+            || command.riskReviewReceipt !== undefined) {
+            throw fail("risk_review_mismatch", "Completion review requirement does not match the canonical task.");
+          }
+        }
+        const completionDetails = {
           deliverableDigest: digest,
           evidenceCount: combinedEvidence.length,
-          riskReviewReceipt: receipt,
-        });
+          ...(row.agent_id === "risk-auditor"
+            ? { riskReviewAttestation: receipt }
+            : { riskReviewReceipt: receipt }),
+        };
+        const mutation = await appendCanonicalEvent(
+          client, ownerId, row, row, command.event, "completed", completionDetails,
+        );
         await client.query(
           `UPDATE public.entity_core_tasks SET evidence_refs=$3::jsonb
             WHERE user_id=$1 AND task_id=$2`,

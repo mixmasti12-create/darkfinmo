@@ -53,12 +53,17 @@ export interface EntityCoreSchedulerDurableMutationResult {
   currentTaskVersion?: number;
 }
 
-export interface EntityCoreSchedulerRiskReviewReceipt {
+export interface EntityCoreSchedulerRiskReviewTaskAttestation {
   status: "passed";
   reviewerAgentId: "risk-auditor";
-  taskId: string;
-  deliverableDigest: string;
+  reviewedTaskId: string;
+  reviewedDeliverableDigest: string;
   reviewId: string;
+}
+
+export interface EntityCoreSchedulerRiskReviewTaskReference {
+  status: "completed";
+  riskReviewTaskId: string;
 }
 
 export interface EntityCoreSchedulerEnqueueCommand {
@@ -94,7 +99,8 @@ export interface EntityCoreSchedulerCompletionCommand {
   deliverableDigest: string;
   evidenceRefs: readonly string[];
   requiresRiskReview: boolean;
-  riskReviewReceipt?: EntityCoreSchedulerRiskReviewReceipt;
+  riskReviewTaskId?: string;
+  riskReviewAttestation?: EntityCoreSchedulerRiskReviewTaskAttestation;
   event: EntityCoreSchedulerDurableTaskEvent;
 }
 
