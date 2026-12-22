@@ -7,15 +7,14 @@
 
 ### Current implementation queue — 22 December 2026
 
-- **Main / release:** GitHub main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`; main CI, GitLab mirror and CircleCI passed. Last verified Render deployment `dep-dckru6s9v7es739ju7n0` was live on that SHA. A fresh Render check is pending owner selection of the listed `My Workspace` because no Render workspace is currently selected.
-- **Publisher safety (#787):** head `f74fced3de527fc887281a94895e46a261e19b26`; push/PR CI `50989424391` / `50989431786` passed. PR bundle validation passed with the write-capable publisher skipped. It is not merged; independent review remains outstanding.
-- **Browser model responsiveness (#794):** head `cb8350c57304c4b431c2adc0b673f0a722dcc22c`; push/PR CI passed. Stop control is implemented in both Entity Core chat and Mission Control, but owner acceptance and independent review remain outstanding.
-- **Durable scheduler/recovery (#784, #795):** #784 head `95fd9b3cd300fedb60afca65c88c683ce3dda5c4` passed push/PR and disposable PostgreSQL 18 conformance. #795 head `3328ec2a622a2cd41d8cd43d68cced9dbadda834` passed push/PR and PostgreSQL read-only conformance. Neither changes production Neon or activates scheduling.
-- **Risk provenance (#796):** latest head `6ae021c5ebdbed91d9368a91b598337afb780753`; the control-epoch projection regression found on its previous head was fixed. Latest PR PostgreSQL 18 conformance `50990253359` passed; general and browser runs were still in progress. Review and complete exact-head CI remain required.
-- **Other exact-head checks:** #790, #792, #789, #780, #788 and #786 all passed their listed current-head CI/acceptance checks. #780 remains draft and not production-host qualified; #786 remains an uncommissioned storage adapter.
-- **Queue cleanup:** #769 is superseded by #795; #791 is superseded by #796; #793 was an exact duplicate of #795. All three are closed without merge. The 11 active implementation PRs are #787, #796, #795, #794, #784, #790, #792, #780, #789, #788 and #786.
+- **Publisher isolation (#787):** previous head `f74fced3de527fc887281a94895e46a261e19b26` passed push/PR CI `50989424391` / `50989431786`, including read-only PR bundle validation with publisher skipped. This checkpoint refresh advances #787; require new exact-head CI before merge.
+- **Model-load cancellation (#794):** head `cb8350c57304c4b431c2adc0b673f0a722dcc22c`; exact-head push/PR typecheck, tests, build, built-server/API and browser regression passed. Owner acceptance and independent review remain outstanding.
+- **Durable scheduler/recovery (#784, #795):** #784 passed push/PR CI and disposable PostgreSQL 18 conformance. #795 passed push/PR CI and PostgreSQL 18 read-only conformance. Neither authorizes production migration or scheduling.
+- **Persisted Risk Auditor provenance (#796):** latest head `6ae021c5ebdbed91d9368a91b598337afb780753`; latest push general CI, browser acceptance, PR general CI and PR PostgreSQL 18 conformance passed. The prior-head control-epoch projection failure was corrected. Independent review remains outstanding.
+- **Other open work (#790, #792, #789, #780, #788, #786):** their current exact-head test/acceptance checks passed. #780 remains draft and is not Render-host qualified; #786 is an uncommissioned artifact-storage adapter.
+- **Queue cleanup:** #769 superseded by #795; #791 superseded by #796; #793 exact duplicate of #795. All closed without merge. The 11 active implementation PRs are #787, #796, #795, #794, #784, #790, #792, #780, #789, #788 and #786.
 - **Governance:** focal PRs #787, #794, #795 and #796 have zero submitted reviews. Branch-protection state is unverified (branch-protection endpoint HTTP 403; no rulesets returned). Do not merge solely on green CI.
-- **Commissioning boundary:** no production migration, scheduler/queue worker, recurring timer, recovery mutation, real-money/paper trading or L3/L4 autonomy is active. Owner verification remains last.
+- **Production boundary:** no production migration, scheduler/queue worker, recurring timer, recovery mutation, real-money/paper trading or L3/L4 autonomy is active. Owner verification remains last.
 
 ### Current acceptance and production boundaries
 
