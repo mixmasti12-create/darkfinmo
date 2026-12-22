@@ -25,8 +25,9 @@ The mainline browser WebLLM path currently performs model download/cache/load/in
 | #803 | Neon object storage | Clean successor to #786; stacked on #801 |
 | #805 | Persisted independent Risk Auditor task provenance | Clean successor to #796; stacked on #801 |
 | #806 | Read-only S4 recovery assessment | Stacked after #803 |
-| #795/#796 | Earlier S4/Risk scheduler proposals | Legacy dependencies; rebase or supersede only after clean successors pass |
-| #780 | Linux scheduler sandbox | Draft, older base; preserve evidence but rebase and complete residual cgroup/seccomp/storage/host/review gates |
+| #807 | Clean S2-S4 Linux scheduler sandbox | Clean successor to #780, after the scheduler/storage/S4 chain; exact-head qualification and independent review required |
+| #795/#796 | Earlier S4/Risk scheduler proposals | Legacy dependencies; clean successors are #806/#805 |
+| #780 | Older Linux scheduler sandbox | Draft predecessor to #807; retain for audit, do not duplicate; close as superseded after #807 verification/review |
 | #476 | Branding artwork change | Stale; do not merge unchanged if it regresses current assets |
 
 No PR in this table is production-enabled. S2 migrations, production storage binding, model-host activation, scheduler workers, pollers, timers, recovery executors and recurring autonomy remain separately gated.
