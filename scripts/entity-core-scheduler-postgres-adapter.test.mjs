@@ -109,6 +109,34 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       now: () => new Date(NOW),
     });
 
+    await t.test("recovery reads execute inside a database-enforced serializable read-only transaction", async () => {
+      const snapshot = await adapter.transaction(async (transaction) => {
+        assert.equal(transaction.readOnly, true);
+        const controlState = await transaction.readControlState();
+        const records = await transaction.listRecoverableTasks({
+          ownerId: OWNER,
+          now: NOW,
+          limit: 50,
+        });
+        return { controlState, records };
+      }, { isolationLevel: "serializable", readOnly: true });
+
+      assert.deepEqual(snapshot.controlState, { controlEpoch: 0, paused: false, stopped: false });
+      assert.deepEqual(snapshot.records, []);
+      await assert.rejects(
+        adapter.transaction(
+          (transaction) => transaction.compareAndSetControlState({
+            expectedControlEpoch: 0,
+            nextState: { paused: true, stopped: false },
+            event: {},
+          }),
+          { isolationLevel: "serializable", readOnly: true },
+        ),
+        (error) => error?.code === "25006" || /read-only transaction/i.test(error?.message ?? ""),
+        "PostgreSQL must reject scheduler mutations on a READ ONLY transaction.",
+      );
+    });
+
     let taskA;
     let taskB;
     let claimed;
