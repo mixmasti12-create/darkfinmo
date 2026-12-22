@@ -73,7 +73,12 @@ export interface EntityCoreSchedulerEnqueueCommand {
 }
 
 export interface EntityCoreSchedulerClaimCommand {
+  /** Derived from a verified server-owned worker identity registry. */
   workerId: string;
+  /** The registry-authorized employee roles for this worker identity. */
+  authorizedAgentIds: readonly string[];
+  workerKeyId: string;
+  workerCredentialId: string;
   now: string;
   leaseDurationMs: number;
   expectedControlEpoch: number;
