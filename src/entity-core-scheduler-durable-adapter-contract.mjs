@@ -46,7 +46,7 @@ export const ENTITY_CORE_SCHEDULER_DURABLE_ATOMICITY_REQUIREMENTS = Object.freez
   Object.freeze({
     operation: "complete",
     atomicWrites: Object.freeze(["deliverable_digest", "evidence_references", "risk_review_receipt", "terminal_task_state", "task_event"]),
-    invariant: "Completion requires non-empty evidence and, when configured, a separately leased and completed Risk Auditor task in the same owner task tree, with a persisted attestation bound to the exact target task and deliverable digest.",
+    invariant: "Completion requires non-empty evidence and, when configured, a separately leased and completed Risk Auditor task in the same owner task tree, with a persisted attestation and canonical review-task payload hash bound to the exact target task, deliverable digest and evidence-reference set.",
   }),
   Object.freeze({
     operation: "cancel",
@@ -73,6 +73,7 @@ export const ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_INVARIANTS = Object.freez
   "checkpoint_and_state_transition_are_atomic",
   "risk_review_requires_a_separate_persisted_risk_auditor_task",
   "risk_review_task_must_bind_exact_target_task_and_deliverable_digest",
+  "risk_review_task_payload_hash_must_bind_exact_source_evidence_references",
   "risk_review_task_must_have_distinct_persisted_worker_execution",
   "stale_lease_writes_are_rejected",
   "terminal_states_are_immutable",
