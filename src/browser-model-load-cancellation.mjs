@@ -26,8 +26,12 @@ export function raceBrowserModelLoadWithAbort(operation, signal) {
     onAbort = () => reject(abortError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
   });
+  const pendingOperation = Promise.resolve().then(() => {
+    if (signal.aborted) throw abortError(signal);
+    return operation();
+  });
   return Promise.race([
-    Promise.resolve().then(operation),
+    pendingOperation,
     aborted,
   ]).finally(() => {
     if (onAbort) signal.removeEventListener("abort", onAbort);
