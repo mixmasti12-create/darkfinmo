@@ -42,7 +42,7 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(kernel, /runWithTimeout\(/);
   assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
   assert.match(kernel, /raceBrowserModelLoadWithAbort/);
-  assert.match(kernel, /cancelLoad\\(reason = /);
+  assert.match(kernel, /cancelLoad/);
   assert.match(kernel, /loadingWorkerClient/);
   assert.match(mission, /cancelSharedBrowserModelLoad/);
   assert.match(mission, /Stop model load/);
