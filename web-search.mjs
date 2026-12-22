@@ -665,13 +665,18 @@ export function createFreeWebSearchService(options = {}) {
         newsOnlyFallback = true;
         provider = "Free public RSS search";
       } catch (rssError) {
-        recordHealth("google-news-rss", "unavailable", 0, fallbackAttemptAt);
+        const noNewsResults = rssError?.code === "search_node_no_results";
+        recordHealth("google-news-rss", noNewsResults ? "no_results" : "unavailable", 0, fallbackAttemptAt);
         searchSources.push({
           id: "google-news-rss", name: "Google News RSS (news-only fallback)",
-          type: "public_news_rss", status: "unavailable", resultCount: 0,
+          type: "public_news_rss", status: noNewsResults ? "no_results" : "unavailable", resultCount: 0,
         });
-        console.warn("Google News RSS fallback unavailable:", rssError instanceof Error ? rssError.message : "unknown error");
-        throw makeError("search_unavailable", "Free public source adapters and public RSS search are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
+        if (!noNewsResults) {
+          console.warn("Google News RSS fallback unavailable:", rssError instanceof Error ? rssError.message : "unknown error");
+          throw makeError("search_unavailable", "Free public source adapters and public RSS search are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
+        }
+        newsOnlyFallback = true;
+        provider = "Free public RSS search";
       }
     }
 
