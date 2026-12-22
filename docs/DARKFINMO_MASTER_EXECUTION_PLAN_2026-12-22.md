@@ -178,6 +178,7 @@ Work:
 - correct relevance screening, bounded parallel retrieval, response limits, cancellation and partial/zero-result handling;
 - preserve same-turn correlation, streaming, retry, reload and out-of-order-event protection;
 - retain clear owner controls to stop model loading and cancel buffered/streaming inference while the browser provider exists;
+- simplify the existing website UI: remove redundant buttons, duplicate status panels and unnecessary model controls; expose only the controls needed for the current task and owner governance, and keep the answer/result in the existing chat surface;
 - complete the clean publisher-safety base and dependency-aware rebase/exact-head verification for the active chat/model changes.
 
 Acceptance:
@@ -305,7 +306,8 @@ Work:
 - respect terms, rights, quotas, rate limits, robots/access controls and copyright; accessibility does not imply redistribution permission;
 - use deterministic local code for calculations, parsing, validation and transforms where suitable;
 - expose source/provider health, limits, failure and degraded-mode status;
-- extend the capability registry to justified non-finance domains without widening permissions.
+- extend the capability registry to justified non-finance domains without widening permissions;
+- follow the existing [Public Practitioner Research and Safe Benchmarking Protocol](./ENTITY_CORE_PUBLIC_PRACTITIONER_RESEARCH_PROTOCOL_2026-12-14.md) when researching public documentation, videos, developer discussions, community experience and open-source approaches; validate claims against primary sources, respect licenses/terms, do not copy code or bypass access controls, and convert findings into controlled experiments rather than a competing product.
 
 Acceptance:
 - finance and at least one non-finance workflow return useful chat deliverables with timestamped source evidence and explicit uncertainty;
@@ -416,7 +418,7 @@ Do not duplicate the same feature across PRs. Do not merge a dependent PR before
 At every continuation:
 1. Re-read this master plan and check current GitHub `main` SHA.
 2. List open PRs and dependency graph; identify duplicates, stale bases and overlapping edits.
-3. Inspect exact-head GitHub Actions, CircleCI and required reviews for every candidate integration.
+3. Inspect exact-head GitHub Actions, CircleCI and required reviews for every candidate integration. GitHub Actions is the authoritative repository CI; keep the GitLab backup mirror aligned where practical, but do not treat unavailable GitLab CI as a required gate.
 4. Verify current Render production deployment and ensure the live SHA matches the intended main SHA.
 5. Reconcile the roadmap, charter, acceptance matrix, work-unit status, checkpoints and recovery documents.
 6. Choose the highest-priority unfinished work unit with no unresolved prerequisite. Use multiple independent workstreams where safe.
