@@ -110,7 +110,7 @@ PR #775 merged as application-source change `0af11b61427229c1e47becfbbc3ca788ecd
 - **S3 acceptance remains open:** disposable process/workspace, independently verified secret denial, filesystem/network isolation, executor hard resource limits and forceful cancellation, artifact redaction/integrity and isolated fault-injection tests.
 - **S4:** PR #769 is open at exact head `cf1811dbee9859d70a19c21c8e2d2b2b43adb6f8`, based on GitHub main `be33315f36ffe712001334cd3e158f1d7d53d351`. It adds read-only owner-scoped recovery classification and privacy-allowlisted aggregate summaries; exhausted queued attempts fail closed as `attempt_limit_reached`. Exact-head DarkFinMo CI, browser/workspace smoke, Android Companion, CircleCI and Agent OS Function bundle/publication all passed. No independent review is recorded.
 - **S5/S6:** independent security/governance review and separate commissioning remain mandatory.
-- **Governance:** GitHub main metadata reports `protected=false` and required status-check enforcement off; this remains a hardening gap.
+- **Governance:** the connected GitHub integration was denied access to the branch-protection endpoint (HTTP 403); an empty ruleset response does not establish whether classic branch protection or required status checks are configured. Their state remains unverified.
 
 S4 is not recovery execution, durable telemetry, runtime registration or scheduler activation. No worker, queue poller, timer, retry loop, production migration or recurring schedule is enabled.
 
