@@ -364,7 +364,7 @@ test("trusted public source adapters aggregate in parallel with lineage and proc
           calls.push({ id: "community-index" });
           return [
             { title: "Duplicate title", url: "https://regulator.example/release", snippet: "Search snippet." },
-            { title: "Second source", url: "https://public.example/second", snippet: "Another public page." },
+            { title: "Current regulator update", url: "https://public.example/second", snippet: "Another regulator release published this month." },
           ];
         },
       },
