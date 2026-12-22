@@ -1,3 +1,39 @@
+## Authoritative integrated plan update — 22 December 2026
+
+**Current plan:** [DarkFinMo Master Execution Plan — Backend-First Entity Core](docs/DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). This is now the governing execution order and supersedes conflicting priority statements in older dated roadmap entries while preserving their historical evidence and acceptance requirements.
+
+**Verified baseline:** GitHub `main` is `d7557d94d38cdb83fda96f6808a91577c651ee77`. Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA through deployment `dep-dckru6s9v7es739ju7n0`. The website remains the existing Free Singapore control-plane service.
+
+### Strategic architecture change — backend-first Model Centre
+
+The primary website model path is being redesigned so the backend Model Centre owns approved model registry, artifact verification/download, load/unload lifecycle, runtime health, resource budgets, queues, cancellation and inference. Entity Core and Universal Agent Runtime use one governed model interface; employee-specific identity, memory, permissions and task evidence remain separate.
+
+This does **not** place model weights or large inference inside the existing Render Free web process. Render remains the website/control plane; the model runtime must run on a separately resource-qualified private host with authenticated, least-privilege connectivity. Existing Node Agent OS Ollama/llama.cpp loopback support is the starting point, not proof of remote-private connectivity or production commissioning. Browser WebLLM remains an optional transition provider until backend parity and real-host acceptance pass; do not remove it prematurely. No silent cloud/paid fallback.
+
+### Revised immediate execution order
+
+1. Preserve the same-turn Entity Core answer/search path; complete bounded retrieval/relevance/cancellation and exact-head browser tests.
+2. Design and implement the backend Model Centre contract, artifact lifecycle, private host connectivity, shared inference queue, attestation and resource controls.
+3. Complete the clean scheduler/database/storage/Risk provenance chain and Linux execution isolation with independent review and exact-head validation.
+4. Integrate all six permanent employee roles through governed model/tool routing; complete real-work and independent-review cohorts.
+5. Finish bounded task-scoped specialists, public-source evidence quality and non-finance capability proving.
+6. Measure Evolution improvements, complete cross-device/host-loss recovery, security/governance and final owner verification.
+
+### Current dependency-aware PR queue
+
+- #798 clean publisher-safety base — independent review and exact-head gates outstanding.
+- #799 search relevance/bounded source retrieval and #800 browser model-load/inference cancellation — depend on #798.
+- #801 PostgreSQL durable scheduler adapter — depends on #798.
+- #803 Neon object storage and #805 persisted independent Risk provenance — depend on #801.
+- #806 read-only S4 recovery assessment — follows #803.
+- #795/#796 and #786 are legacy branches with clean successors; reconcile/rebase or close as superseded only after successor validation.
+- #780 remains a draft sandbox proposal on an older base and needs current-base integration and full security/host qualification.
+- #476 is stale branding work; do not merge unchanged if it can roll back current artwork.
+
+All feature PRs remain separate from the live production deployment until properly reviewed, merged and redeployed. No production database migration, model-host activation, worker, poller, recurring schedule or autonomy commissioning is authorized by this documentation update.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
