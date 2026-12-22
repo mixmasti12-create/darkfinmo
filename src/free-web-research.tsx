@@ -389,7 +389,15 @@ export function FreeWebResearch() {
         Uses ordinary HTML search pages from community SearXNG nodes, then DuckDuckGo HTML. If both fail, it tries Google News RSS for news stories only. Google web search remains a direct user-opened fallback; DarkFinMo does not scrape Google or bypass sign-in, CAPTCHA, paywalls or provider controls. No paid search key or external AI model is used by this workflow.
       </div>
 
-      <form className="free-web-search-form" onSubmit={(event) => void runSearch(event)}>
+      <form className="free-web-search-form" onSubmit={(event) => {
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        if (submitter instanceof HTMLButtonElement && submitter.dataset.action === "stop-search") {
+          event.preventDefault();
+          stopSearch();
+          return;
+        }
+        void runSearch(event);
+      }}>
         <label>
           Search the public web
           <input
@@ -411,7 +419,7 @@ export function FreeWebResearch() {
           </select>
         </label>
         {searchLoading ? (
-          <button className="btn" type="button" onClick={stopSearch} aria-label="Stop public web search">
+          <button className="btn" type="submit" data-action="stop-search" aria-label="Stop public web search">
             Stop search
           </button>
         ) : (
@@ -476,9 +484,14 @@ export function FreeWebResearch() {
         <div className="free-web-import-status">
           <p className="free-web-status" role="status" aria-live="polite">{importNotice}</p>
           {importingUrl ? (
-            <button className="btn ghost small" type="button" onClick={stopPageRecovery} aria-label="Stop public page recovery">
-              Stop recovery
-            </button>
+            <form className="free-web-stop-recovery" onSubmit={(event) => {
+              event.preventDefault();
+              stopPageRecovery();
+            }}>
+              <button className="btn ghost small" type="submit" aria-label="Stop public page recovery">
+                Stop recovery
+              </button>
+            </form>
           ) : null}
         </div>
       ) : null}
