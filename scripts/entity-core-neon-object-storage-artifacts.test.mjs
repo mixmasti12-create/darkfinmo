@@ -135,6 +135,8 @@ test("writes deterministic owner/task-scoped objects, readback-verifies bytes an
       taskId: TASK,
       deliverableDigest: DIGEST,
       name: receipt.name,
+      expectedSha256: receipt.sha256,
+      expectedBytes: receipt.bytes,
     });
     assert.equal(read.content, artifacts[index].content);
     assert.equal(read.sha256, artifacts[index].sha256);
@@ -273,8 +275,38 @@ test("readArtifact rejects a wrong owner instead of returning another owner's ob
       taskId: TASK,
       deliverableDigest: DIGEST,
       name: "summary.md",
+      expectedSha256: sampleArtifacts()[0].sha256,
+      expectedBytes: sampleArtifacts()[0].bytes,
     }),
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_read_failed",
+  );
+});
+
+
+test("readArtifact compares returned bytes with the committed database receipt", async () => {
+  const h = makeHarness();
+  const artifactToStore = sampleArtifacts()[0];
+  const stored = await h.store.writeArtifacts({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [artifactToStore],
+  });
+  const objectKey = stored.artifactReceipts[0].ref.replace("neon-s3://" + BUCKET + "/", "");
+  const object = h.objects.get(objectKey);
+  object.bytes = Buffer.from("tampered");
+  object.ContentLength = object.bytes.length;
+  object.Metadata.sha256 = sha256(object.bytes).slice("sha256:".length);
+  await assert.rejects(
+    () => h.store.readArtifact({
+      ownerId: OWNER_A,
+      taskId: TASK,
+      deliverableDigest: DIGEST,
+      name: artifactToStore.name,
+      expectedSha256: stored.artifactReceipts[0].sha256,
+      expectedBytes: stored.artifactReceipts[0].bytes,
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_integrity_failed",
   );
 });
 
