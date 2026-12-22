@@ -23,7 +23,7 @@ The backend-first Model Centre is an approved later architecture evolution, not 
 ### Current dependency-aware PR queue
 
 - #798 clean publisher-safety base — independent review and exact-head gates outstanding.
-- #799 search relevance/bounded source retrieval and #800 browser model-load/inference cancellation — depend on #798.
+- #799 search relevance/bounded source retrieval and #800 browser model-load/inference cancellation — depend on #798. #809 adds stop controls to the separate Free Web Research UI on top of #799; current exact head `bd22a8d8e2b94d747560116109e9b548a2fdd690` passes DarkFinMo CI push/PR and CircleCI, but independent review and rebase after #799 remain outstanding. #800 current head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9` also passes push/PR CI and CircleCI, including the queued-inference cancellation regression.
 - #801 PostgreSQL durable scheduler adapter — depends on #798.
 - #803 Neon object storage and #805 persisted independent Risk provenance — depend on #801.
 - #806 read-only S4 recovery assessment — follows #803.
