@@ -76,15 +76,15 @@ export interface EntityCoreNeonObjectStorageOptions {
   client: EntityCoreNeonObjectStorageS3Client;
   PutObjectCommand: EntityCoreNeonObjectStorageCommandConstructor;
   GetObjectCommand: EntityCoreNeonObjectStorageCommandConstructor;
-  DeleteObjectCommand: EntityCoreNeonObjectStorageCommandConstructor;
   prefix?: string;
 }
 
 export interface EntityCoreNeonObjectStorageArtifactStore {
   /**
-   * Writes deterministic owner/task/digest-scoped artifact objects and a
-   * verified manifest last. Caller must commit refs and deliverable digest in
-   * the canonical PostgreSQL transaction; this is not a cross-store transaction.
+   * Writes content-addressed owner/task/digest-scoped artifact objects and a
+   * content-addressed manifest last. Identical bytes reuse the same refs; changed
+   * bytes receive distinct keys. Caller must commit refs in PostgreSQL; this is
+   * not a cross-store transaction.
    */
   writeArtifacts(
     request: EntityCoreNeonObjectStorageWriteRequest,
