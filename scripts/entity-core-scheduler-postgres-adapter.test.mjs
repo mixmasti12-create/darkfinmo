@@ -592,6 +592,55 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(await tx(adapter, (transaction) => transaction.readControlState()).then((value) => value.stopped), true);
     });
 
+    await t.test("database constraints reject bigint counters above the JavaScript safe integer range", async () => {
+      const unsafe = "9007199254740992";
+
+      for (const column of ["fencing_token", "cancellation_epoch", "control_epoch"]) {
+        await assert.rejects(
+          admin.query(
+            `UPDATE public.entity_core_scheduler_task_state
+                SET ${column}=$3::bigint
+              WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskB.taskId, unsafe],
+          ),
+          (error) => error.code === "23514"
+            && error.constraint === "entity_core_scheduler_task_state_revision_check",
+          `task-state ${column} must not exceed Number.MAX_SAFE_INTEGER`,
+        );
+      }
+
+      await assert.rejects(
+        admin.query(
+          `UPDATE public.entity_core_scheduler_controls
+              SET control_epoch=$2::bigint
+            WHERE user_id=$1`,
+          [OWNER, unsafe],
+        ),
+        (error) => error.code === "23514"
+          && error.constraint === "entity_core_scheduler_controls_epoch_safe_check",
+        "owner control epoch must not exceed Number.MAX_SAFE_INTEGER",
+      );
+
+      await assert.rejects(
+        admin.query(
+          `INSERT INTO public.entity_core_scheduler_control_events
+            (event_id,user_id,control_epoch,idempotency_key,event_type,paused,stopped,occurred_at,payload_digest)
+           VALUES ($1,$2,$3::bigint,$4,'scheduler_paused',true,false,$5,$6)`,
+          [randomUUID(), OWNER, unsafe, randomUUID(), NOW, DIGEST],
+        ),
+        (error) => error.code === "23514"
+          && error.constraint === "entity_core_scheduler_control_events_epoch_safe_check",
+        "control-event epoch must not exceed Number.MAX_SAFE_INTEGER",
+      );
+
+      const stillReadable = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
+      assert.equal(stillReadable.fencingToken, 2,
+        "rejected oversized counter writes must leave the original durable fencing token intact");
+      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch, 2,
+        "rejected oversized control writes must leave the original owner control epoch intact");
+    });
+
     await t.test("recovery reads are owner-scoped and exclude terminal task records", async () => {
       const records = await tx(adapter, (transaction) =>
         transaction.listRecoverableTasks({ ownerId: OWNER, now: NOW, limit: 100 }));
