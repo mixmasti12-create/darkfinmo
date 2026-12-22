@@ -6,7 +6,7 @@
 
 ### Current direction
 
-Backend-first Model Centre is now the target primary inference architecture. The existing Render Free service remains the website/control plane, not the model host. Extend Node Agent OS's existing loopback-only Ollama/llama.cpp support behind a private authenticated model-service boundary; qualify a separate model host before routing the website to it. Browser WebLLM remains optional during migration and must not be removed before backend acceptance. No silent provider fallback.
+The backend-first Model Centre is the approved future architecture, but its implementation is deferred. Finish current in-flight work first: #798 clean CI/release-safety parent; #799 chat/search quality; #800 existing browser-model cancellation; #801 durable PostgreSQL scheduler; #803 storage and #805 persisted Risk provenance; #806 S4 recovery assessment; and #807 clean S2-S4 Linux sandbox successor. Complete dependencies, independent reviews, exact-head checks, safe merges, post-merge tests and Render deployment verification before starting backend Model Centre implementation. #807 supersedes the older draft #780 after exact-head validation and review. Do not remove Browser WebLLM or start provider migration prematurely.
 
 ### Current open implementation dependency chain
 
