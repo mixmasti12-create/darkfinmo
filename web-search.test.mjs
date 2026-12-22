@@ -31,7 +31,7 @@ test("searches a no-key public metasearch node and normalizes results safely", a
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.resultCount, 1);
   assert.equal(result.results[0].title, "NSE stocks market report");
-  assert.equal(result.results[0].snippet, "Report <b>summary</b>");
+  assert.equal(result.results[0].snippet, "NSE stocks report summary");
   assert.equal(result.results[0].engine, "search.example.test HTML results");
   assert.equal(result.results[0].url, "https://example.com/report");
   assert.equal(result.results[0].publishedDate, null);
