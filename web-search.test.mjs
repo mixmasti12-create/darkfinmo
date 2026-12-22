@@ -540,20 +540,39 @@ test("ranks search results by query relevance before provider agreement", async 
   });
 
   const result = await service.search("What is RBI repo rate policy in India?");
-  assert.equal(result.results[0].url, "https://policy.example/rbi-repo-rate");
   assert.deepEqual(
-    result.results.slice(0, 3).map((item) => item.url),
+    result.results.map((item) => item.url),
     [
       "https://policy.example/rbi-repo-rate",
       "https://news.example/india-rbi-rate",
       "https://rbi.example/policy-circular",
     ],
-    "The first three leads used by Entity Core should reflect query-title/snippet matches.",
+    "Only leads matching enough of the query should be returned to Entity Core.",
   );
-  assert.equal(
-    result.results.find((item) => item.url === "https://careers.example/rbi-repo").searchProviderCount,
-    2,
-    "Provider agreement remains available as metadata even when lexical relevance ranks a result lower.",
-  );
+  assert.equal(result.resultCount, 3);
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.equal(result.results.some((item) => item.url === "https://careers.example/rbi-repo"), false);
+  assert.match(result.warning, /low-relevance.*withheld/i);
+});
+
+test("returns no unrelated search results when every provider lead misses the query", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "single-public-search", name: "Single public search",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+  });
+
+  const result = await service.search("RBI repo rate policy India");
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, []);
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /none matched enough/i);
 });
 
