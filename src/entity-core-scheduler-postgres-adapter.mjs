@@ -216,6 +216,7 @@ function normalizeRecord(row) {
     schedulerVersion: Number(row.canonical_version),
     eventSequence: Number(row.canonical_event_sequence),
     evidenceRefs: parseJson(row.evidence_refs, []),
+    riskReviewReceipt: parseJson(row.risk_review_receipt, null),
     ...(row.deliverable_digest ? { deliverableDigest: row.deliverable_digest } : {}),
     ...(row.reason_code ? { cancelReason: row.reason_code } : {}),
   };
