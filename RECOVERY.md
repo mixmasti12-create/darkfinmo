@@ -133,3 +133,38 @@ DarkFinmo's Research Desk distinguishes the search-result receipt time from a pa
 ## Research time-window support
 
 The Research Desk accepts `time_range=day|month|year`. SearXNG documents the `time_range` parameter for day, month and year filters, but public instances may have different engines and settings; DarkFinmo labels the filter as requested rather than claiming every engine applied it. Time range is part of the cache key. Direct Google, Bing and DuckDuckGo links apply corresponding time filters where supported. Source publication dates remain separate from the result retrieval timestamp.
+
+
+## Verified continuation update — 22 December 2026 (live main, production and scheduler PRs)
+
+This section supersedes the older scheduler and deployment snapshots below. Re-query GitHub, GitHub Actions, CircleCI and Render before any future merge or release claim.
+
+**Repository:** `mixmasti12-create/darkfinmo`  
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`  
+**Production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live at `https://darkfinmo-production.onrender.com` on the exact main SHA above, deployment `dep-dckru6s9v7es739ju7n0`. The existing free Singapore service tracks `main`; no production setting or manual deploy was changed in this continuation.
+
+### Current scheduler and evidence PRs
+
+All five feature PRs below are open and unmerged, and all use base SHA `d7557d94d38cdb83fda96f6808a91577c651ee77`. None has a submitted independent review in the latest review query. No PR is authorized for merge merely because its CI is green.
+
+- **S2 database adapter — [PR #784](https://github.com/mixmasti12-create/darkfinmo/pull/784)**, head `d65e076eb4202cada26d38403c3ddf88aaa27e34`. Exact-head push and PR DarkFinMo CI, PostgreSQL scheduler conformance, browser smoke, Android Companion and CircleCI passed. It remains an adapter proposal; its migration has not been applied to production.
+- **S4 recovery/observability — [PR #769](https://github.com/mixmasti12-create/darkfinmo/pull/769)**, head `6b8a363f7a9b8fc09d75e1f2938462f81116069f`. Exact-head push and PR DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. It remains read-only assessment/projection code; no durable telemetry, queue mutation or recovery executor is enabled.
+- **S3 Linux sandbox — [PR #780](https://github.com/mixmasti12-create/darkfinmo/pull/780)**, head `386c86bed3dcacd4960db29e7ef48df371d28b6e`. Exact-head push and PR sandbox qualification, DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. It remains a draft and is not production-host qualified. The seccomp layer is a denylist, not a complete syscall allowlist or VM boundary.
+- **CI artifact publisher isolation — [PR #785](https://github.com/mixmasti12-create/darkfinmo/pull/785)**, head `8aa6dff5508bd5c5989dc696f3f14cdbbd1cd186`. Exact-head push/PR DarkFinMo CI and CircleCI passed. PR artifact validation is read-only; publication is isolated to a successful push to `main`.
+- **Neon Object Storage artifacts — [PR #786](https://github.com/mixmasti12-create/darkfinmo/pull/786)**, head `932caa45285c7cec95013781a36721e46910fc96`. CircleCI and Android Companion passed on this exact head. Push and PR DarkFinMo CI plus browser smoke were still running at the time of this update; do not count earlier commit results as current-head validation. The adapter uses content-addressed artifact/manifest keys, readback verification and bounded streaming; it does not automatically delete staged objects after ambiguous failures. Any future orphan cleanup must first prove absence of a canonical PostgreSQL reference and apply a conservative grace period. No independent review is recorded.
+
+### Production database and storage boundary
+
+Production Neon project `summer-thunder-19070390` uses branch `br-withered-dust-big1cizz`. The production branch has no scheduler-specific migration from PR #784 applied. The prior read-only production catalog inspection did not find the durable scheduler control/event/checkpoint schema or server-side scheduler transaction boundary needed to claim S2 production acceptance.
+
+Neon Object Storage is enabled for the production branch in `ap-southeast-1`, but the latest recorded inspection found zero buckets. No bucket was provisioned, no object was uploaded, and no storage credential was created, rotated or disclosed. Do not use the 10 December rehearsal branch as current production-schema proof; a fresh Neon clone was previously blocked by the free-tier branch cap. Do not delete, repurpose or mutate a production/rehearsal branch to work around that cap.
+
+### Next dependency-ready sequence
+
+1. Finish PR #786 exact-head CI/browser validation and obtain independent reviews of the open PRs; keep all unreviewed PRs unmerged.
+2. Secure a genuinely isolated database validation environment before applying or testing the S2 migration and transaction adapter.
+3. Complete real Neon artifact backend acceptance, canonical PostgreSQL evidence integration, ledger-aware orphan reconciliation and production-host S3 sandbox qualification.
+4. Integrate S4 recovery/observability with the durable adapter and fault-inject cancellation, stale lease, duplicate delivery, pause/stop, crash and restore paths.
+5. Keep production worker/scheduler activation, recurring work, L3/L4 autonomy and owner sign-in/verification commissioning disabled until all prior review and acceptance gates are met.
+
+**Production boundary:** no production deploy, migration, database write, bucket provisioning, credential change, scheduler/worker/poller/timer activation or autonomy-level increase was performed in this continuation.
