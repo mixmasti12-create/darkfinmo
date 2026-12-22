@@ -46,6 +46,10 @@ export interface EntityCoreNeonObjectStorageReadRequest {
   taskId: string;
   deliverableDigest: string;
   name: string;
+  /** SHA-256 from the committed PostgreSQL artifact receipt. */
+  expectedSha256: string;
+  /** Exact byte length from the committed PostgreSQL artifact receipt. */
+  expectedBytes: number;
   signal?: AbortSignal;
 }
 
