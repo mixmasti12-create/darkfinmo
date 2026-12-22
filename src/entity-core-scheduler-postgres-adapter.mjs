@@ -572,7 +572,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           `INSERT INTO public.entity_core_task_events
             (event_id,task_id,user_id,sequence,idempotency_key,event_type,from_status,to_status,
              source_surface,actor_type,actor_id,summary,details_json,created_at)
-           VALUES ($1,$2,$3,1,$4,'task_queued',NULL,'queued',$5,'user',$3,
+           VALUES ($1,$2,$3,1,$4,'task_queued',NULL,'queued',$5,'user',$3::text,
              'Entity Core scheduler task enqueued.',$6::jsonb,$7)`,
           [initialEvent.eventId, envelope.taskId, ownerId, initialEvent.eventId,
             envelope.executionSurface, json(details), createdAt],
