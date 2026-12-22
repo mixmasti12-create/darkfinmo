@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import {
   listRecoveredResearchPages,
@@ -30,6 +30,10 @@ type FreeSearchResponse = {
 };
 type RecoveredResponse = RecoveredResearchPage & {
   cache?: { hit: boolean; ageSeconds: number };
+};
+type ActiveResearchRequest = {
+  controller: AbortController;
+  cancelledByOwner: boolean;
 };
 type LocalAnalysis = {
   wordCount: number;
@@ -124,6 +128,8 @@ export function FreeWebResearch() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
   const [savedError, setSavedError] = useState("");
+  const searchRequestRef = useRef<ActiveResearchRequest | null>(null);
+  const importRequestRef = useRef<ActiveResearchRequest | null>(null);
 
   const analysis = useMemo(() => activePage ? localAnalyze(activePage) : null, [activePage]);
 
@@ -137,8 +143,36 @@ export function FreeWebResearch() {
     }).finally(() => {
       if (mounted) setSavedLoading(false);
     });
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      const searchRequest = searchRequestRef.current;
+      const importRequest = importRequestRef.current;
+      searchRequestRef.current = null;
+      importRequestRef.current = null;
+      searchRequest?.controller.abort();
+      importRequest?.controller.abort();
+    };
   }, []);
+
+  function stopSearch() {
+    const request = searchRequestRef.current;
+    if (!request || request.controller.signal.aborted) return;
+    request.cancelledByOwner = true;
+    request.controller.abort();
+    setSearchError("");
+    setSearchNotice("Search stopped. No partial results were added.");
+    setSearchLoading(false);
+  }
+
+  function stopPageRecovery() {
+    const request = importRequestRef.current;
+    if (!request || request.controller.signal.aborted) return;
+    request.cancelledByOwner = true;
+    request.controller.abort();
+    setImportError("");
+    setImportNotice("Page recovery stopped. No page content was saved.");
+    setImportingUrl("");
+  }
 
   async function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -151,6 +185,9 @@ export function FreeWebResearch() {
       setSearchError("Search terms must be 220 characters or fewer.");
       return;
     }
+    const request: ActiveResearchRequest = { controller: new AbortController(), cancelledByOwner: false };
+    searchRequestRef.current?.controller.abort();
+    searchRequestRef.current = request;
     setSearchLoading(true);
     setSearchError("");
     setResults([]);
@@ -160,20 +197,19 @@ export function FreeWebResearch() {
     try {
       const params = new URLSearchParams({ q: cleanQuery });
       if (timeRange) params.set("time_range", timeRange);
-      const controller = new AbortController();
       const { response, body } = await runWithTimeout(async () => {
         const response = await fetch("/api/v1/research/search?" + params.toString(), {
           method: "GET",
           cache: "no-store",
           headers: { accept: "application/json" },
-          signal: controller.signal,
+          signal: request.controller.signal,
         });
         const body = await response.json() as Partial<FreeSearchResponse> & { message?: string };
         return { response, body };
       }, {
         timeoutMs: 25_000,
         errorMessage: "Public web search timed out after 25 seconds. Retry or use one of the direct search engines below.",
-        onTimeout: () => controller.abort(),
+        onTimeout: () => request.controller.abort(),
       });
       if (!response.ok) throw new Error(body.message || "Free public HTML search is unavailable.");
       if (!Array.isArray(body.results) || typeof body.retrievedAt !== "string") {
@@ -195,35 +231,46 @@ export function FreeWebResearch() {
         ? providerWarning || resultNotice
         : [resultNotice, providerWarning].filter(Boolean).join(" "));
     } catch (error) {
-      setSearchError(error instanceof Error ? error.message : "Free search could not be completed.");
-      setSearchNotice("Search could not complete. No result was invented.");
+      if (searchRequestRef.current === request) {
+        if (request.cancelledByOwner) {
+          setSearchError("");
+          setSearchNotice("Search stopped. No partial results were added.");
+        } else {
+          setSearchError(error instanceof Error ? error.message : "Free search could not be completed.");
+          setSearchNotice("Search could not complete. No result was invented.");
+        }
+      }
     } finally {
-      setSearchLoading(false);
+      if (searchRequestRef.current === request) {
+        searchRequestRef.current = null;
+        setSearchLoading(false);
+      }
     }
   }
 
   async function importPage(item: FreeSearchResult) {
-    if (importingUrl) return;
+    if (importRequestRef.current) return;
     setImportingUrl(item.url);
     setImportError("");
     setImportNotice("Opening the selected public page and extracting readable text…");
     setActivePage(null);
+    const request: ActiveResearchRequest = { controller: new AbortController(), cancelledByOwner: false };
+    importRequestRef.current = request;
     try {
-      const controller = new AbortController();
       const { response, body } = await runWithTimeout(async () => {
         const response = await fetch("/api/v1/research/page", {
           method: "POST",
           cache: "no-store",
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ url: item.url }),
-          signal: controller.signal,
+          signal: request.controller.signal,
         });
         const body = await response.json() as Partial<RecoveredResponse> & { message?: string };
         return { response, body };
       }, {
         timeoutMs: 30_000,
         errorMessage: "Public page recovery timed out after 30 seconds. Check the link and retry.",
-        onTimeout: () => controller.abort(),
+        onTimeout: () => request.controller.abort(),
       });
       if (!response.ok) throw new Error(body.message || "The selected page could not be recovered.");
       if (body.status !== "extracted_unverified_public_page" || typeof body.text !== "string" || typeof body.retrievedAt !== "string") {
@@ -233,10 +280,20 @@ export function FreeWebResearch() {
       setActivePage(page);
       setImportNotice("Public page text returned to DarkFinMo. Run the local analysis below or save a copy on this device.");
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : "The public page could not be imported.");
-      setImportNotice("The page was not imported. Login, paywall, CAPTCHA and JavaScript-only pages are not bypassed.");
+      if (importRequestRef.current === request) {
+        if (request.cancelledByOwner) {
+          setImportError("");
+          setImportNotice("Page recovery stopped. No page content was saved.");
+        } else {
+          setImportError(error instanceof Error ? error.message : "The public page could not be imported.");
+          setImportNotice("The page was not imported. Login, paywall, CAPTCHA and JavaScript-only pages are not bypassed.");
+        }
+      }
     } finally {
-      setImportingUrl("");
+      if (importRequestRef.current === request) {
+        importRequestRef.current = null;
+        setImportingUrl("");
+      }
     }
   }
 
@@ -342,9 +399,15 @@ export function FreeWebResearch() {
             <option value="year">Past year</option>
           </select>
         </label>
-        <button className="btn primary" type="submit" disabled={searchLoading || query.trim().length < 2}>
-          {searchLoading ? "Searching…" : "Search free web"}
-        </button>
+        {searchLoading ? (
+          <button className="btn" type="button" onClick={stopSearch} aria-label="Stop public web search">
+            Stop search
+          </button>
+        ) : (
+          <button className="btn primary" type="submit" disabled={query.trim().length < 2}>
+            Search free web
+          </button>
+        )}
       </form>
       <p className="free-web-status" role="status" aria-live="polite">{searchNotice}</p>
       {searchError ? <p className="free-web-error" role="alert">{searchError}</p> : null}
@@ -398,7 +461,16 @@ export function FreeWebResearch() {
         </button>
       </form>
 
-      {importNotice ? <p className="free-web-status" role="status" aria-live="polite">{importNotice}</p> : null}
+      {importNotice ? (
+        <div className="free-web-import-status">
+          <p className="free-web-status" role="status" aria-live="polite">{importNotice}</p>
+          {importingUrl ? (
+            <button className="btn ghost small" type="button" onClick={stopPageRecovery} aria-label="Stop public page recovery">
+              Stop recovery
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {importError ? <p className="free-web-error" role="alert">{importError}</p> : null}
 
       {activePage ? (
