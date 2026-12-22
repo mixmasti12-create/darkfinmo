@@ -260,6 +260,18 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
       assert.equal(stored.rows[0].objective, "Execute bounded capability general.public-web-research.");
       assert.equal(stored.rows[0].plan_json, null);
+
+      await assert.rejects(
+        admin.query(
+          `UPDATE public.entity_core_scheduler_task_state
+              SET agent_id='evolution-agent'
+            WHERE user_id=$1 AND task_id=$2`,
+          [OWNER, taskA.taskId],
+        ),
+        (error) => error?.code === "23514"
+          && error?.constraint === "entity_core_scheduler_task_state_agent_check",
+        "the database must enforce Evolution Agent's owner-triggered, advisory-only execution boundary",
+      );
     });
 
     await t.test("an interrupted enqueue rolls back canonical task, sidecar and event together", async () => {
