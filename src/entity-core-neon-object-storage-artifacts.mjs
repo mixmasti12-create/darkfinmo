@@ -229,9 +229,8 @@ function abortableBodyRead(read, signal, cancel) {
 async function bodyToBuffer(body, maxBytes, signal) {
   assertNotAborted(signal);
   if (Buffer.isBuffer(body) || body instanceof Uint8Array) {
-    const bytes = Buffer.from(body);
-    if (bytes.length > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
-    return bytes;
+    if (body.byteLength > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+    return Buffer.from(body);
   }
   if (body && typeof body.getReader === "function") {
     const reader = body.getReader();
