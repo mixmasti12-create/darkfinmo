@@ -91,6 +91,7 @@ async function tx(adapter, operation) {
 }
 
 const RISK_REVIEW_DIGEST = "sha256:" + "c".repeat(64);
+const RISK_REVIEW_PAYLOAD_DIGEST = "sha256:" + "d".repeat(64);
 
 async function runRiskAuditorTask(
   adapter, target, reviewedDeliverableDigest, workerId, privacyClass = target.privacyClass,
@@ -107,8 +108,10 @@ async function runRiskAuditorTask(
     reviewerAgentId: null,
     requiresRiskReview: false,
     capabilityIds: [...target.capabilityIds],
-    payloadDigest: reviewedDeliverableDigest,
+    payloadDigest: RISK_REVIEW_PAYLOAD_DIGEST,
   });
+  assert.notEqual(reviewEnvelope.payloadDigest, reviewedDeliverableDigest,
+    "The Risk task's own payload hash must not be conflated with the source deliverable hash.");
   const enqueued = await tx(adapter, (transaction) =>
     transaction.insertTaskAndReserveIdempotency(enqueueCommand(reviewEnvelope)));
   assert.equal(enqueued.outcome, "applied");
@@ -132,7 +135,7 @@ async function runRiskAuditorTask(
     }),
     loadPayload: async (request) => ({
       payload: { reviewedTaskId: target.taskId, reviewedDeliverableDigest },
-      payloadDigest: request.payloadDigest,
+      payloadDigest: RISK_REVIEW_PAYLOAD_DIGEST,
     }),
     execute: async (request) => {
       assert.equal(request.record.agentId, "risk-auditor");
