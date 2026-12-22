@@ -64,7 +64,7 @@ export interface EntityCoreNeonObjectStorageS3Client {
 }
 
 export interface EntityCoreNeonObjectStorageCommandConstructor {
-  new (input: Record<string, unknown>): unknown;
+  new (input: any): any;
 }
 
 export interface EntityCoreNeonObjectStorageOptions {
