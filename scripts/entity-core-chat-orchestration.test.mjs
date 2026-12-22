@@ -1309,6 +1309,6 @@ test("public source page reads are bounded and concurrent so per-page deadlines 
 
 test("chat progress label does not misrepresent research and orchestration activity as local generation", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
-  assert.match(chat, /<small>Working on your request…<\\/small>/);
-  assert.doesNotMatch(chat, /<small>Generating locally…<\\/small>/);
+  assert.ok(chat.includes("<small>Working on your request…</small>"));
+  assert.ok(!chat.includes("<small>Generating locally…</small>"));
 });
