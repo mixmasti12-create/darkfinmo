@@ -637,7 +637,7 @@ This update supersedes older continuation snapshots below for the repository, op
 
 ## Verified continuation update — 22 December 2026 (live main, production and scheduler PRs)
 
-This section supersedes the older scheduler and deployment snapshots below. Re-query GitHub, GitHub Actions, CircleCI and Render before any future merge or release claim.
+This section supersedes the older scheduler and deployment snapshots recorded earlier in this file. Re-query GitHub, GitHub Actions, CircleCI and Render before any future merge or release claim.
 
 **Repository:** `mixmasti12-create/darkfinmo`  
 **GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`  
