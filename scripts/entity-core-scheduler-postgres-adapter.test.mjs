@@ -105,14 +105,26 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     // Create a realistically over-privileged but non-superuser role through
     // neondb_owner itself. PostgreSQL grants the creator ADMIN OPTION on the
     // new role; the migration must safely downgrade it using Neon owner grants.
-    await pool.query(
-      `CREATE ROLE darkfinmo_entity_core_scheduler_service
-         LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
-    );
+    const ownerClient = await pool.connect();
+    try {
+      // Role attributes are not inherited in PostgreSQL. The Neon project
+      // owner must explicitly SET ROLE neon_superuser to create or alter roles.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        `CREATE ROLE darkfinmo_entity_core_scheduler_service
+           LOGIN CREATEDB CREATEROLE BYPASSRLS REPLICATION INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
+      );
+      await ownerClient.query("RESET ROLE");
+    } finally {
+      ownerClient.release();
+    }
+    // The migration connects as neondb_owner, switches only for role DDL,
+    // then restores the object-owning role before applying table policies.
     await pool.query(migration);
 
     const serviceRole = await admin.query(
-      `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolinherit
+      `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls,
+              rolreplication, rolinherit
          FROM pg_roles
         WHERE rolname = 'darkfinmo_entity_core_scheduler_service'`,
     );
@@ -122,8 +134,9 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       rolcreatedb: false,
       rolcreaterole: false,
       rolbypassrls: false,
+      rolreplication: false,
       rolinherit: false,
-    }, "migration 0024 must downgrade an unsafe pre-existing scheduler role");
+    }, "migration 0024 must downgrade an unsafe pre-existing non-superuser role");
 
     const membership = await admin.query(
       `SELECT 1
