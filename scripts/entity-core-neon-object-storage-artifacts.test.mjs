@@ -78,6 +78,40 @@ function makeHarness(options = {}) {
           Metadata: { ...stored.Metadata },
         };
         if (options.corruptContentTypeAt === getCount) result.ContentType = "application/octet-stream";
+        if (options.stalledAsyncIteratorAt === getCount) {
+          result.Body = {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  streamMetrics.stalledReadStarted = true;
+                  return new Promise(() => {});
+                },
+                return() {
+                  streamMetrics.asyncIteratorReturnCalls += 1;
+                  return Promise.resolve({ done: true });
+                },
+              };
+            },
+            destroy() { streamMetrics.asyncIteratorDestroyCalls += 1; },
+          };
+        }
+        if (options.stalledWebStreamAt === getCount) {
+          result.Body = {
+            getReader() {
+              return {
+                read() {
+                  streamMetrics.stalledReadStarted = true;
+                  return new Promise(() => {});
+                },
+                cancel() {
+                  streamMetrics.webStreamCancelCalls += 1;
+                  return Promise.resolve();
+                },
+                releaseLock() { streamMetrics.webStreamReleaseCalls += 1; },
+              };
+            },
+          };
+        }
         if (options.oversizedStreamAt === getCount) {
           result.Body = {
             async *[Symbol.asyncIterator]() {
