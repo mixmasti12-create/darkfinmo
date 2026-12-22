@@ -556,6 +556,37 @@ test("ranks search results by query relevance before provider agreement", async 
   assert.match(result.warning, /low-relevance.*withheld/i);
 });
 
+test("accepts a result at the half-query term-coverage boundary", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "coverage-boundary-search", name: "Coverage boundary public search",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [
+        {
+          title: "RBI repo policy note",
+          url: "https://policy.example/rbi-repo-policy",
+          snippet: "A public note about monetary policy.",
+        },
+        {
+          title: "RBI careers and recruitment",
+          url: "https://careers.example/rbi-jobs",
+          snippet: "Job opportunities and recruitment eligibility.",
+        },
+      ],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+  });
+
+  const result = await service.search("RBI repo rate policy");
+  assert.deepEqual(
+    result.results.map((item) => item.url),
+    ["https://policy.example/rbi-repo-policy"],
+    "three matching query terms meet the threshold while a single-term outlier is withheld",
+  );
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /low-relevance.*withheld/i);
+});
+
 test("withholds every low-relevance result when no provider returns a strong candidate", async () => {
   const service = createFreeWebSearchService({
     sourceAdapters: [{
