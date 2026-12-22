@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 import { createBrowserModelLoaderAttestation } from "../src/browser-agent-os/model-artifact-identity.mjs";
 import { getBrowserModelIntegrityFiles } from "../src/browser-model-artifact-manifest.ts";
+import { BrowserModelKernel, DEFAULT_SHARED_BROWSER_MODEL_ID } from "../src/browser-model-kernel.ts";
 import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
@@ -70,6 +71,183 @@ test("shared Model Centre exposes the browser provider without loading it or con
   assert.equal(result.provider, "webllm-browser");
   assert.equal(result.system, "entity-core");
   assert.equal(calls.generate, 1);
+});
+
+test("Model Centre forwards task cancellation and blocks pre-cancelled local inference", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const provider = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId: "compact-local", cloudFallbackEnabled: false }),
+    generate: async (_messages, options) => {
+      calls.push(options.signal);
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("cancelled by owner");
+          error.name = "AbortError";
+          reject(error);
+        }, { once: true });
+      });
+    },
+    generateStreaming: async () => ({ content: "unused" }),
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [provider],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+  });
+  const pending = centre.generate(messages, { agentId: "data-scout", signal: controller.signal });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], controller.signal);
+  controller.abort();
+  await assert.rejects(pending, /cancelled by owner/);
+
+  const preCancelled = new AbortController();
+  preCancelled.abort();
+  await assert.rejects(
+    centre.generate(messages, { agentId: "data-scout", signal: preCancelled.signal }),
+    { name: "AbortError" },
+  );
+  assert.equal(calls.length, 1, "a pre-cancelled request must not reach the provider");
+});
+
+test("browser-model kernel interrupts its dedicated worker on owning-task cancellation", async () => {
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.match(kernel, /signal\?\.addEventListener\("abort", abortInference, \{ once: true \}\)/);
+  assert.match(kernel, /signal\?\.removeEventListener\("abort", abortInference\)/);
+  assert.match(kernel, /this\.interruptInference\(engine, createModelAbortError\(\)\)/);
+  assert.match(kernel, /Browser model worker stopped after task cancellation/);
+});
+
+test("owning-task cancellation terminates the active browser worker and requires an explicit reload", async () => {
+  const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+
+  class FakeWorker {
+    static instances = [];
+
+    listeners = new Map();
+    posted = [];
+    terminated = false;
+    onInferenceStarted = null;
+
+    constructor() {
+      FakeWorker.instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    removeEventListener(type, listener) {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    dispatch(type, event) {
+      for (const listener of [...(this.listeners.get(type) ?? [])]) listener(event);
+    }
+
+    postMessage(message) {
+      this.posted.push(message);
+      if (message.kind === "chatCompletionNonStreaming"
+        || message.kind === "completionStreamNextChunk") this.onInferenceStarted?.();
+      if (message.kind === "chatCompletionStreamInit"
+        || message.type === "darkfinmo-browser-model-load" || message.kind === "unload") {
+        queueMicrotask(() => this.dispatch("message", {
+          data: { kind: "return", uuid: message.uuid, content: null },
+        }));
+      }
+    }
+
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    writable: true,
+    value: FakeWorker,
+  });
+
+  const kernel = new BrowserModelKernel();
+  try {
+    await kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+    assert.equal(kernel.getStatus().loaded, true);
+    assert.equal(FakeWorker.instances.length, 1);
+
+    const activeWorker = FakeWorker.instances[0];
+    const started = new Promise((resolve) => { activeWorker.onInferenceStarted = resolve; });
+    const controller = new AbortController();
+    const generation = kernel.generate(messages, {
+      temperature: 0.2,
+      maxTokens: 64,
+      system: "entity-core",
+      signal: controller.signal,
+    });
+
+    await started;
+    controller.abort();
+    await assert.rejects(generation, (error) => error?.name === "AbortError");
+
+    assert.ok(activeWorker.posted.some((message) => message.kind === "interruptGenerate"),
+      "cancellation must send the worker interrupt before terminating it");
+    assert.equal(activeWorker.terminated, true, "the in-flight worker must be hard-stopped");
+    assert.equal(kernel.getStatus().loaded, false, "cancelled inference must invalidate the loaded model");
+    assert.match(kernel.getStatus().message, /task cancellation/i);
+    assert.match(kernel.getStatus().lastError, /cancelled with its owning Entity Core task/i);
+
+    await assert.rejects(
+      kernel.generate(messages, { temperature: 0.2, maxTokens: 64, system: "entity-core" }),
+      /Load the shared browser model in Model Centre first/,
+    );
+
+    await kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+    assert.equal(FakeWorker.instances.length, 2, "recovery requires a newly created worker");
+    assert.equal(kernel.getStatus().loaded, true, "an explicit reload must restore the local model");
+    const streamingWorker = FakeWorker.instances[1];
+    assert.equal(streamingWorker.terminated, false);
+
+    const streamStarted = new Promise((resolve) => {
+      streamingWorker.onInferenceStarted = resolve;
+    });
+    const streamController = new AbortController();
+    const streamingGeneration = kernel.generateStreaming(messages, {
+      temperature: 0.2,
+      maxTokens: 64,
+      system: "entity-core",
+      signal: streamController.signal,
+    }, () => undefined);
+
+    await streamStarted;
+    streamController.abort();
+    await assert.rejects(streamingGeneration, (error) => error?.name === "AbortError");
+    assert.ok(streamingWorker.posted.some((message) => message.kind === "interruptGenerate"),
+      "stream cancellation must interrupt the active WebLLM generation");
+    assert.equal(streamingWorker.terminated, true,
+      "stream cancellation must hard-stop the same dedicated worker");
+    assert.equal(kernel.getStatus().loaded, false,
+      "stream cancellation must invalidate the loaded model and require reload");
+
+    await kernel.unload();
+    assert.equal(kernel.getStatus().loaded, false);
+  } finally {
+    await kernel.unload().catch(() => undefined);
+    if (originalWorkerDescriptor) {
+      Object.defineProperty(globalThis, "Worker", originalWorkerDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
+  }
+});
+
+test("Entity Core binds Data Scout and Quant Strategist model synthesis to task cancellation and identity", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.ok((chat.match(/signal: input\.signal/g) ?? []).length >= 2);
+  assert.ok((chat.match(/if \(input\.signal\?\.aborted\) throw caught;/g) ?? []).length >= 2,
+    "specialist synthesis handlers must preserve cancellation instead of converting it to model failure");
+  assert.ok((chat.match(/sourceTaskId: input\.task\.taskId/g) ?? []).length >= 2);
+  assert.ok((chat.match(/sourceStepId: input\.step\.stepId/g) ?? []).length >= 2);
+  assert.ok((chat.match(/sourceExecutionRunId: input\.task\.executionRunId/g) ?? []).length >= 2);
 });
 
 test("browser-local Model Centre persists only invocation hashes and bounded metadata", async () => {

@@ -383,6 +383,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         });
         return {
           ...result,
@@ -396,6 +397,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         }, onPartialText);
         return {
           ...result,
@@ -3343,6 +3345,17 @@ export function EntityCoreChat() {
     } finally { setLoadingModel(false); }
   }, [loadingModel, modelStatus.loaded, modelStatus.loading]);
 
+  const cancelLocalModelLoad = useCallback(async () => {
+    try {
+      const kernel = await loadEntityBrowserModelKernel();
+      if (!kernel.cancelLoad()) {
+        setError("No active browser-local model load was available to cancel.");
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The browser-local model load could not be cancelled.");
+    }
+  }, []);
+
   const addFiles = useCallback(async (selected: FileList | File[]) => {
     const incoming = Array.from(selected);
     if (!incoming.length) return;
@@ -4195,6 +4208,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.data-scout-synthesis.input.v1",
             outputContractId: "entity-core.data-scout-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
@@ -4239,6 +4256,7 @@ export function EntityCoreChat() {
           };
           return recordResult(result, "completed");
         } catch (caught) {
+          if (input.signal?.aborted) throw caught;
           const reason = caught instanceof Error
             ? caught.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 280)
             : "The local synthesis could not be validated.";
@@ -4343,6 +4361,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.quant-strategist-synthesis.input.v1",
             outputContractId: "entity-core.quant-strategist-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
@@ -10458,9 +10480,15 @@ export function EntityCoreChat() {
             </span>
             {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
               && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
-                <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
-                  {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
-                </button>
+                modelStatus.loading ? (
+                  <button type="button" onClick={() => void cancelLocalModelLoad()}>
+                    Stop model load
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel}>
+                    {loadingModel ? "Preparing…" : "Load local model"}
+                  </button>
+                )
               ) : null}
           </div>
         </header>
@@ -10481,6 +10509,7 @@ export function EntityCoreChat() {
                 : undefined}
             />
             <small>{modelStatus.message || "Preparing the browser-local model…"}</small>
+            <small>This WebLLM worker is shared with Browser Agent OS. Stopping this load stops the shared load for both surfaces; verified cached files remain available.</small>
           </section>
         ) : activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.lastError ? (
           <section className="entity-chat-model-loading is-error" role="status" aria-label="Browser model loading error">

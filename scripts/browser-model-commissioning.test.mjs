@@ -41,6 +41,13 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(worker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /runWithTimeout\(/);
   assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
+  assert.match(kernel, /raceBrowserModelLoadWithAbort/);
+  assert.match(kernel, /cancelLoad/);
+  assert.match(kernel, /loadingWorkerClient/);
+  assert.match(mission, /cancelSharedBrowserModelLoad/);
+  assert.match(mission, /Stop model load/);
+  assert.match(entityChat, /cancelLocalModelLoad/);
+  assert.match(entityChat, /Stop model load/);
   assert.match(kernel, /worker.addEventListener\("error"/);
   assert.match(kernel, /worker.addEventListener\("messageerror"/);
   assert.match(core, /async recordModelBenchmark/);
