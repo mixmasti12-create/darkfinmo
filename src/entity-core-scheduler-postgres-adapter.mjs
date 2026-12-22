@@ -335,6 +335,8 @@ async function currentTaskAndSidecar(client, ownerId, taskId) {
 }
 function fenceMatches(row, fence, control, now) {
   return Boolean(row)
+    && uuid(fence.ownerId, "fence.ownerId") === String(row.user_id).toLowerCase()
+    && uuid(fence.taskId, "fence.taskId") === String(row.task_id).toLowerCase()
     && row.scheduler_status === fence.expectedState
     && Number(row.canonical_version) === fence.expectedTaskVersion
     && Number(row.fencing_token) === fence.fencingToken
@@ -776,10 +778,12 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         }
         const existingEvidence = parseJson(row.evidence_refs, []);
         const combinedEvidence = [...new Set([...existingEvidence, ...evidenceRefs])];
-        if (combinedEvidence.length > 40) throw fail("evidence_limit", "The canonical Entity Core task evidence limit was exceeded.");
+        if (combinedEvidence.length > 40 || Buffer.byteLength(json(combinedEvidence), "utf8") > 4096) {
+          throw fail("evidence_limit", "The canonical Entity Core task evidence count or byte limit was exceeded.");
+        }
         const mutation = await appendCanonicalEvent(client, ownerId, row, row, command.event, "completed", {
           deliverableDigest: digest,
-          evidenceRefs: combinedEvidence,
+          evidenceCount: combinedEvidence.length,
           riskReviewReceipt: receipt,
         });
         await client.query(
@@ -891,7 +895,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
                 OR s.lease_expires_at <= $2
                 OR s.control_epoch < COALESCE((SELECT c.control_epoch FROM public.entity_core_scheduler_controls c WHERE c.user_id=$1),0))
               AND ($3::uuid IS NULL OR s.task_id > $3::uuid)
-            ORDER BY s.deadline_at ASC,s.task_id ASC
+            ORDER BY s.task_id ASC
             LIMIT $4`,
           [ownerId, nowIso, query.afterTaskId ?? null, limit],
         );
