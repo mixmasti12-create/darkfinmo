@@ -9,7 +9,6 @@ import {
   createEntityCoreSchedulerManualRunner,
 } from "../src/entity-core-scheduler-manual-runner.mjs";
 import { createHash } from "node:crypto";
-import { ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA } from "../src/entity-core-scheduler-worker-identity.mjs";
 import {
   hashEntityCoreSchedulerRiskReviewPayload,
 } from "../src/entity-core-scheduler-risk-review-payload.mjs";
@@ -22,24 +21,20 @@ const DIGEST_B = "sha256:" + "b".repeat(64);
 const REVIEW_TASK_ID = "55555555-5555-4555-8555-555555555555";
 const NOW = "2026-12-21T12:00:00.000Z";
 
-const workerIdentityVerifier = {
-  schema: ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA,
-  async verify(credential) {
-    if (typeof credential !== "string" || !credential) throw new Error("invalid test credential");
-    const digest = createHash("sha256").update(credential).digest("hex");
-    const workerId = credential;
-    return Object.freeze({
-      workerId,
-      keyId: "test-key." + workerId,
-      credentialId: "00000000-0000-4000-8000-" + digest.slice(0, 12),
-      credentialVersion: 1,
-      authorizedAgentIds: Object.freeze([credential.includes("risk-auditor") ? "risk-auditor" : "data-scout"]),
-      authenticatedAt: NOW,
-      expiresAt: "2026-12-22T12:00:00.000Z",
-    });
-  },
-};
-const runOneEntityCoreScheduledWorkItem = createEntityCoreSchedulerManualRunner({ workerIdentityVerifier });
+function mockWorkerPrincipal(credential) {
+  if (typeof credential !== "string" || !credential) throw new Error("invalid test credential");
+  const digest = createHash("sha256").update(credential).digest("hex");
+  return Object.freeze({
+    workerId: credential,
+    keyId: "test-key." + credential,
+    credentialId: "00000000-0000-4000-8000-" + digest.slice(0, 12),
+    credentialVersion: 1,
+    authorizedAgentIds: Object.freeze([credential.includes("risk-auditor") ? "risk-auditor" : "data-scout"]),
+    authenticatedAt: NOW,
+    expiresAt: "2026-12-22T12:00:00.000Z",
+  });
+}
+const runOneEntityCoreScheduledWorkItem = createEntityCoreSchedulerManualRunner();
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -130,9 +125,11 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
         },
         async claimNextEligibleTask(command) {
           calls.claims += 1;
+          const workerPrincipal = mockWorkerPrincipal(command.workerCredential);
           if (control.paused || control.stopped || command.expectedControlEpoch !== control.controlEpoch
             || record.status !== "queued" || Date.parse(command.now) < Date.parse(record.notBeforeAt)
-            || Date.parse(command.now) >= Date.parse(record.deadlineAt)) return null;
+            || Date.parse(command.now) >= Date.parse(record.deadlineAt)
+            || !workerPrincipal.authorizedAgentIds.includes(record.agentId)) return null;
           record.attempts += 1;
           record.fencingToken += 1;
           record.status = "leased";
@@ -141,7 +138,7 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
           record.controlEpoch = control.controlEpoch;
           record.lease = {
             taskId: record.taskId,
-            workerId: command.workerId,
+            workerId: workerPrincipal.workerId,
             leaseId: "lease-" + (++leaseCounter),
             fencingToken: record.fencingToken,
             cancellationEpoch: record.cancellationEpoch,
@@ -149,8 +146,12 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
             expiresAtMs: Math.min(Date.parse(command.now) + command.leaseDurationMs, Date.parse(record.deadlineAt)),
             controlEpoch: control.controlEpoch,
           };
-          events.push({ eventType: "task_claimed", taskId: record.taskId });
-          return { record: clone(record), lease: clone(record.lease) };
+          events.push({
+            eventType: "task_claimed", taskId: record.taskId,
+            actorType: "worker", actorId: workerPrincipal.workerId,
+            workerKeyId: workerPrincipal.keyId, workerCredentialId: workerPrincipal.credentialId,
+          });
+          return { record: clone(record), lease: clone(record.lease), workerPrincipal };
         },
         async compareAndSetTaskAndAppendEvent(command) {
           calls.stateWrites += 1;
