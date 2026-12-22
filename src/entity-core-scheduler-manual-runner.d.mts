@@ -3,7 +3,8 @@ import type {
 } from "./entity-core-scheduler-simulator.mjs";
 import type {
   EntityCoreSchedulerDurableAdapter,
-  EntityCoreSchedulerRiskReviewReceipt,
+  EntityCoreSchedulerRiskReviewTaskAttestation,
+  EntityCoreSchedulerRiskReviewTaskReference,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
 
 export declare class EntityCoreSchedulerManualRunnerError extends Error {
@@ -35,6 +36,7 @@ export interface EntityCoreSchedulerManualExecutionResult {
   deliverableDigest: string;
   evidenceRefs: readonly string[];
   usage: EntityCoreSchedulerManualExecutionUsage;
+  riskReviewAttestation?: EntityCoreSchedulerRiskReviewTaskAttestation;
 }
 
 export interface EntityCoreSchedulerManualRunnerAuthority {
@@ -80,13 +82,18 @@ export interface EntityCoreSchedulerManualRunnerInput {
     ownerId: string;
     taskId: string;
     rootTaskId: string;
+    parentTaskId: string | null;
+    conversationId: string | null;
     traceId: string;
     agentId: string;
+    capabilityIds: readonly string[];
+    executionSurface: string;
+    privacyClass: string;
     reviewerAgentId: "risk-auditor";
     deliverableDigest: string;
     evidenceRefs: readonly string[];
     signal: AbortSignal;
-  }) => Promise<EntityCoreSchedulerRiskReviewReceipt>;
+  }) => Promise<EntityCoreSchedulerRiskReviewTaskReference>;
 }
 
 export type EntityCoreSchedulerManualRunnerResult =
