@@ -21,6 +21,7 @@ export const ENTITY_CORE_SCHEDULER_RECOVERY_ACTIONS = Object.freeze([
   "deadline_expired",
   "held_scheduler_stopped",
   "held_scheduler_paused",
+  "held_not_before",
   "ready_for_normal_claim",
   "held_task_paused",
   "held_blocked",
@@ -313,7 +314,9 @@ export function buildEntityCoreSchedulerRecoveryPlan(input) {
     // would ordinarily prevent this state from being created.
     else if (record.status === "queued" && record.attempts >= record.envelope.maxAttempts) {
       action = "attempt_limit_reached";
-    } else if (record.status === "queued") action = "ready_for_normal_claim";
+    } else if (record.status === "queued"
+      && Date.parse(record.envelope.notBeforeAt) > nowMs) action = "held_not_before";
+    else if (record.status === "queued") action = "ready_for_normal_claim";
     else if (record.status === "paused") action = "held_task_paused";
     else if (record.status === "blocked") action = "held_blocked";
     else if (record.lease.expiresAtMs > nowMs && !staleControlLease) action = "lease_still_active";
