@@ -330,11 +330,20 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
   const reviewerWorkerId = typeof completion.actor_id === "string" ? completion.actor_id.trim() : "";
   const startedWorkerId = typeof started?.actor_id === "string" ? started.actor_id.trim() : "";
   const targetWorkerId = typeof targetRow.lease_worker_id === "string" ? targetRow.lease_worker_id.trim() : "";
+  const startedDetails = parseJson(started?.details_json, {});
   const completionDetails = parseJson(completion.details_json, {});
   const persistedEventAttestation = completionDetails?.riskReviewAttestation;
+  const reviewerFencingToken = Number(reviewRow.fencing_token);
+  const startedFencingToken = Number(startedDetails?.fencingToken);
+  const completedFencingToken = Number(completionDetails?.fencingToken);
   const reviewerDeliverableDigest = validDigest(reviewRow.deliverable_digest, "Risk review task deliverable digest");
   if (!started || started.to_status !== "running" || started.actor_type !== "worker"
+    || startedDetails?.schedulerState !== "running"
     || completion.to_status !== "completed" || completion.actor_type !== "worker"
+    || completionDetails?.schedulerState !== "completed"
+    || !Number.isSafeInteger(reviewerFencingToken) || reviewerFencingToken < 1
+    || startedFencingToken !== reviewerFencingToken
+    || completedFencingToken !== reviewerFencingToken
     || !reviewerWorkerId || reviewerWorkerId !== startedWorkerId
     || !targetWorkerId || reviewerWorkerId === targetWorkerId
     || completionDetails?.deliverableDigest !== reviewerDeliverableDigest
