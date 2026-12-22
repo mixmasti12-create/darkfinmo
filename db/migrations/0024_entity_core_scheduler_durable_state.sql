@@ -4,24 +4,61 @@
 BEGIN;
 
 DO $role$
+DECLARE
+  v_service_role oid;
+  v_neondb_owner oid;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'darkfinmo_entity_core_scheduler_service') THEN
-    CREATE ROLE darkfinmo_entity_core_scheduler_service;
+  -- PostgreSQL role attributes such as CREATEROLE and BYPASSRLS are not
+  -- inherited from memberships. Neon project owners must SET ROLE to the
+  -- managed neon_superuser group to perform this narrowly scoped role DDL.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
+     AND pg_has_role(current_user, 'neon_superuser', 'MEMBER') THEN
+    EXECUTE 'SET LOCAL ROLE neon_superuser';
   END IF;
-  -- Reconcile existing installations too: a pre-created role with this name
-  -- must never retain LOGIN, elevated privileges, or RLS bypass capability.
+
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'darkfinmo_entity_core_scheduler_service') THEN
+    CREATE ROLE darkfinmo_entity_core_scheduler_service
+      NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+  END IF;
+
+  SELECT oid, rolsuper
+    INTO v_service_role, v_neondb_owner
+    FROM pg_roles
+   WHERE rolname = 'darkfinmo_entity_core_scheduler_service';
+  IF v_service_role IS NULL THEN
+    RAISE EXCEPTION 'Entity Core scheduler service role could not be created.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+     WHERE oid = v_service_role AND rolsuper
+  ) THEN
+    RAISE EXCEPTION 'The existing Entity Core scheduler service role is SUPERUSER. Neon project roles cannot demote PostgreSQL SUPERUSER roles; replace the role before applying migration 0024.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_auth_members
+     WHERE member = v_service_role
+  ) THEN
+    RAISE EXCEPTION 'The existing Entity Core scheduler service role is a member of another role. Remove its elevated role memberships before applying migration 0024.';
+  END IF;
+
+  -- Do not specify NOSUPERUSER here: PostgreSQL reserves changing the
+  -- SUPERUSER attribute to database superusers. New roles default to it off;
+  -- an existing SUPERUSER role is rejected above rather than silently reused.
   ALTER ROLE darkfinmo_entity_core_scheduler_service
-    NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+    NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT;
+
+  SELECT oid INTO v_neondb_owner
+    FROM pg_roles
+   WHERE rolname = 'neondb_owner';
+  IF v_neondb_owner IS NOT NULL THEN
+    GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner;
+  END IF;
+
+  -- Restore the original migration identity before touching owned application
+  -- tables, policies and grants below.
+  EXECUTE 'RESET ROLE';
 END;
 $role$;
-
-DO $membership$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neondb_owner') THEN
-    EXECUTE 'GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner';
-  END IF;
-END;
-$membership$;
 
 GRANT USAGE ON SCHEMA public TO darkfinmo_entity_core_scheduler_service;
 GRANT SELECT ON public.auth_user_context TO darkfinmo_entity_core_scheduler_service;
