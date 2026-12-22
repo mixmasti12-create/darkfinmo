@@ -678,12 +678,12 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
               SET scheduler_status=$3,
                   started_at=COALESCE($4,started_at),
                   reason_code=$5,
-                  terminal_at=CASE WHEN $6 THEN $7 ELSE NULL END,
+                  terminal_at=CASE WHEN $6 THEN $7::timestamptz ELSE NULL END,
                   lease_id=CASE WHEN $8 THEN lease_id ELSE NULL END,
                   lease_worker_id=CASE WHEN $8 THEN lease_worker_id ELSE NULL END,
                   lease_issued_at=CASE WHEN $8 THEN lease_issued_at ELSE NULL END,
                   lease_expires_at=CASE WHEN $8 THEN lease_expires_at ELSE NULL END,
-                  updated_at=$7
+                  updated_at=$7::timestamptz
             WHERE user_id=$1 AND task_id=$2`,
           [ownerId, taskId, command.nextState,
             command.patch.startedAt ?? null, reason,
