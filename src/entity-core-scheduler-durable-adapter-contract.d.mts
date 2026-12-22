@@ -73,15 +73,21 @@ export interface EntityCoreSchedulerEnqueueCommand {
 }
 
 export interface EntityCoreSchedulerClaimCommand {
-  /** Derived from a verified server-owned worker identity registry. */
-  workerId: string;
-  /** The registry-authorized employee roles for this worker identity. */
-  authorizedAgentIds: readonly string[];
-  workerKeyId: string;
-  workerCredentialId: string;
+  /** Short-lived signed credential; verified by the trusted database adapter. */
+  workerCredential: string;
   now: string;
   leaseDurationMs: number;
   expectedControlEpoch: number;
+}
+
+export interface EntityCoreSchedulerVerifiedWorkerPrincipal {
+  workerId: string;
+  keyId: string;
+  credentialId: string;
+  credentialVersion: number;
+  authorizedAgentIds: readonly string[];
+  authenticatedAt: string;
+  expiresAt: string;
 }
 
 export interface EntityCoreSchedulerCompareAndSetCommand {
@@ -143,6 +149,7 @@ export interface EntityCoreSchedulerDurableTransaction {
   claimNextEligibleTask(command: EntityCoreSchedulerClaimCommand): Promise<Readonly<{
     record: Readonly<EntityCoreScheduledWorkRecord>;
     lease: Readonly<EntityCoreSchedulerLease>;
+    workerPrincipal: Readonly<EntityCoreSchedulerVerifiedWorkerPrincipal>;
   }> | null>;
   compareAndSetTaskAndAppendEvent(command: EntityCoreSchedulerCompareAndSetCommand): Promise<EntityCoreSchedulerDurableMutationResult>;
   appendCheckpointAndTransition(command: EntityCoreSchedulerCheckpointCommand): Promise<EntityCoreSchedulerDurableMutationResult>;
