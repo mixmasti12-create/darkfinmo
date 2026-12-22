@@ -217,6 +217,9 @@ export function FreeWebResearch() {
       if (!Array.isArray(body.results) || typeof body.retrievedAt !== "string") {
         throw new Error("The HTML search response did not match the expected result format.");
       }
+      // A superseded or owner-cancelled fetch may still resolve successfully.
+      // It must not write into the current search UI.
+      if (searchRequestRef.current !== request || request.cancelledByOwner) return;
       setResults(body.results);
       setSearchNode(body.searchNode || body.provider || "Free HTML search");
       setSearchedAt(body.retrievedAt);
@@ -278,6 +281,8 @@ export function FreeWebResearch() {
       if (body.status !== "extracted_unverified_public_page" || typeof body.text !== "string" || typeof body.retrievedAt !== "string") {
         throw new Error("The page reader returned no verified extraction record.");
       }
+      // A superseded or owner-cancelled import must not publish recovered content.
+      if (importRequestRef.current !== request || request.cancelledByOwner) return;
       const page = body as RecoveredResponse;
       setActivePage(page);
       setImportNotice("Public page text returned to DarkFinMo. Run the local analysis below or save a copy on this device.");
