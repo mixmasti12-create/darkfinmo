@@ -18,7 +18,7 @@ test("searches a no-key public metasearch node and normalizes results safely", a
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => { requested.push(url); return jsonResponse({ results: [
-      { title: "Market report", url: "https://example.com/report", content: "Report <b>summary</b>", engines: ["duckduckgo"], publishedDate: "2026-10-15" },
+      { title: "NSE stocks market report", url: "https://example.com/report", content: "NSE stocks report summary", engines: ["duckduckgo"], publishedDate: "2026-10-15" },
       { title: "Bad URL", url: "javascript:alert(1)", content: "unsafe" },
       { title: "Duplicate", url: "https://example.com/report", content: "duplicate" }
     ]}); },
@@ -30,8 +30,8 @@ test("searches a no-key public metasearch node and normalizes results safely", a
   assert.ok(requested.every(url => !url.includes("format=json")));
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.resultCount, 1);
-  assert.equal(result.results[0].title, "Market report");
-  assert.equal(result.results[0].snippet, "Report <b>summary</b>");
+  assert.equal(result.results[0].title, "NSE stocks market report");
+  assert.equal(result.results[0].snippet, "NSE stocks report summary");
   assert.equal(result.results[0].engine, "search.example.test HTML results");
   assert.equal(result.results[0].url, "https://example.com/report");
   assert.equal(result.results[0].publishedDate, null);
@@ -73,7 +73,8 @@ test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-
   assert.equal(result.searchSourceCount, 3);
   assert.equal(result.searchAttemptCount, 3);
   assert.deepEqual(result.searchSources.map(source => source.status), ["ok", "ok", "ok"]);
-  assert.equal(result.resultCount, 4, "identical publisher URLs are merged across search pages");
+  assert.equal(result.resultCount, 1, "only the query-matching publisher URL is retained after duplicate aggregation");
+  assert.equal(result.withheldLowRelevanceCount, 3, "weakly matched unique URLs are withheld when a relevant lead exists");
   const policy = result.results.find(item => item.url === "https://finance.example.test/policy");
   assert.ok(policy);
   assert.equal(policy.searchProviderCount, 3);
@@ -93,7 +94,7 @@ test("passes a validated time range to public metasearch and returns the request
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
       requestedUrls.push(url);
-      return jsonResponse({ results: [{ title: "Fresh market result", url: "https://example.com/fresh", publishedDate: "2026-10-16" }] });
+      return jsonResponse({ results: [{ title: "Fresh market news result", url: "https://example.com/fresh", publishedDate: "2026-10-16" }] });
     },
     now: () => fixedNow
   });
@@ -119,7 +120,7 @@ test("time-range filters are part of the cache key", async () => {
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
       urls.push(url);
-      return jsonResponse({ results: [{ title: "result", url: "https://example.com/result" }] });
+      return jsonResponse({ results: [{ title: "Market rates result", url: "https://example.com/result" }] });
     },
     now: () => Date.parse("2026-10-16T12:00:00Z")
   });
@@ -138,7 +139,7 @@ test("uses the ordinary SearXNG HTML page and does not request a JSON search for
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
       requestedUrls.push(url);
-      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3><p class="content">A public finance page summary.</p></html>' };
+      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance news report</a></h3><p class="content">A public finance page summary.</p></html>' };
     }
   });
   const result = await service.search("finance news");
@@ -146,7 +147,7 @@ test("uses the ordinary SearXNG HTML page and does not request a JSON search for
   assert.ok(requestedUrls.some(url => url.startsWith("https://search.example.test/search?")));
   assert.ok(requestedUrls.some(url => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requestedUrls.every(url => !url.includes("format=json")));
-  assert.equal(result.results[0].title, "Finance result");
+  assert.equal(result.results[0].title, "Finance news report");
   assert.equal(result.results[0].snippet, "A public finance page summary.");
   assert.equal(result.results[0].publishedDate, null);
   assert.equal(result.results[0].publicationDateStatus, "not_provided");
@@ -167,11 +168,11 @@ test("never guesses missing, malformed, or ambiguous publication dates", async (
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async () => jsonResponse({ results: [
-      { title: "Unknown date", url: "https://example.com/unknown", publishedDate: null },
-      { title: "Malformed date", url: "https://example.com/bad", publishedDate: "yesterday at noon" },
-      { title: "Ambiguous time zone", url: "https://example.com/ambiguous", publishedDate: "2026-10-15T12:00:00" },
-      { title: "Invalid calendar date", url: "https://example.com/invalid", publishedDate: "2026-02-30" },
-      { title: "ISO timestamp", url: "https://example.com/iso", publishedDate: "2026-10-15T12:30:00+05:30" }
+      { title: "Timestamp validation — unknown date", url: "https://example.com/unknown", publishedDate: null },
+      { title: "Timestamp validation — malformed date", url: "https://example.com/bad", publishedDate: "yesterday at noon" },
+      { title: "Timestamp validation — ambiguous time zone", url: "https://example.com/ambiguous", publishedDate: "2026-10-15T12:00:00" },
+      { title: "Timestamp validation — invalid calendar date", url: "https://example.com/invalid", publishedDate: "2026-02-30" },
+      { title: "Timestamp validation — ISO timestamp", url: "https://example.com/iso", publishedDate: "2026-10-15T12:30:00+05:30" }
     ]}),
     now: () => time
   });
@@ -188,7 +189,7 @@ test("uses a five-minute cache to avoid repeating external searches", async () =
   let calls = 0;
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
-    fetchImpl: async () => { calls += 1; return jsonResponse({ results: [{ title: "one", url: "https://example.com" }] }); },
+    fetchImpl: async () => { calls += 1; return jsonResponse({ results: [{ title: "Market risk report", url: "https://example.com" }] }); },
     now: () => time
   });
   await service.search("market risk");
@@ -213,7 +214,7 @@ test("falls back to DuckDuckGo's free HTML search page when community nodes are 
         ok: true,
         status: 200,
         headers: { get: () => "text/html; charset=utf-8" },
-        text: async () => '<html><h2><a class="result__a" href="https://example.org/public-page">Recovered page title</a></h2><div class="result__snippet">A result snippet returned in ordinary HTML.</div></html>'
+        text: async () => '<html><h2><a class="result__a" href="https://example.org/public-page">Public page recovery — Recovered page title</a></h2><div class="result__snippet">A public page recovery result returned in ordinary HTML.</div></html>'
       };
     }
   });
@@ -221,7 +222,7 @@ test("falls back to DuckDuckGo's free HTML search page when community nodes are 
   assert.equal(result.provider, "Free public HTML search");
   assert.equal(result.searchNode, "DuckDuckGo HTML");
   assert.equal(result.results[0].url, "https://example.org/public-page");
-  assert.equal(result.results[0].title, "Recovered page title");
+  assert.equal(result.results[0].title, "Public page recovery — Recovered page title");
   assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requested.every((url) => !url.includes("format=json")));
 });
@@ -364,7 +365,7 @@ test("trusted public source adapters aggregate in parallel with lineage and proc
           calls.push({ id: "community-index" });
           return [
             { title: "Duplicate title", url: "https://regulator.example/release", snippet: "Search snippet." },
-            { title: "Second source", url: "https://public.example/second", snippet: "Another public page." },
+            { title: "Current regulator update", url: "https://public.example/second", snippet: "Another regulator release published this month." },
           ];
         },
       },
@@ -426,7 +427,7 @@ test("registered adapters cannot inject malformed or unsafe result URLs", async 
         { title: "Bad protocol", url: "javascript:alert(1)" },
         { title: "Credential URL", url: "https://user:pass@example.com/private" },
         { title: "Localhost", url: "http://localhost/private" },
-        { title: "<script>alert(1)</script>Safe title", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful excerpt." },
+        { title: "<script>alert(1)</script>Public page safe title", url: "https://public.example/article", snippet: "<script>alert(1)</script>Useful public page excerpt." },
         null,
       ],
     }],
@@ -434,8 +435,8 @@ test("registered adapters cannot inject malformed or unsafe result URLs", async 
   });
   const result = await service.search("public page");
   assert.equal(result.resultCount, 1);
-  assert.equal(result.results[0].title, "Safe title");
-  assert.equal(result.results[0].snippet, "Useful excerpt.");
+  assert.equal(result.results[0].title, "Public page safe title");
+  assert.equal(result.results[0].snippet, "Useful public page excerpt.");
   assert.equal(result.results[0].searchProviderIds[0], "untrusted-results");
 });
 
@@ -540,20 +541,41 @@ test("ranks search results by query relevance before provider agreement", async 
   });
 
   const result = await service.search("What is RBI repo rate policy in India?");
-  assert.equal(result.results[0].url, "https://policy.example/rbi-repo-rate");
   assert.deepEqual(
-    result.results.slice(0, 3).map((item) => item.url),
+    result.results.map((item) => item.url),
     [
       "https://policy.example/rbi-repo-rate",
       "https://news.example/india-rbi-rate",
       "https://rbi.example/policy-circular",
     ],
-    "The first three leads used by Entity Core should reflect query-title/snippet matches.",
+    "Only leads matching enough of the query should be returned to Entity Core.",
   );
-  assert.equal(
-    result.results.find((item) => item.url === "https://careers.example/rbi-repo").searchProviderCount,
-    2,
-    "Provider agreement remains available as metadata even when lexical relevance ranks a result lower.",
-  );
+  assert.equal(result.resultCount, 3);
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.equal(result.results.some((item) => item.url === "https://careers.example/rbi-repo"), false);
+  assert.match(result.warning, /low-relevance.*withheld/i);
+});
+
+test("withholds every low-relevance result when no provider returns a strong candidate", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "single-public-search", name: "Single public search",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+  });
+
+  const result = await service.search("RBI repo rate policy India");
+  assert.equal(result.status, "ok");
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, []);
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /no public result met the relevance threshold/i);
+  assert.match(result.warning, /no search lead was passed to Entity Core/i);
 });
 
