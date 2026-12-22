@@ -3,6 +3,7 @@ import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
+import { retrieveEntityCorePublicResearchPages } from "./entity-core-public-page-retrieval.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
@@ -597,84 +598,11 @@ async function retrievePublicResearchPages(
   sources: EntityChatSource[],
   parentSignal?: AbortSignal,
 ): Promise<ResearchResponse> {
-  if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
-  // These page reads are independent and capped at two. Run them together so
-  // their per-page deadlines do not compound into sequential UI wait time.
-  const pageWarnings = (await Promise.all(
-    sources.slice(0, MAX_RESEARCH_PAGE_FETCHES).map(async (source) => {
-      const linkedAbort = createForwardedResearchAbortController(parentSignal);
-      try {
-        const { pageResponse, pageBody } = await runWithTimeout(async () => {
-          const pageResponse = await fetch("/api/v1/research/page", {
-            method: "POST",
-            headers: { Accept: "application/json", "Content-Type": "application/json" },
-            cache: "no-store",
-            body: JSON.stringify({ url: source.url }),
-            signal: linkedAbort.controller.signal,
-          });
-          const pageBody: unknown = await pageResponse.json().catch(() => null);
-          return { pageResponse, pageBody };
-        }, {
-          timeoutMs: 15_000,
-          errorMessage: "Public source page retrieval timed out after 15 seconds.",
-          onTimeout: () => linkedAbort.controller.abort(),
-        });
-        if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
-          const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
-            ? (pageBody as Record<string, unknown>).message
-            : null;
-          return source.title + ": " + (typeof failure === "string" ? failure.slice(0, 140) : "Public page retrieval was unavailable.");
-        }
-        const page = pageBody as Record<string, unknown>;
-        const pageText = typeof page.text === "string" ? page.text.trim() : "";
-        const pageRetrievedAt = typeof page.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
-          ? new Date(page.retrievedAt).toISOString()
-          : null;
-        if (!pageText || !pageRetrievedAt) {
-          return source.title + ": the reader returned no bounded text or retrieval timestamp.";
-        }
-        const pageFinalUrl = typeof page.finalUrl === "string" ? safePublicUrl(page.finalUrl) : null;
-        if (page.finalUrl !== undefined && page.finalUrl !== null && !pageFinalUrl) {
-          return source.title + ": the page reader returned an invalid final URL.";
-        }
-        const canonicalUrlDeclared = page.canonicalUrlDeclared === true;
-        const canonicalUrlValue = Object.prototype.hasOwnProperty.call(page, "canonicalUrlTarget")
-          ? page.canonicalUrlTarget : page.canonicalUrl;
-        const pageCanonicalUrl = canonicalUrlDeclared && typeof canonicalUrlValue === "string"
-          ? safePublicUrl(canonicalUrlValue) : null;
-        source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
-        source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
-        source.pageRetrievedAt = pageRetrievedAt;
-        source.pageFinalUrl = pageFinalUrl;
-        source.pageFinalUrlStatus = pageFinalUrl ? "reported_unverified" : "not_reported";
-        source.pageCanonicalUrl = pageCanonicalUrl;
-        source.pageCanonicalUrlStatus = !canonicalUrlDeclared ? "not_reported"
-          : pageCanonicalUrl ? "declared_unverified" : "declared_unusable";
-        const { sanitizeEntityCoreCapturedPageExcerpt } = await import("./entity-core-quant-source-candidates.mjs");
-        const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
-        source.pageExcerpt = pageExcerpt;
-        source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
-        source.pageStatus = "retrieved-unverified";
-        return null;
-      } catch (caught) {
-        if (parentSignal?.aborted) throw caught;
-        return source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed.");
-      } finally {
-        linkedAbort.cleanup();
-      }
-    }),
-  )).filter((warning): warning is string => typeof warning === "string");
-  const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
-  return {
-    sources,
-    warning: pageWarnings.length
-      ? "Retrieved " + retrievedCount + " of up to " + Math.min(sources.length, MAX_RESEARCH_PAGE_FETCHES)
-        + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
-      : null,
-    analysis: null,
-  };
+  return retrieveEntityCorePublicResearchPages(sources, parentSignal, {
+    safePublicUrl,
+    maxPageFetches: MAX_RESEARCH_PAGE_FETCHES,
+  });
 }
-
 async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
