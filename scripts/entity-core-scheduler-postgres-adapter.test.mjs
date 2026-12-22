@@ -457,7 +457,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
           fence: completionFence,
           deliverableDigest: DIGEST,
-          evidenceRefs: ["evidence://source-1"],
+          evidenceRefs: targetEvidenceRefs,
           requiresRiskReview: true,
           riskReviewTaskId: downgradedPrivacyReview.taskId,
           event: downgradedPrivacyEvent,
@@ -478,7 +478,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
           fence: completionFence,
           deliverableDigest: DIGEST,
-          evidenceRefs: ["evidence://source-1"],
+          evidenceRefs: targetEvidenceRefs,
           requiresRiskReview: true,
           riskReviewTaskId: sameWorkerReview.taskId,
           event: sameWorkerCompletionEvent,
@@ -535,7 +535,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       const completed = await tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
         fence: completionFence,
         deliverableDigest: DIGEST,
-        evidenceRefs: ["evidence://source-1", "evidence://risk-review-1"],
+        evidenceRefs: targetEvidenceRefs,
         requiresRiskReview: true,
         riskReviewTaskId: reviewTask.taskId,
         event: completionEvent,
@@ -612,6 +612,10 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
             request,
             request.deliverableDigest,
             "postgres-risk-auditor-manual-runner-test",
+            {
+              evidenceRefs: request.evidenceRefs,
+              reviewPayload: request.reviewPayload,
+            },
           );
           return { status: "completed", riskReviewTaskId: review.taskId };
         },
