@@ -1,0 +1,120 @@
+name: Entity Core scheduler OS sandbox qualification
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "src/entity-core-scheduler-os-sandbox.mjs"
+      - "src/entity-core-scheduler-os-sandbox.d.mts"
+      - "scripts/entity-core-scheduler-os-sandbox.test.mjs"
+      - ".github/workflows/entity-core-scheduler-os-sandbox.yml"
+      - "package.json"
+  pull_request:
+    branches: ["**"]
+    paths:
+      - "src/entity-core-scheduler-os-sandbox.mjs"
+      - "src/entity-core-scheduler-os-sandbox.d.mts"
+      - "scripts/entity-core-scheduler-os-sandbox.test.mjs"
+      - ".github/workflows/entity-core-scheduler-os-sandbox.yml"
+      - "package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduler-os-sandbox-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Bubblewrap namespaces, secret denial and hard process kill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.13.0"
+          package-manager-cache: false
+      - name: Install OS isolation prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap util-linux apparmor-profiles apparmor-utils build-essential
+          if [ -f /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ]; then
+            sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
+          elif [ ! -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            echo "The Ubuntu bwrap-userns-restrict AppArmor profile is unavailable."
+            exit 1
+          fi
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          sudo aa-status
+          node --version
+          bwrap --version
+          prlimit --version
+          ldd --version
+      - name: Probe delegated cgroup v2 memory and PID controls (diagnostic only)
+        shell: bash
+        run: |
+          set +e
+          sudo systemd-run --scope \
+            --unit="darkfinmo-cgroup-probe-${GITHUB_RUN_ID}" \
+            --property=MemoryMax=128M \
+            --property=MemorySwapMax=0 \
+            --property=TasksMax=32 \
+            -- /bin/sh -c '
+              set -eu
+              group="$(cut -d: -f3 /proc/self/cgroup)"
+              test -n "$group"
+              cgroup="/sys/fs/cgroup${group}"
+              echo "cgroup=${cgroup}"
+              echo "memory.max=$(cat "${cgroup}/memory.max")"
+              echo "memory.swap.max=$(cat "${cgroup}/memory.swap.max")"
+              echo "pids.max=$(cat "${cgroup}/pids.max")"
+              test "$(cat "${cgroup}/memory.max")" = "134217728"
+              test "$(cat "${cgroup}/memory.swap.max")" = "0"
+              test "$(cat "${cgroup}/pids.max")" = "32"
+            '
+          probe_status=$?
+          if [ "$probe_status" -eq 0 ]; then
+            echo "DELEGATED_CGROUP_V2_CONTROLS=available"
+          else
+            echo "DELEGATED_CGROUP_V2_CONTROLS=unavailable (exit $probe_status); cgroup enforcement remains unaccepted"
+          fi
+          exit 0
+      - name: Run task-scoped cgroup and namespace qualification
+        run: |
+          sudo systemd-run --wait --pipe \
+            --unit="darkfinmo-s3-qualification-${GITHUB_RUN_ID}" \
+            --property="Delegate=cpu memory pids" \
+            --property=DelegateSubgroup=manager \
+            --property=MemoryMax=1G \
+            --property=MemorySwapMax=0 \
+            --property=TasksMax=128 \
+            --property=CPUQuota=200% \
+            --working-directory="${GITHUB_WORKSPACE}" \
+            -- /bin/bash -lc '
+              set -euo pipefail
+              test "$(id -u)" -eq 0
+              group="$(cut -d: -f3 /proc/self/cgroup)"
+              case "$group" in */manager) ;; *) echo "systemd did not place the service process in the manager subgroup: $group"; exit 1 ;; esac
+              parent="/sys/fs/cgroup"
+              test -d "$parent"
+              echo "DELEGATED_PARENT_CONTROLLERS=$(cat "$parent/cgroup.controllers")"
+              echo "DELEGATED_PARENT_SUBTREE=$(cat "$parent/cgroup.subtree_control")"
+              mkdir "$parent/tasks"
+              export DARKFINMO_OS_CGROUP_ROOT="$parent/tasks"
+              test -d "$DARKFINMO_OS_CGROUP_ROOT"
+              echo "AVAILABLE_TASK_CONTROLLERS=$(cat "$DARKFINMO_OS_CGROUP_ROOT/cgroup.controllers")"
+              for controller in cpu memory pids; do
+                if ! grep -qw "$controller" "$DARKFINMO_OS_CGROUP_ROOT/cgroup.subtree_control"; then
+                  printf '+%s' "$controller" > "$DARKFINMO_OS_CGROUP_ROOT/cgroup.subtree_control"
+                fi
+              done
+              echo "DELEGATED_TASK_CGROUP_ROOT=$DARKFINMO_OS_CGROUP_ROOT"
+              echo "ENABLED_TASK_CONTROLLERS=$(cat "$DARKFINMO_OS_CGROUP_ROOT/cgroup.subtree_control")"
+              DARKFINMO_REQUIRE_OS_SANDBOX=1 DARKFINMO_SANDBOX_TEST_DIAGNOSTICS=1 \
+                node --test scripts/entity-core-scheduler-os-sandbox.test.mjs
+            '
