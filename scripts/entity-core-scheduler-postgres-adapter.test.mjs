@@ -740,7 +740,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       const authorizationPurposes = [];
       const result = await runOneEntityCoreScheduledWorkItem({
         adapter,
-        workerId: "postgres-manual-runner-test",
+        workerCredential: "postgres-manual-runner-test",
         leaseDurationMs: 60_000,
         now: () => NOW,
         monotonicNow: () => { monotonic += 5; return monotonic; },
@@ -811,7 +811,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       taskB = command.envelope;
       await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
       const claim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "scheduler-worker-cancel-test",
+        ...claimIdentity("scheduler-worker-cancel-test"),
         now: NOW,
         leaseDurationMs: 60_000,
         expectedControlEpoch: 0,
