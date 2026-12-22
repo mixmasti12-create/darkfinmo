@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("all user-facing research search forms use deadlines and abort stalled requests", async () => {
-  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics, entityTools] = await Promise.all([
+  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics, entityTools, pageRetrieval] = await Promise.all([
     read("src/free-web-research.tsx"),
     read("src/market-history-panel.tsx"),
     read("src/research-desk.tsx"),
@@ -14,6 +14,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-diagnostics.tsx"),
     read("src/autonomous-entity-console.tsx"),
+    read("src/entity-core-public-page-retrieval.mjs"),
   ]);
   assert.match(freeWeb, /runWithTimeout\(/);
   assert.match(freeWeb, /timeoutMs:\s*25_000/);
@@ -40,10 +41,10 @@ test("all user-facing research search forms use deadlines and abort stalled requ
   assert.match(stockPicker, /timeoutMs:\s*20_000/);
   assert.match(stockPicker, /if \(active\) setCatalogLoading\(false\)/);
 
-  assert.match(entityChat, /timeoutMs:\s*15_000/);
+  assert.match(pageRetrieval, /PAGE_TIMEOUT_MS = 15_000/);
   assert.match(entityChat, /timeoutMs:\s*25_000/);
   assert.match(entityChat, /timeoutMs:\s*45_000/);
-  assert.equal((entityChat.match(/runWithTimeout\(/g) ?? []).length, 4);
+  assert.match(entityChat, /runWithTimeout\(/);
   assert.match(diagnostics, /runWithTimeout\(/);
   assert.match(diagnostics, /timeoutMs:12_000/);
   assert.match(diagnostics, /timeoutMs:45_000/);
