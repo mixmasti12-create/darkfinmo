@@ -170,3 +170,68 @@ test("inference interruption terminates the worker even when WebLLM disposal thr
   assert.equal(kernel.getStatus().loaded, false, "the shared kernel must clear its loaded state");
   assert.equal(kernel.getStatus().loading, false);
 });
+
+
+test("cancelling an inference request queued behind another task does not stop the active worker", async () => {
+  const kernel = new BrowserModelKernel();
+  let inferenceCalls = 0;
+  let finishActiveInference;
+  let workerTerminated = false;
+  const engine = {
+    chat: {
+      completions: {
+        create: async () => {
+          inferenceCalls += 1;
+          return new Promise((resolve) => {
+            finishActiveInference = () => resolve({
+              choices: [{ message: { content: "{\\"answer\\":\\"active result\\"}" } }],
+            });
+          });
+        },
+      },
+    },
+    unload: async () => {},
+    interruptGenerate() {},
+    dispose() {},
+  };
+  const worker = {
+    terminate() {
+      workerTerminated = true;
+    },
+  };
+  kernel.engine = engine;
+  kernel.worker = worker;
+  kernel.status = { ...kernel.getStatus(), loaded: true, modelId: DEFAULT_SHARED_BROWSER_MODEL_ID };
+
+  const messages = [{ role: "user", content: "Run the active request." }];
+  const active = kernel.generate(messages, {
+    temperature: 0,
+    maxTokens: 32,
+    system: "entity-core",
+  });
+
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(inferenceCalls, 1, "the first inference must own the serialized worker");
+
+    const queuedController = new AbortController();
+    const queued = kernel.generate(messages, {
+      temperature: 0,
+      maxTokens: 32,
+      system: "entity-core",
+      signal: queuedController.signal,
+    });
+    queuedController.abort(new Error("The queued task was cancelled."));
+
+    finishActiveInference();
+    const activeResult = await active;
+    await assert.rejects(queued, (error) => error?.name === "AbortError");
+
+    assert.equal(activeResult.content, "{\\"answer\\":\\"active result\\"}");
+    assert.equal(inferenceCalls, 1, "a cancelled queued task must never reach the model worker");
+    assert.equal(workerTerminated, false, "cancelling a queued task must not terminate the active task's worker");
+    assert.equal(kernel.getStatus().loaded, true, "the active task must leave the shared model loaded");
+  } finally {
+    await kernel.unload().catch(() => undefined);
+  }
+});
