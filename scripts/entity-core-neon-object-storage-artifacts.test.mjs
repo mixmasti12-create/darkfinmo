@@ -296,6 +296,7 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [valid, { ...valid, content: "different", bytes: 9, sha256: sha256(Buffer.from("different")) }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [artifact("bad.txt", "text/plain", "\uD800")] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [artifact("bad.json", "application/json", "{not-json")] },
+    { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [artifact("oversized.md", "text/markdown", "x".repeat(2 * 1024 * 1024))] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: new Array(11).fill(valid) },
   ];
   for (const request of invalidRequests) {
