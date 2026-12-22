@@ -7,6 +7,7 @@ DO $role$
 DECLARE
   v_service_role oid;
   v_service_role_is_superuser boolean;
+  v_service_role_is_replication boolean;
   v_neondb_owner oid;
 BEGIN
   -- PostgreSQL role attributes such as CREATEROLE and BYPASSRLS are not
@@ -22,8 +23,8 @@ BEGIN
       NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
   END IF;
 
-  SELECT oid, rolsuper
-    INTO v_service_role, v_service_role_is_superuser
+  SELECT oid, rolsuper, rolreplication
+    INTO v_service_role, v_service_role_is_superuser, v_service_role_is_replication
     FROM pg_roles
    WHERE rolname = 'darkfinmo_entity_core_scheduler_service';
   IF v_service_role IS NULL THEN
@@ -31,6 +32,9 @@ BEGIN
   END IF;
   IF v_service_role_is_superuser THEN
     RAISE EXCEPTION 'The existing Entity Core scheduler service role is SUPERUSER. Neon project roles cannot demote PostgreSQL SUPERUSER roles; replace the role before applying migration 0024.';
+  END IF;
+  IF v_service_role_is_replication THEN
+    RAISE EXCEPTION 'The existing Entity Core scheduler service role has REPLICATION. Managed project roles cannot safely downgrade this role; replace it before applying migration 0024.';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_auth_members
@@ -43,7 +47,7 @@ BEGIN
   -- SUPERUSER attribute to database superusers. New roles default to it off;
   -- an existing SUPERUSER role is rejected above rather than silently reused.
   ALTER ROLE darkfinmo_entity_core_scheduler_service
-    NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT;
+    NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT PASSWORD NULL;
 
   SELECT oid INTO v_neondb_owner
     FROM pg_roles
