@@ -148,8 +148,10 @@ test("owning-task cancellation terminates the active browser worker and requires
 
     postMessage(message) {
       this.posted.push(message);
-      if (message.kind === "chatCompletionNonStreaming") this.onInferenceStarted?.();
-      if (message.type === "darkfinmo-browser-model-load" || message.kind === "unload") {
+      if (message.kind === "chatCompletionNonStreaming"
+        || message.kind === "completionStreamNextChunk") this.onInferenceStarted?.();
+      if (message.kind === "chatCompletionStreamInit"
+        || message.type === "darkfinmo-browser-model-load" || message.kind === "unload") {
         queueMicrotask(() => this.dispatch("message", {
           data: { kind: "return", uuid: message.uuid, content: null },
         }));
@@ -202,7 +204,30 @@ test("owning-task cancellation terminates the active browser worker and requires
     await kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
     assert.equal(FakeWorker.instances.length, 2, "recovery requires a newly created worker");
     assert.equal(kernel.getStatus().loaded, true, "an explicit reload must restore the local model");
-    assert.equal(FakeWorker.instances[1].terminated, false);
+    const streamingWorker = FakeWorker.instances[1];
+    assert.equal(streamingWorker.terminated, false);
+
+    const streamStarted = new Promise((resolve) => {
+      streamingWorker.onInferenceStarted = resolve;
+    });
+    const streamController = new AbortController();
+    const streamingGeneration = kernel.generateStreaming(messages, {
+      temperature: 0.2,
+      maxTokens: 64,
+      system: "entity-core",
+      signal: streamController.signal,
+    }, () => undefined);
+
+    await streamStarted;
+    streamController.abort();
+    await assert.rejects(streamingGeneration, (error) => error?.name === "AbortError");
+    assert.ok(streamingWorker.posted.some((message) => message.kind === "interruptGenerate"),
+      "stream cancellation must interrupt the active WebLLM generation");
+    assert.equal(streamingWorker.terminated, true,
+      "stream cancellation must hard-stop the same dedicated worker");
+    assert.equal(kernel.getStatus().loaded, false,
+      "stream cancellation must invalidate the loaded model and require reload");
+
     await kernel.unload();
     assert.equal(kernel.getStatus().loaded, false);
   } finally {
