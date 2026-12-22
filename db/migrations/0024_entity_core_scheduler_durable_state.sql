@@ -6,6 +6,7 @@ BEGIN;
 DO $role$
 DECLARE
   v_service_role oid;
+  v_service_role_is_superuser boolean;
   v_neondb_owner oid;
 BEGIN
   -- PostgreSQL role attributes such as CREATEROLE and BYPASSRLS are not
@@ -22,16 +23,13 @@ BEGIN
   END IF;
 
   SELECT oid, rolsuper
-    INTO v_service_role, v_neondb_owner
+    INTO v_service_role, v_service_role_is_superuser
     FROM pg_roles
    WHERE rolname = 'darkfinmo_entity_core_scheduler_service';
   IF v_service_role IS NULL THEN
     RAISE EXCEPTION 'Entity Core scheduler service role could not be created.';
   END IF;
-  IF EXISTS (
-    SELECT 1 FROM pg_roles
-     WHERE oid = v_service_role AND rolsuper
-  ) THEN
+  IF v_service_role_is_superuser THEN
     RAISE EXCEPTION 'The existing Entity Core scheduler service role is SUPERUSER. Neon project roles cannot demote PostgreSQL SUPERUSER roles; replace the role before applying migration 0024.';
   END IF;
   IF EXISTS (
