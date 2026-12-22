@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
   CONSTRAINT entity_core_scheduler_task_state_supervisor_check
     CHECK (supervisor_agent_id = 'commander'),
   CONSTRAINT entity_core_scheduler_task_state_reviewer_check
-    CHECK ((requires_risk_review AND reviewer_agent_id = 'risk-auditor')
+    CHECK ((requires_risk_review AND reviewer_agent_id = 'risk-auditor'
+        AND agent_id <> reviewer_agent_id)
       OR (NOT requires_risk_review AND reviewer_agent_id IS NULL)),
   CONSTRAINT entity_core_scheduler_task_state_capabilities_check
     CHECK (jsonb_typeof(capability_ids) = 'array' AND jsonb_array_length(capability_ids) BETWEEN 1 AND 20
