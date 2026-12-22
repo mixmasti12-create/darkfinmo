@@ -19,7 +19,7 @@
 
 PR #787's prior head `f74fced3de527fc887281a94895e46a261e19b26` passed exact-head push `50989424391` and PR `50989431786`. PR bundle validation was read-only and the publisher was skipped. The latest checkpoint refresh advances #787 again, so its new exact head must pass fresh push and PR checks before merge. The old main workflow remains unchanged until #787 is independently reviewed and merged.
 
-Eleven active implementation PRs are #787, #796, #795, #794, #784, #790, #797, #780, #789, #788 and #786. #769 was superseded by #795; #791 by #796; #793 was an exact duplicate of #795; #792 was superseded by #797. All four closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing CI is not approval.
+Ten active implementation PRs are #787, #797, #796, #795, #794, #784, #790, #780, #789 and #786. #769 was superseded by #795; #791 by #796; #793 was an exact duplicate of #795; #792 was superseded by #797. All five superseded/duplicate PRs (#769, #791, #793, #792 and #788) closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing CI is not approval.
 
 The repository rulesets query returned no rulesets, but the connected integration was denied access to the classic branch-protection endpoint (HTTP 403). Classic branch protection and required-check/review enforcement remain unverified.
 
