@@ -488,7 +488,7 @@ async function runOneEntityCoreScheduledWorkItem(input, workerPrincipal) {
     }
     const payloadAuthority = validateAuthorization(permissionDecision, record, "read_task_payload");
     if (!payloadAuthority) {
-      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
+      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"), workerPrincipal);
     }
 
     phase = "payload";
@@ -516,7 +516,7 @@ async function runOneEntityCoreScheduledWorkItem(input, workerPrincipal) {
     }
     const authority = validateAuthorization(executionPermissionDecision, record, "execute_task");
     if (!authority) {
-      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"));
+      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"), workerPrincipal);
     }
 
     phase = "start";
