@@ -403,8 +403,14 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(checkpoint.record.checkpointVersion, 1);
       assert.equal(checkpoint.record.checkpointDigest, DIGEST);
 
+      const targetEvidenceRefs = [...new Set([
+        ...checkpoint.record.evidenceRefs,
+        "evidence://source-1",
+        "evidence://risk-review-1",
+      ])];
       const reviewTask = await runRiskAuditorTask(
         adapter, taskA, DIGEST, "postgres-risk-auditor-direct-review",
+        { evidenceRefs: targetEvidenceRefs },
       );
       const completionFence = {
         ownerId: OWNER, taskId: taskA.taskId,
@@ -426,7 +432,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
           fence: completionFence,
           deliverableDigest: DIGEST,
-          evidenceRefs: ["evidence://source-1"],
+          evidenceRefs: targetEvidenceRefs,
           requiresRiskReview: true,
           riskReviewReceipt: {
             status: "passed", reviewerAgentId: "risk-auditor",
@@ -438,7 +444,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
 
       const downgradedPrivacyReview = await runRiskAuditorTask(
-        adapter, taskA, DIGEST, "postgres-risk-auditor-lower-privacy", "public",
+        adapter, taskA, DIGEST, "postgres-risk-auditor-lower-privacy",
+        { privacyClass: "public", evidenceRefs: targetEvidenceRefs },
       );
       const downgradedPrivacyEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
@@ -459,7 +466,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
 
       const sameWorkerReview = await runRiskAuditorTask(
-        adapter, taskA, DIGEST, "postgres-test-worker",
+        adapter, taskA, DIGEST, "postgres-test-worker", { evidenceRefs: targetEvidenceRefs },
       );
       const sameWorkerCompletionEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
@@ -495,6 +502,28 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
           event: mismatchedDigestEvent,
         })),
         /does not bind the exact target task and deliverable digest/,
+      );
+
+      const incompleteEvidenceReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-incomplete-evidence",
+        { evidenceRefs: targetEvidenceRefs.slice(1) },
+      );
+      const incompleteEvidenceEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewTaskId: incompleteEvidenceReview.taskId,
+          event: incompleteEvidenceEvent,
+        })),
+        /Risk review task payload does not bind the exact source evidence references/,
       );
 
       const completionEvent = {
