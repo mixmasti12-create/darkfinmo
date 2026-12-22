@@ -193,6 +193,9 @@ function validateOptions(options) {
   if (typeof options.bucket !== "string" || !BUCKET_PATTERN.test(options.bucket)) {
     fail("invalid_configuration", "A valid private object storage bucket name is required.");
   }
+  if (options.bucketAccessLevel !== "private") {
+    fail("invalid_configuration", "The configured artifact bucket must be explicitly declared private.");
+  }
   return Object.freeze({
     client: options.client,
     bucket: options.bucket,
