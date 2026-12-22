@@ -1,4 +1,10 @@
-undefined# Entity Core Intelligence Platform — Execution Plan
+> **Plan supersession notice — 22 December 2026:** Use [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) as the governing architecture and acceptance record. The entire pre-existing roadmap P0–P10 must be completed first: current chat/search and scheduler work, provider-independent research, Entity Core orchestration/BCL, dynamic specialist factory, six-employee real-work acceptance, existing local-first/browser model path and deterministic capabilities, Evolution, reliability/security/recovery, finance and non-finance proving, and final owner verification. The new backend-first Model Centre is a later P11 initiative; provider cutover is P12. Browser WebLLM remains the current path while its reliability work completes. No backend migration may displace unfinished prior roadmap work.
+
+**Verified baseline at plan reconciliation:** GitHub `main` `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render is live on that exact SHA via `dep-dckru6s9v7es739ju7n0`. This is a dated checkpoint; reverify live source before every continuation.
+
+---
+
+# Entity Core Intelligence Platform — Execution Plan
 
 ## Verified continuation update — 21 December 2026 (post-PR #778)
 
