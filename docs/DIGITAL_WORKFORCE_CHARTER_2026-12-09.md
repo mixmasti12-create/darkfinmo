@@ -1,3 +1,17 @@
+## Backend-first Model Centre addendum — 22 December 2026
+
+This addendum extends Section 2 (Architecture that must be preserved) and supersedes earlier provider-priority wording where it describes browser-local WebLLM as the default long-term inference path. The permanent architecture remains one website, Entity Core central command, Universal Agent Runtime, Business Capability Layer, six stable employees, bounded temporary specialists and separate Node Agent OS, Browser Agent OS and Entity Core stores/private-memory boundaries.
+
+**Model Centre direction:** make backend-managed local/open model inference the primary target. The backend Model Centre owns approved model registry, pinned artifact lifecycle and integrity, explicit load/unload, runtime health, inference queues, context/token/resource budgets, cancellation and model attestation. Entity Core and Universal Agent Runtime invoke it through one permission-checked provider-neutral contract. Each call remains bound to the exact account, employee, task, run, step, provider and model.
+
+The existing Render Free website service remains the web/control plane; it must not host large model weights or substantial inference. The backend model runtime requires a separately resource-qualified private host and authenticated least-privilege connectivity. Existing Node Agent OS Ollama/llama.cpp loopback support is the implementation starting point, not proof that private remote connectivity or a production backend has been commissioned. Do not weaken loopback restrictions or expose an unauthenticated public model endpoint.
+
+Browser WebLLM is retained as an explicitly selected optional transition provider until the backend path passes real-host, privacy, resource, cancellation, multi-role, browser and owner acceptance. Do not remove the browser implementation prematurely. The optional phone-local provider remains an edge option, not a requirement for the website. No silent provider switching, paid/cloud fallback, surprise spend or transfer of private employee memory to the model host is permitted.
+
+The [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) is the governing execution and acceptance order. This addendum changes model hosting priority only; it does not weaken any role separation, kindness/equal-dignity principle, owner approval, Risk independence, free-first, no-trading, least-privilege or staged commissioning requirement.
+
+---
+
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
