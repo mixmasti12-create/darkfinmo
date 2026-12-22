@@ -13,6 +13,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
+import {
   ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
   withEntityCoreSchedulerDurableTransaction,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
@@ -541,6 +545,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
     const output = validateExecutionResult(execution, record);
     const completionEvidenceRefs = Object.freeze([...new Set([
+      ...record.evidenceRefs,
       ...output.evidenceRefs,
       payloadAuthority.evidenceRef,
       authority.evidenceRef,
@@ -550,6 +555,12 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
     if (record.requiresRiskReview) {
       if (!riskReview) fail("risk_review_unavailable", "Required independent Risk Auditor task service is unavailable.");
       phase = "risk_review";
+      const reviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+        reviewedTaskId: record.taskId,
+        reviewedDeliverableDigest: output.deliverableDigest,
+        evidenceRefs: completionEvidenceRefs,
+      });
+      const reviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(reviewPayload);
       const reviewed = await awaitWithAbort(riskReview(Object.freeze({
         ownerId: record.ownerId,
         taskId: record.taskId,
@@ -564,6 +575,8 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
         reviewerAgentId: "risk-auditor",
         deliverableDigest: output.deliverableDigest,
         evidenceRefs: completionEvidenceRefs,
+        reviewPayload,
+        reviewPayloadDigest,
         signal,
       })), signal);
       riskReviewTaskId = validateRiskReviewTaskReference(reviewed, record);
