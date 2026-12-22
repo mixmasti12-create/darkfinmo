@@ -10779,7 +10779,7 @@ export function EntityCoreChat() {
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
               <div className="entity-chat-avatar">D</div>
               <div className="entity-chat-message-body">
-                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Generating locally…</small></div>
+                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Working on your request…</small></div>
                 <p>{streamingText}</p>
               </div>
             </article>
