@@ -119,6 +119,8 @@ test("browser-model kernel interrupts its dedicated worker on owning-task cancel
 test("Entity Core binds Data Scout and Quant Strategist model synthesis to task cancellation and identity", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.ok((chat.match(/signal: input\.signal/g) ?? []).length >= 2);
+  assert.ok((chat.match(/if \(input\.signal\?\.aborted\) throw caught;/g) ?? []).length >= 2,
+    "specialist synthesis handlers must preserve cancellation instead of converting it to model failure");
   assert.ok((chat.match(/sourceTaskId: input\.task\.taskId/g) ?? []).length >= 2);
   assert.ok((chat.match(/sourceStepId: input\.step\.stepId/g) ?? []).length >= 2);
   assert.ok((chat.match(/sourceExecutionRunId: input\.task\.executionRunId/g) ?? []).length >= 2);
