@@ -42,6 +42,15 @@ const searchPayload = {
 };
 
 await page.route("**/api/v1/research/search**", async (route) => {
+  const interceptedQuery = new URL(route.request().url()).searchParams.get("q");
+  if (interceptedQuery !== "Free Web Research cancellation regression") {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...searchPayload, query: interceptedQuery ?? "", resultCount: 0, results: [] }),
+    });
+    return;
+  }
   searchCalls += 1;
   if (searchCalls === 1) {
     resolveFirstSearchStarted();
@@ -106,7 +115,10 @@ try {
   await page.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
   await page.getByRole("button", { name: "Stop public web search" }).click();
-  await page.getByText("Search stopped. No partial results were added.", { exact: true }).waitFor({ state: "visible" });
+  await page.locator(".free-web-search-form button[type='submit']").waitFor({ state: "visible" });
+  const searchNoticeAfterStop = await page.locator(".free-web-research .free-web-status").first().innerText();
+  assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.",
+    "the stop handler must update the visible Free Web Research status");
 
   // Release the held response only after cancellation has reached the UI.
   releaseFirstSearchResponse();
