@@ -1,3 +1,13 @@
+## Master-plan alignment update — 22 December 2026
+
+The governing architecture, execution phases and acceptance criteria are now consolidated in [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). Preserve the existing single-website Entity Core, Universal Agent Runtime, Business Capability Layer, six permanent employees, bounded dynamic specialists, and separate Node Agent OS, Browser Agent OS and Entity Core task/evidence/private-memory stores.
+
+**Model Centre redesign:** backend-managed local/open inference is the target primary provider. Keep the existing Render Free web service as the control plane; do not place large model weights or substantial inference in it. Extend Node Agent OS's Ollama/llama.cpp support behind an authenticated private backend boundary and qualify the host, artifact lifecycle, model loading, resource limits, queues, cancellation, attestation and owner-facing status. Browser WebLLM remains an explicit optional transition provider until backend acceptance passes. No silent paid/cloud fallback, no public unauthenticated model endpoint and no premature removal of the current browser path.
+
+**Verified baseline:** GitHub main `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render is live on the exact SHA via `dep-dckru6s9v7es739ju7n0`. Reconcile the rest of this historical checkpoint against the current plan and live source before using older branch hashes or completion claims.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
