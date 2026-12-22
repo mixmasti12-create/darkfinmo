@@ -1,29 +1,29 @@
 # Entity Core Intelligence Platform — Execution Plan
 
-## Verified continuation update — 22 December 2026 (fresh main, production and parallel-workstream audit)
+## Verified continuation update — 22 December 2026 (fresh main and exact-head workstream audit)
 
-**Main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`; main CI, mirror and CircleCI passed. Last verified Render deployment `dep-dckru6s9v7es739ju7n0` ran this SHA. Current Render recheck requires owner confirmation of the listed `My Workspace`, since no workspace is selected.
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`; main CI, GitLab mirror and CircleCI passed. Last verified Render deployment `dep-dckru6s9v7es739ju7n0` ran this SHA. A fresh Render read awaits owner selection of the only listed workspace, `My Workspace`, because no workspace is selected.
 
-### Priority and exact-head implementation status
+### Priority and implementation status
 
-- **P0/P1 — Entity Core chat and public research:** answer-first retrieval path and bounded source handling are in main. #792's lexical coverage guard and #789's bounded page fan-out passed exact-head checks; search leads remain discovery evidence, not verified facts.
-- **P2/P3 — governed runtime and dynamic specialists:** Entity Core, Universal Agent Runtime, Business Capability Layer and bounded specialist contracts are present. Keep one website, role-bound workspaces, permission checks and the owner approval boundary.
+- **P0/P1 — chat answer/result path and public research:** answer-first chat retrieval and bounded source handling are in main. #792's lexical relevance guard and #789's bounded public-page fan-out passed exact-head checks; search leads remain discovery evidence, not verified facts.
+- **P2/P3 — governed runtime and dynamic specialists:** Entity Core, Universal Agent Runtime, Business Capability Layer and bounded specialist workflows remain within the single DarkFinMo website, with role-bound workspaces, permissions and evidence.
 - **P4 — six employees:** role identities and selected workflows have automated acceptance; all six are not yet accepted as independently operational on real owner tasks.
-- **P5 — local-first models:** WebGPU loading and artifact attestation are present. #790 passed latest exact-head CI for task-driven inference cancellation. #794 adds a visible owner stop for model loading; push/PR CI and browser regression passed, but owner acceptance and independent review are still open. The shared WebLLM worker means stopping one load affects both Entity Core and Browser Agent OS in that browser session.
+- **P5 — local-first models:** browser-local WebGPU loading and artifact attestation exist. #790 passed exact-head task-driven inference cancellation checks. #794's owner-visible model-load stop action passed push/PR CI, full tests and browser regression; owner acceptance and independent review remain outstanding. The shared WebLLM worker means stopping the load affects Entity Core and Browser Agent OS in the same browser session.
 - **P6 — Evolution:** remains advisory and owner-triggered. No measured improvement from settled real owner outcomes or self-authorized production change is claimed.
-- **P7 — persistence, security and recovery:** #784 S2 PostgreSQL adapter passed exact-head general and disposable PostgreSQL 18 conformance; #795 S4 recovery assessment passed unit, PR and PostgreSQL read-only conformance. #796's latest head restores the top-level `controlEpoch` projection after a failed prior-head conformance assertion; latest PR PostgreSQL 18 conformance passed, while general/browser jobs were still in progress. This remains proposed code, not production Neon acceptance or a commissioned worker.
-- **P8 — finance-first proving and real-world adaptation:** finance is the first proving domain, not the product boundary. Non-finance owner-work acceptance, production host-loss recovery, settled Quant cohorts, Evolution outcome measurement and free-tier budget/stop evidence remain open.
-- **P9 — final owner verification:** deliberately last; do not require sign-in during source-side engineering and automated acceptance.
+- **P7 — persistence, security and recovery:** #784 S2 PostgreSQL adapter passed exact-head CI and disposable PostgreSQL 18 conformance. #795 S4 recovery assessment passed push, PR and PostgreSQL read-only conformance. #796's rebased Risk Auditor provenance change passed latest push general, browser, PR general and PostgreSQL 18 PR conformance after restoring the missing top-level `controlEpoch` projection. These are proposals, not production database acceptance or commissioned workers.
+- **P8 — finance-first proving and real-world adaptation:** finance remains the first proving domain, not the product boundary. Non-finance owner-work acceptance, production host-loss recovery, settled Quant cohorts, Evolution outcome measurement and free-tier budget/stop evidence remain open.
+- **P9 — final owner verification:** deliberately last; do not require sign-in during source-side engineering or automated acceptance.
 
-### Publisher safety and current dependencies
+### Publisher safety, dependencies and governance
 
-PR #787 head `f74fced3de527fc887281a94895e46a261e19b26` passed exact-head push CI `50989424391` and PR CI `50989431786`. PR bundle validation passed with read-only permissions; the write-capable publisher was skipped on both non-main events. The old main workflow remains active until #787 receives independent review and is merged.
+PR #787's prior head `f74fced3de527fc887281a94895e46a261e19b26` passed exact-head push `50989424391` and PR `50989431786`. PR bundle validation was read-only and the publisher was skipped. The latest checkpoint refresh advances #787 again, so its new exact head must pass fresh push and PR checks before merge. The old main workflow remains unchanged until #787 is independently reviewed and merged.
 
-Eleven active implementation PRs are #787, #796, #795, #794, #784, #790, #792, #780, #789, #788 and #786. #769 was superseded by #795; #791 by rebased successor #796; #793 was an exact duplicate of #795. All three closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing checks are not approval.
+Eleven active implementation PRs are #787, #796, #795, #794, #784, #790, #792, #780, #789, #788 and #786. #769 was superseded by #795; #791 by #796; #793 was an exact duplicate of #795. All three closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing CI is not approval.
 
-The repository rulesets query returned no rulesets, but the connected integration was denied access to the classic branch-protection endpoint (HTTP 403). Classic protection and required-check/review enforcement remain unverified.
+The repository rulesets query returned no rulesets, but the connected integration was denied access to the classic branch-protection endpoint (HTTP 403). Classic branch protection and required-check/review enforcement remain unverified.
 
-No production Neon migration, private object-bucket commissioning, scheduler worker, queue poller, recurring timer, hosted task execution, real-money or paper trading, or L3/L4 autonomy was activated. Keep Node Agent OS, Browser Agent OS and Entity Core stores and permissions separate. The owner remains final authority.
+No production Neon migration, private artifact bucket commissioning, scheduler worker, queue poller, recurring timer, hosted task execution, real-money or paper trading, or L3/L4 autonomy was activated. Keep Node Agent OS, Browser Agent OS and Entity Core stores and permissions separate. The owner remains final authority.
 
 Older checkpoint text below this update is retained as dated history and must not override the verified current state above.
 
