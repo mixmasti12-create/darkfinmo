@@ -4,6 +4,10 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE anonymous NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE neondb_owner LOGIN SUPERUSER PASSWORD 'scheduler-test-owner-only';
+-- Deliberately simulate a pre-existing, misconfigured service-role name.
+-- Migration 0024 must downgrade it before the adapter can SET LOCAL ROLE.
+CREATE ROLE darkfinmo_entity_core_scheduler_service
+  LOGIN SUPERUSER CREATEDB CREATEROLE BYPASSRLS INHERIT;
 
 CREATE SCHEMA neon_auth;
 CREATE TABLE neon_auth."user" (
