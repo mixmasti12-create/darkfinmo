@@ -19,7 +19,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
   assert.match(freeWeb, /runWithTimeout\(/);
   assert.match(freeWeb, /timeoutMs:\s*25_000/);
   assert.match(freeWeb, /timeoutMs:\s*30_000/);
-  assert.match(freeWeb, /onTimeout:\s*\(\)\s*=>\s*controller\.abort\(\)/);
+  assert.match(freeWeb, /onTimeout:\s*\(\)\s*=>\s*(?:request\.)?controller\.abort\(\)/);
 
   assert.match(markets, /runWithTimeout\(/);
   assert.match(markets, /timeoutMs:\s*45_000/);
