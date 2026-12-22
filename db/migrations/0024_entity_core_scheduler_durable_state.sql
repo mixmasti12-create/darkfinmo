@@ -164,7 +164,7765 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
           AND risk_review_receipt->>'reviewedTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
           AND risk_review_receipt->>'reviewedTaskId' <> task_id::text
           AND risk_review_receipt ? 'reviewedDeliverableDigest'
-          AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND jsonb_typeof(risk_review_receipt->'reviewedDeliverableDigest') = 'string'
+          AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'deliverableDigest') = 'string'
+          AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+          AND risk_review_receipt->>'riskReviewTaskId' <> task_id::text
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'reviewTaskDeliverableDigest') = 'string'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+          OR
+          (agent_id <> 'risk-auditor'
+            AND risk_review_receipt ? 'taskId'
+            AND risk_review_receipt->>'taskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
+            AND risk_review_receipt ? 'riskReviewTaskId'
+            AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+)
+        ))),
+  CONSTRAINT entity_core_scheduler_task_state_deliverable_check
+    CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_task_state_terminal_check
+    CHECK ((scheduler_status IN ('completed','failed','cancelled','expired') AND terminal_at IS NOT NULL)
+      OR (scheduler_status NOT IN ('completed','failed','cancelled','expired') AND terminal_at IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_reason_check
+    CHECK (reason_code IS NULL OR (length(reason_code) BETWEEN 1 AND 80 AND reason_code ~ '^[a-z0-9_:-]+$'))
+);
+
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_queue_idx
+  ON public.entity_core_scheduler_task_state
+    (user_id, scheduler_status, not_before_at, priority DESC, queued_at, task_id);
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_lease_idx
+  ON public.entity_core_scheduler_task_state (user_id, lease_expires_at)
+  WHERE lease_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
+  ON public.entity_core_scheduler_task_state (user_id, deadline_at)
+  WHERE scheduler_status NOT IN ('completed','failed','cancelled','expired');
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
+  user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  paused boolean NOT NULL DEFAULT false,
+  stopped boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
+);
+
+CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
+  event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  control_epoch bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  event_type text NOT NULL,
+  paused boolean NOT NULL,
+  stopped boolean NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  payload_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
+  CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
+  CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
+  CONSTRAINT entity_core_scheduler_control_events_stopped_check CHECK (NOT stopped OR paused)
+);
+
+ALTER TABLE public.entity_core_scheduler_task_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_controls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_scheduler_control_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entity_core_task_checkpoints ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE public.entity_core_scheduler_task_state,
+  public.entity_core_scheduler_controls, public.entity_core_scheduler_control_events
+  FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_task_state
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_scheduler_controls
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_scheduler_control_events
+  TO darkfinmo_entity_core_scheduler_service;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.entity_core_tasks
+  TO darkfinmo_entity_core_scheduler_service;
+GRANT SELECT, INSERT ON TABLE public.entity_core_task_events, public.entity_core_task_checkpoints
+  TO darkfinmo_entity_core_scheduler_service;
+
+DROP POLICY IF EXISTS entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state;
+CREATE POLICY entity_core_scheduler_task_state_owner_service ON public.entity_core_scheduler_task_state
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls;
+CREATE POLICY entity_core_scheduler_controls_owner_service ON public.entity_core_scheduler_controls
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events;
+CREATE POLICY entity_core_scheduler_control_events_owner_service ON public.entity_core_scheduler_control_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_scheduler_control_events_owner_service_insert ON public.entity_core_scheduler_control_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks;
+CREATE POLICY entity_core_tasks_owner_scheduler_service ON public.entity_core_tasks
+  FOR ALL TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id)
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events;
+CREATE POLICY entity_core_task_events_owner_scheduler_service ON public.entity_core_task_events
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_events_owner_scheduler_service_insert ON public.entity_core_task_events
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+DROP POLICY IF EXISTS entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints;
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service ON public.entity_core_task_checkpoints
+  FOR SELECT TO darkfinmo_entity_core_scheduler_service
+  USING ((SELECT public.current_user_id()) = user_id);
+CREATE POLICY entity_core_task_checkpoints_owner_scheduler_service_insert ON public.entity_core_task_checkpoints
+  FOR INSERT TO darkfinmo_entity_core_scheduler_service
+  WITH CHECK ((SELECT public.current_user_id()) = user_id);
+
+COMMIT;
+
         )
         OR
         (
