@@ -6,7 +6,7 @@
 
 ### Current direction
 
-The backend-first Model Centre is the approved future architecture, but its implementation is deferred. Finish current in-flight work first: #798 clean CI/release-safety parent; #799 chat/search quality; #800 existing browser-model cancellation; #801 durable PostgreSQL scheduler; #803 storage and #805 persisted Risk provenance; #806 S4 recovery assessment; and #807 clean S2-S4 Linux sandbox successor. Complete dependencies, independent reviews, exact-head checks, safe merges, post-merge tests and Render deployment verification before starting backend Model Centre implementation. #807 supersedes the older draft #780 after exact-head validation and review. Do not remove Browser WebLLM or start provider migration prematurely.
+The backend-first Model Centre is the approved future architecture, but its implementation is deferred until **all pre-existing roadmap milestones P0–P10** are accepted. First finish the current in-flight PR chain: #798, #799, #800, #801, #803, #805, #806 and #807 with exact-head checks, independent reviews, safe merge order, post-merge tests and Render deployment verification. Then complete the prior roadmap's public research, Entity Core orchestration/BCL, dynamic specialists, six-employee real-work acceptance, current local-first model/deterministic capability, Evolution, reliability/security/recovery, finance/non-finance proving and existing final owner verification. Only then begin backend Model Centre implementation; provider cutover follows a separate backend/host/owner acceptance. #807 supersedes #780 after its exact-head validation and review. Do not remove Browser WebLLM or start provider migration prematurely.
 
 ### Current open implementation dependency chain
 
