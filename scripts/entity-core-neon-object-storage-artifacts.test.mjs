@@ -26,7 +26,15 @@ function makeHarness(options = {}) {
   const calls = [];
   let putCount = 0;
   let getCount = 0;
-  const streamMetrics = { chunksRead: 0, transformCalls: 0 };
+  const streamMetrics = {
+    chunksRead: 0,
+    transformCalls: 0,
+    stalledReadStarted: false,
+    asyncIteratorReturnCalls: 0,
+    asyncIteratorDestroyCalls: 0,
+    webStreamCancelCalls: 0,
+    webStreamReleaseCalls: 0,
+  };
 
   class PutObjectCommand {
     constructor(input) { this.input = input; }
