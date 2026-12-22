@@ -22,6 +22,7 @@ import { ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA } from "./entity-core-sche
 const SERVICE_ROLE = "darkfinmo_entity_core_scheduler_service";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const AGENT_IDS = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const ACTIVE = new Set(["leased", "running", "checkpointed"]);
 const TERMINAL = new Set(["completed", "failed", "cancelled", "expired"]);
 const CANONICAL_STATUS = Object.freeze({
@@ -141,6 +142,13 @@ function checkEvent(event, ownerId, taskId, sequence, taskVersion, digest) {
     throw fail("invalid_event", "The scheduler event identity, sequence, task version or digest does not match the canonical task.");
   }
   eventType(event.eventType);
+  if ((event.workerKeyId === undefined) !== (event.workerCredentialId === undefined)) {
+    throw fail("invalid_event_identity", "Worker event identity metadata must include both key ID and one-use credential ID.");
+  }
+  if (event.workerKeyId !== undefined) {
+    text(event.workerKeyId, "event.workerKeyId", 120);
+    uuid(event.workerCredentialId, "event.workerCredentialId");
+  }
 }
 function scopeOwner(scope, ownerId) {
   plainObject(scope, "task scope");
@@ -442,7 +450,14 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
   if (!["user", "worker", "system"].includes(actorType) || typeof actorId !== "string" || !actorId.trim() || actorId.length > 160) {
     throw fail("invalid_event_actor", "The canonical scheduler event actor is invalid.");
   }
-  const details = eventDetails(event, nextState, nextVersion, sidecar, eventExtra);
+  if (actorType === "worker" && (typeof event.workerKeyId !== "string" || !event.workerCredentialId)) {
+    throw fail("worker_identity_missing", "Persisted worker events require verified key and one-use credential metadata.");
+  }
+  const workerIdentityDetails = event.workerKeyId ? {
+    workerKeyId: text(event.workerKeyId, "event.workerKeyId", 120),
+    workerCredentialId: uuid(event.workerCredentialId, "event.workerCredentialId"),
+  } : {};
+  const details = eventDetails(event, nextState, nextVersion, sidecar, { ...workerIdentityDetails, ...eventExtra });
   await client.query(
     `INSERT INTO public.entity_core_task_events
       (event_id,task_id,user_id,sequence,idempotency_key,event_type,from_status,to_status,
@@ -740,6 +755,15 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(workerId)) {
           throw fail("invalid_worker_id", "workerId must be a bounded opaque identifier, not free-form text.");
         }
+        const authorizedAgentIds = command.authorizedAgentIds;
+        if (!Array.isArray(authorizedAgentIds) || authorizedAgentIds.length < 1
+          || authorizedAgentIds.length > AGENT_IDS.size
+          || new Set(authorizedAgentIds).size !== authorizedAgentIds.length
+          || authorizedAgentIds.some(agentId => typeof agentId !== "string" || !AGENT_IDS.has(agentId))) {
+          throw fail("worker_role_not_authorized", "A claim requires a non-empty verified employee-role allowlist.");
+        }
+        const workerKeyId = text(command.workerKeyId, "workerKeyId", 120);
+        const workerCredentialId = uuid(command.workerCredentialId, "workerCredentialId");
         const nowIso = iso(command.now, "claim time");
         const nowMs = millis(nowIso);
         if (!Number.isSafeInteger(command.leaseDurationMs)
@@ -755,6 +779,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
             WHERE s.user_id=$1
               AND s.deadline_at > $2
               AND s.not_before_at <= $2
+              AND s.agent_id = ANY($4::text[])
               AND s.attempts < s.max_attempts
               AND (
                 s.scheduler_status='queued'
@@ -766,7 +791,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
               s.queued_at ASC, s.task_id ASC
             LIMIT 1
             FOR UPDATE OF s SKIP LOCKED`,
-          [ownerId, nowIso, control.controlEpoch],
+          [ownerId, nowIso, control.controlEpoch, authorizedAgentIds],
         );
         if (!selected.rows[0]) return null;
         const taskId = String(selected.rows[0].task_id).toLowerCase();
@@ -792,6 +817,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           eventType: "task_claimed",
           occurredAt: nowIso,
           payloadDigest: fresh.payload_digest,
+          workerKeyId,
+          workerCredentialId,
         };
         const base = {
           task_id: fresh.task_id, user_id: ownerId, event_sequence: fresh.canonical_event_sequence,
