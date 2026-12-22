@@ -773,6 +773,9 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           receipt = plainObject(command.riskReviewReceipt, "Risk Auditor receipt");
           if (command.requiresRiskReview !== true || receipt.status !== "passed"
             || receipt.reviewerAgentId !== "risk-auditor"
+            || row.reviewer_agent_id !== "risk-auditor"
+            || row.agent_id === row.reviewer_agent_id
+            || receipt.reviewerAgentId !== row.reviewer_agent_id
             || uuid(receipt.taskId, "riskReceipt.taskId") !== taskId
             || receipt.deliverableDigest !== digest
             || !text(receipt.reviewId, "riskReceipt.reviewId", 180)) {
