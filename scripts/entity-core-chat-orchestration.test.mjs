@@ -1290,3 +1290,18 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(brief, /reviewedTaskId === scoutTask\.taskId/);
   assert.match(brief, /dataScoutTask\.status !== "completed" \|\| riskTask\.status !== "completed"/);
 });
+
+
+test("public source page reads are bounded and concurrent so per-page deadlines do not compound", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const start = chat.indexOf("async function retrievePublicResearchPages(");
+  const end = chat.indexOf("async function runPublicResearch(", start);
+  assert.ok(start >= 0 && end > start, "public page retrieval must remain a distinct bounded stage");
+  const retrieval = chat.slice(start, end);
+  assert.match(retrieval, /Promise\.all\(/);
+  assert.match(retrieval, /sources\.slice\(0, MAX_RESEARCH_PAGE_FETCHES\)\.map\(async \(source\) =>/);
+  assert.match(retrieval, /timeoutMs:\s*15_000/);
+  assert.match(retrieval, /onTimeout:\s*\(\) => linkedAbort\.controller\.abort\(\)/);
+  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(chat, /const MAX_RESEARCH_PAGE_FETCHES = 2;/);
+});
