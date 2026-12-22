@@ -293,6 +293,8 @@ export class BrowserModelKernel {
     });
   }
 
+  private interruptInference(engine: SharedEngine): void;
+  private interruptInference(engine: SharedEngine, reason: Error): void;
   private interruptInference(engine: SharedEngine, reason = new Error(MODEL_INFERENCE_TIMEOUT_MESSAGE)): void {
     if (this.engine !== engine) return;
     try { engine.interruptGenerate(); } catch {
