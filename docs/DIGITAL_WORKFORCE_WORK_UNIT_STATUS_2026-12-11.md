@@ -1,3 +1,44 @@
+## Verified integrated status update — 22 December 2026
+
+**Current GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
+**Verified live production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA through `dep-dckru6s9v7es739ju7n0`.  
+**Authoritative execution plan:** [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
+
+### Model Centre work unit
+
+The mainline browser WebLLM path currently performs model download/cache/load/inference inside the browser worker and remains the current default. Node Agent OS already supports local Ollama and llama.cpp through loopback-only origins; its model centre includes model inventory, inference and benchmark plumbing. This is not yet one centrally managed backend service available to the website. The redesigned target is a backend-first Model Centre with approved registry/artifact lifecycle, private authenticated host connectivity, central loading/queues/limits, exact model attestation and per-employee invocation provenance. The current Render Free web service is not the model host. Browser WebLLM stays optional during migration and must not be removed until backend acceptance passes.
+
+### Live PR dependency map
+
+| PR | Work unit | Dependency / disposition |
+|---|---|---|
+| #798 | Clean publisher-safety CI base | Based on current main; independent review and exact-head merge gates |
+| #799 | Search relevance and bounded retrieval | Stacked on #798 |
+| #800 | Browser model-load and task-inference cancellation | Stacked on #798; protects the transition provider |
+| #801 | PostgreSQL durable scheduler adapter (S2) | Stacked on #798 |
+| #803 | Neon object storage | Clean successor to #786; stacked on #801 |
+| #805 | Persisted independent Risk Auditor task provenance | Clean successor to #796; stacked on #801 |
+| #806 | Read-only S4 recovery assessment | Stacked after #803 |
+| #795/#796 | Earlier S4/Risk scheduler proposals | Legacy dependencies; rebase or supersede only after clean successors pass |
+| #780 | Linux scheduler sandbox | Draft, older base; preserve evidence but rebase and complete residual cgroup/seccomp/storage/host/review gates |
+| #476 | Branding artwork change | Stale; do not merge unchanged if it regresses current assets |
+
+No PR in this table is production-enabled. S2 migrations, production storage binding, model-host activation, scheduler workers, pollers, timers, recovery executors and recurring autonomy remain separately gated.
+
+### Current scheduler maturity
+
+- S0/S1 in-memory lifecycle and lease simulator: in main; not durable/cross-process.
+- S2 PostgreSQL durable scheduler: proposed in #801 with disposable PostgreSQL 18 conformance; no production migration or binding.
+- S2 independent reviewer provenance: proposed in #805; caller-provided worker labels still require a server-owned authenticated principal and spoof/replay review.
+- Artifact object storage: proposed in #803; private bucket policy and atomic binding/reconciliation remain required.
+- S4 recovery: #806 is assessment-only and read-only; it does not claim, requeue or execute recovery.
+- S3 isolation: #780 remains draft; test-runner success is not production-host qualification.
+- S5 security/governance and S6 owner commissioning: not accepted.
+
+This current update supersedes conflicting dated status snapshots below. Historical tests remain evidence for their recorded SHAs only.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
