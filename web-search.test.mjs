@@ -555,7 +555,7 @@ test("ranks search results by query relevance before provider agreement", async 
   assert.match(result.warning, /low-relevance.*withheld/i);
 });
 
-test("returns no unrelated search results when every provider lead misses the query", async () => {
+test("retains ambiguous low-relevance results when no provider returns a strong candidate", async () => {
   const service = createFreeWebSearchService({
     sourceAdapters: [{
       id: "single-public-search", name: "Single public search",
@@ -570,9 +570,10 @@ test("returns no unrelated search results when every provider lead misses the qu
   });
 
   const result = await service.search("RBI repo rate policy India");
-  assert.equal(result.resultCount, 0);
-  assert.deepEqual(result.results, []);
-  assert.equal(result.withheldLowRelevanceCount, 1);
-  assert.match(result.warning, /none matched enough/i);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://careers.example/openings");
+  assert.equal(result.withheldLowRelevanceCount, 0);
+  assert.equal(result.retainedLowRelevanceCount, 1);
+  assert.match(result.warning, /no public result met the relevance threshold/i);
 });
 
