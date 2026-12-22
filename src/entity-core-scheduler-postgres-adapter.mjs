@@ -318,8 +318,8 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
         SET status = $3,
             version = $4,
             event_sequence = $5,
-            updated_at = $6,
-            completed_at = CASE WHEN $7 THEN $6 ELSE NULL END,
+            updated_at = $6::timestamptz,
+            completed_at = CASE WHEN $7 THEN $6::timestamptz ELSE NULL END,
             summary = CASE WHEN $7 THEN 'Scheduler task reached a terminal state.' ELSE summary END
       WHERE user_id = $1 AND task_id = $2
       RETURNING version,event_sequence,status`,
@@ -509,13 +509,16 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         if (existing.rows[0]) {
           const record = await readRecord(client, ownerId, String(existing.rows[0].task_id));
           const comparable = { ...record };
-          delete comparable.status; delete comparable.attempts; delete comparable.fencingToken;
-          delete comparable.lease; delete comparable.checkpointRef; delete comparable.checkpointDigest;
-          delete comparable.checkpointVersion; delete comparable.cancellationEpoch;
-          delete comparable.queuedAt; delete comparable.updatedAt; delete comparable.terminalAt;
-          delete comparable.schedulerVersion; delete comparable.eventSequence; delete comparable.evidenceRefs;
-          delete comparable.deliverableDigest; delete comparable.cancelReason;
-          if (stable(comparable) !== stable(envelope)) {
+          const requested = { ...envelope };
+          for (const value of [comparable, requested]) {
+            delete value.status; delete value.attempts; delete value.fencingToken;
+            delete value.lease; delete value.checkpointRef; delete value.checkpointDigest;
+            delete value.checkpointVersion; delete value.cancellationEpoch;
+            delete value.queuedAt; delete value.updatedAt; delete value.terminalAt;
+            delete value.schedulerVersion; delete value.eventSequence; delete value.evidenceRefs;
+            delete value.deliverableDigest; delete value.cancelReason;
+          }
+          if (stable(comparable) !== stable(requested)) {
             throw fail("idempotency_mismatch", "The owner-scoped scheduler idempotency key was reused for different task content.");
           }
           return Object.freeze({ outcome: "applied", record, duplicate: true });
@@ -584,6 +587,9 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
       async claimNextEligibleTask(command) {
         plainObject(command, "claim command");
         const workerId = text(command.workerId, "workerId", 120);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(workerId)) {
+          throw fail("invalid_worker_id", "workerId must be a bounded opaque identifier, not free-form text.");
+        }
         const nowIso = iso(command.now, "claim time");
         const nowMs = millis(nowIso);
         if (!Number.isSafeInteger(command.leaseDurationMs)
