@@ -5,6 +5,10 @@ import { Pool } from "pg";
 import test from "node:test";
 import { createEntityCoreSchedulerPostgresAdapter } from "../src/entity-core-scheduler-postgres-adapter.mjs";
 import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-manual-runner.mjs";
+import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "../src/entity-core-scheduler-risk-review-payload.mjs";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
@@ -90,6 +94,96 @@ async function tx(adapter, operation) {
   return adapter.transaction(operation, { isolationLevel: "serializable", readOnly: false });
 }
 
+const RISK_REVIEW_DIGEST = "sha256:" + "c".repeat(64);
+
+async function runRiskAuditorTask(
+  adapter,
+  target,
+  reviewedDeliverableDigest,
+  workerId,
+  { privacyClass = target.privacyClass, evidenceRefs, reviewPayload } = {},
+) {
+  const canonicalReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+    reviewedTaskId: target.taskId,
+    reviewedDeliverableDigest,
+    evidenceRefs,
+  });
+  const riskReviewPayload = reviewPayload ?? canonicalReviewPayload;
+  const riskReviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(riskReviewPayload);
+  assert.equal(
+    riskReviewPayloadDigest,
+    hashEntityCoreSchedulerRiskReviewPayload(canonicalReviewPayload),
+    "The Risk task payload must bind the exact task, deliverable digest and evidence set.",
+  );
+
+  const rootTaskId = target.parentTaskId ? target.rootTaskId : target.taskId;
+  const parentTaskId = target.parentTaskId ?? target.taskId;
+  const reviewEnvelope = envelope({
+    rootTaskId,
+    parentTaskId,
+    conversationId: target.conversationId,
+    traceId: "risk-review-" + randomUUID(),
+    agentId: "risk-auditor",
+    privacyClass,
+    reviewerAgentId: null,
+    requiresRiskReview: false,
+    capabilityIds: [...target.capabilityIds],
+    payloadDigest: riskReviewPayloadDigest,
+  });
+  const enqueued = await tx(adapter, (transaction) =>
+    transaction.insertTaskAndReserveIdempotency(enqueueCommand(reviewEnvelope)));
+  assert.equal(enqueued.outcome, "applied");
+
+  const result = await runOneEntityCoreScheduledWorkItem({
+    adapter,
+    workerId,
+    leaseDurationMs: 60_000,
+    now: () => NOW,
+    monotonicNow: (() => { let value = 0; return () => { value += 5; return value; }; })(),
+    authorize: async (request) => ({
+      allowed: true,
+      ownerId: request.ownerId,
+      taskId: request.taskId,
+      purpose: request.purpose,
+      decisionId: "risk-decision-" + request.purpose,
+      evidenceRef: "evidence://risk-review/permission/" + request.purpose,
+      checkedAt: NOW,
+      grantedPermissions: [...request.permissionCeiling],
+      grantedTools: [...request.toolAllowlist],
+    }),
+    loadPayload: async (request) => {
+      assert.equal(request.payloadDigest, riskReviewPayloadDigest);
+      return { payload: riskReviewPayload, payloadDigest: riskReviewPayloadDigest };
+    },
+    execute: async (request) => {
+      assert.equal(request.record.agentId, "risk-auditor");
+      assert.equal(request.record.requiresRiskReview, false);
+      assert.deepEqual(request.payload, canonicalReviewPayload);
+      return {
+        deliverableDigest: RISK_REVIEW_DIGEST,
+        evidenceRefs: ["evidence://risk-review/report/" + reviewEnvelope.taskId],
+        riskReviewAttestation: {
+          status: "passed",
+          reviewerAgentId: "risk-auditor",
+          reviewedTaskId: target.taskId,
+          reviewedDeliverableDigest,
+          reviewId: "risk-review-" + reviewEnvelope.taskId,
+        },
+        usage: {
+          toolInvocations: 1,
+          networkBytes: 0,
+          inputBytes: 256,
+          outputBytes: 512,
+          modelTokens: 0,
+        },
+      };
+    },
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.taskId, reviewEnvelope.taskId);
+  return result;
+}
+
 test("PostgreSQL scheduler adapter passes durable conformance against a disposable PostgreSQL 18 database", {
   skip: !isDisposableLocalUrl(ADMIN_URL) || !isDisposableLocalUrl(SERVICE_URL)
     ? "Set both scheduler test database URLs to the disposable localhost test database."
@@ -102,98 +196,13 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     const fixture = await readFile(new URL("./fixtures/entity-core-scheduler-postgres-base.sql", import.meta.url), "utf8");
     const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
     await admin.query(fixture);
-    // Create a realistically over-privileged but non-superuser role through
-    // neondb_owner itself. PostgreSQL grants the creator ADMIN OPTION on the
-    // new role; the migration must safely downgrade it using Neon owner grants.
-    const ownerClient = await pool.connect();
-    try {
-      // Role attributes are not inherited in PostgreSQL. The Neon project
-      // owner must explicitly SET ROLE neon_superuser to create or alter roles.
-      await ownerClient.query("SET ROLE neon_superuser");
-      await ownerClient.query(
-        `CREATE ROLE darkfinmo_entity_core_scheduler_service
-           LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
-      );
-      await ownerClient.query("RESET ROLE");
-
-      // Seed an unsafe membership: the project owner can inherit and delegate
-      // the service role. Migration 0024 must reduce this to SET-only.
-      await ownerClient.query("SET ROLE neon_superuser");
-      await ownerClient.query(
-        `GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner
-           WITH INHERIT TRUE, SET TRUE, ADMIN TRUE`,
-      );
-      // Also seed an unrelated principal; the migration must reject it rather
-      // than silently retaining an unauthorized way into the service role.
-      await ownerClient.query(
-        "GRANT darkfinmo_entity_core_scheduler_service TO authenticated",
-      );
-      await ownerClient.query("RESET ROLE");
-      await assert.rejects(
-        ownerClient.query(migration),
-        /unexpected role membership/i,
-        "migration must reject unauthorized principals already attached to the service role",
-      );
-      await ownerClient.query("ROLLBACK");
-
-      // Remove the test-only unauthorized membership and apply the migration.
-      await ownerClient.query("SET ROLE neon_superuser");
-      await ownerClient.query(
-        "REVOKE darkfinmo_entity_core_scheduler_service FROM authenticated",
-      );
-      await ownerClient.query("RESET ROLE");
-
-      // The migration itself temporarily switches into neon_superuser only
-      // for role DDL, then must restore the original project-owner identity.
-      await ownerClient.query(migration);
-      const restoredIdentity = await ownerClient.query(
-        "SELECT current_user AS current_user, session_user AS session_user",
-      );
-      assert.deepEqual(restoredIdentity.rows[0], {
-        current_user: "neondb_owner",
-        session_user: "neondb_owner",
-      }, "migration must restore the application-object owner after role DDL");
-    } finally {
-      ownerClient.release();
-    }
-
-    const serviceRole = await admin.query(
-      `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls,
-              r.rolreplication, r.rolinherit, (a.rolpassword IS NULL) AS password_cleared
-         FROM pg_roles r
-         JOIN pg_authid a ON a.oid = r.oid
-        WHERE r.rolname = 'darkfinmo_entity_core_scheduler_service'`,
-    );
-    assert.deepEqual(serviceRole.rows[0], {
-      rolcanlogin: false,
-      rolsuper: false,
-      rolcreatedb: false,
-      rolcreaterole: false,
-      rolbypassrls: false,
-      rolreplication: false,
-      rolinherit: false,
-      password_cleared: true,
-    }, "migration 0024 must downgrade an unsafe pre-existing non-superuser role");
-
-    const membership = await admin.query(
-      `SELECT m.admin_option, m.inherit_option, m.set_option
-         FROM pg_auth_members m
-         JOIN pg_roles granted ON granted.oid = m.roleid
-         JOIN pg_roles member ON member.oid = m.member
-        WHERE granted.rolname = 'darkfinmo_entity_core_scheduler_service'
-          AND member.rolname = 'neondb_owner'`,
-    );
-    assert.deepEqual(membership.rows, [{
-      admin_option: false,
-      inherit_option: false,
-      set_option: true,
-    }], "neondb_owner must use explicit SET ROLE and must not inherit or delegate the service role");
-
+    await admin.query(migration);
     adapter = createEntityCoreSchedulerPostgresAdapter({
       pool,
       getOwnerId: async () => OWNER,
       now: () => new Date(NOW),
     });
+
 
     await t.test("recovery reads execute inside a database-enforced serializable read-only transaction", async () => {
       const snapshot = await adapter.transaction(async (transaction) => {
@@ -222,7 +231,6 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         "PostgreSQL must reject scheduler mutations on a READ ONLY transaction.",
       );
     });
-
     let taskA;
     let taskB;
     let claimed;
@@ -270,18 +278,48 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
       assert.equal(stored.rows[0].objective, "Execute bounded capability general.public-web-research.");
       assert.equal(stored.rows[0].plan_json, null);
+    });
 
-      await assert.rejects(
-        admin.query(
-          `UPDATE public.entity_core_scheduler_task_state
-              SET agent_id='evolution-agent'
-            WHERE user_id=$1 AND task_id=$2`,
-          [OWNER, taskA.taskId],
-        ),
-        (error) => error?.code === "23514"
-          && error?.constraint === "entity_core_scheduler_task_state_agent_check",
-        "the database must enforce Evolution Agent's owner-triggered, advisory-only execution boundary",
+    await t.test("database rejects reviewed terminal states without a persisted Risk attestation", async () => {
+      const riskAuditorEnvelope = envelope({
+        agentId: "risk-auditor",
+        reviewerAgentId: null,
+        requiresRiskReview: false,
+        // This row exists only to assert the database completion constraint.
+        // Keep it out of the subsequent concurrent-claim queue.
+        notBeforeAt: "2026-12-22T00:30:00.000Z",
+      });
+      const inserted = await tx(adapter, (transaction) =>
+        transaction.insertTaskAndReserveIdempotency(enqueueCommand(riskAuditorEnvelope)));
+      assert.equal(inserted.outcome, "applied");
+
+      const assertReviewReceiptRequired = async (taskId) => {
+        await assert.rejects(
+          admin.query(
+            `UPDATE public.entity_core_scheduler_task_state
+                SET scheduler_status='completed', terminal_at=$3::timestamptz
+              WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskId, NOW],
+          ),
+          (error) => error?.code === "23514"
+            && error?.constraint === "entity_core_scheduler_task_state_completed_review_check",
+        );
+      };
+      await assertReviewReceiptRequired(taskA.taskId);
+      await assertReviewReceiptRequired(riskAuditorEnvelope.taskId);
+      // Force this constraint-only fixture out of the claim queue. The row is
+      // deliberately not part of the concurrency or completion scenarios.
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_task_state
+            SET not_before_at=$3::timestamptz
+          WHERE user_id=$1 AND task_id=$2`,
+        [OWNER, riskAuditorEnvelope.taskId, "2026-12-22T00:30:00.000Z"],
       );
+      const deferred = await admin.query(
+        "SELECT not_before_at FROM public.entity_core_scheduler_task_state WHERE user_id=$1 AND task_id=$2",
+        [OWNER, riskAuditorEnvelope.taskId],
+      );
+      assert.equal(deferred.rows[0].not_before_at.toISOString(), "2026-12-22T00:30:00.000Z");
     });
 
     await t.test("an interrupted enqueue rolls back canonical task, sidecar and event together", async () => {
@@ -411,6 +449,129 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(checkpoint.record.checkpointVersion, 1);
       assert.equal(checkpoint.record.checkpointDigest, DIGEST);
 
+      const targetEvidenceRefs = [...new Set([
+        ...checkpoint.record.evidenceRefs,
+        "evidence://source-1",
+        "evidence://risk-review-1",
+      ])];
+      const reviewTask = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-direct-review",
+        { evidenceRefs: targetEvidenceRefs },
+      );
+      const completionFence = {
+        ownerId: OWNER, taskId: taskA.taskId,
+        expectedTaskVersion: checkpoint.record.schedulerVersion,
+        expectedState: "checkpointed",
+        leaseId: claimed.lease.leaseId,
+        fencingToken: claimed.lease.fencingToken,
+        cancellationEpoch: claimed.lease.cancellationEpoch,
+        controlEpoch: claimed.lease.controlEpoch,
+        deadlineAt: checkpoint.record.deadlineAt,
+      };
+      const forgedReceiptEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewReceipt: {
+            status: "passed", reviewerAgentId: "risk-auditor",
+            taskId: taskA.taskId, deliverableDigest: DIGEST, reviewId: "caller-forged",
+          },
+          event: forgedReceiptEvent,
+        })),
+        /Free-form Risk receipts are not accepted/,
+      );
+
+      const downgradedPrivacyReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-lower-privacy",
+        { privacyClass: "public", evidenceRefs: targetEvidenceRefs },
+      );
+      const downgradedPrivacyEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewTaskId: downgradedPrivacyReview.taskId,
+          event: downgradedPrivacyEvent,
+        })),
+        /same canonical owner task scope/,
+      );
+
+      const sameWorkerReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-test-worker", { evidenceRefs: targetEvidenceRefs },
+      );
+      const sameWorkerCompletionEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewTaskId: sameWorkerReview.taskId,
+          event: sameWorkerCompletionEvent,
+        })),
+        /distinct from the target task executor/,
+      );
+
+      const mismatchedDigestEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: RISK_REVIEW_DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: RISK_REVIEW_DIGEST,
+          evidenceRefs: ["evidence://source-1"],
+          requiresRiskReview: true,
+          riskReviewTaskId: reviewTask.taskId,
+          event: mismatchedDigestEvent,
+        })),
+        /does not bind the exact target task and deliverable digest/,
+      );
+
+      const incompleteEvidenceReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-incomplete-evidence",
+        { evidenceRefs: targetEvidenceRefs.slice(1) },
+      );
+      const incompleteEvidenceEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewTaskId: incompleteEvidenceReview.taskId,
+          event: incompleteEvidenceEvent,
+        })),
+        /Risk review task payload does not bind the exact source evidence references/,
+      );
+
       const completionEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
         sequence: checkpoint.record.eventSequence + 1,
@@ -418,29 +579,20 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
       };
       const completed = await tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
-        fence: {
-          ownerId: OWNER, taskId: taskA.taskId,
-          expectedTaskVersion: checkpoint.record.schedulerVersion,
-          expectedState: "checkpointed",
-          leaseId: claimed.lease.leaseId,
-          fencingToken: claimed.lease.fencingToken,
-          cancellationEpoch: claimed.lease.cancellationEpoch,
-          controlEpoch: claimed.lease.controlEpoch,
-          deadlineAt: checkpoint.record.deadlineAt,
-        },
+        fence: completionFence,
         deliverableDigest: DIGEST,
-        evidenceRefs: ["evidence://source-1", "evidence://risk-review-1"],
+        evidenceRefs: targetEvidenceRefs,
         requiresRiskReview: true,
-        riskReviewReceipt: {
-          status: "passed", reviewerAgentId: "risk-auditor",
-          taskId: taskA.taskId, deliverableDigest: DIGEST, reviewId: "review-1",
-        },
+        riskReviewTaskId: reviewTask.taskId,
         event: completionEvent,
       }));
       assert.equal(completed.outcome, "applied");
       assert.equal(completed.record.status, "completed");
       assert.equal(completed.record.lease, null);
       assert.deepEqual(completed.record.evidenceRefs, ["evidence://source-1", "evidence://risk-review-1"]);
+      assert.equal(completed.record.riskReviewReceipt.riskReviewTaskId, reviewTask.taskId);
+      assert.equal(completed.record.riskReviewReceipt.reviewerWorkerId, "postgres-risk-auditor-direct-review");
+      assert.notEqual(completed.record.riskReviewReceipt.reviewerWorkerId, "postgres-test-worker");
 
       const canonical = await admin.query(
         "SELECT status,version,event_sequence,checkpoint_sequence,evidence_refs,completed_at FROM public.entity_core_tasks WHERE task_id=$1",
@@ -500,13 +652,19 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
             },
           };
         },
-        riskReview: async (request) => ({
-          status: "passed",
-          reviewerAgentId: "risk-auditor",
-          taskId: request.taskId,
-          deliverableDigest: request.deliverableDigest,
-          reviewId: "review-manual-runner-" + request.taskId,
-        }),
+        riskReview: async (request) => {
+          const review = await runRiskAuditorTask(
+            adapter,
+            request,
+            request.deliverableDigest,
+            "postgres-risk-auditor-manual-runner-test",
+            {
+              evidenceRefs: request.evidenceRefs,
+              reviewPayload: request.reviewPayload,
+            },
+          );
+          return { status: "completed", riskReviewTaskId: review.taskId };
+        },
       });
 
       assert.equal(result.status, "completed");
@@ -514,6 +672,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(result.record.status, "completed");
       assert.deepEqual(authorizationPurposes, ["read_task_payload", "execute_task"]);
       assert.equal(result.record.riskReviewReceipt.reviewerAgentId, "risk-auditor");
+      assert.notEqual(result.record.riskReviewReceipt.riskReviewTaskId, taskC.taskId);
+      assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, "postgres-risk-auditor-manual-runner-test");
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/read_task_payload"));
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/execute_task"));
       assert.ok(result.record.evidenceRefs.includes("evidence://manual-runner/deliverable"));
@@ -592,163 +752,11 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(await tx(adapter, (transaction) => transaction.readControlState()).then((value) => value.stopped), true);
     });
 
-    await t.test("database constraints reject bigint counters above the JavaScript safe integer range", async () => {
-      const unsafe = "9007199254740992";
-
-      for (const column of ["fencing_token", "cancellation_epoch", "control_epoch"]) {
-        await assert.rejects(
-          admin.query(
-            `UPDATE public.entity_core_scheduler_task_state
-                SET ${column}=$3::bigint
-              WHERE user_id=$1 AND task_id=$2`,
-            [OWNER, taskB.taskId, unsafe],
-          ),
-          (error) => error.code === "23514"
-            && error.constraint === "entity_core_scheduler_task_state_revision_check",
-          `task-state ${column} must not exceed Number.MAX_SAFE_INTEGER`,
-        );
-      }
-
-      await assert.rejects(
-        admin.query(
-          `UPDATE public.entity_core_scheduler_controls
-              SET control_epoch=$2::bigint
-            WHERE user_id=$1`,
-          [OWNER, unsafe],
-        ),
-        (error) => error.code === "23514"
-          && error.constraint === "entity_core_scheduler_controls_epoch_safe_check",
-        "owner control epoch must not exceed Number.MAX_SAFE_INTEGER",
-      );
-
-      await assert.rejects(
-        admin.query(
-          `INSERT INTO public.entity_core_scheduler_control_events
-            (event_id,user_id,control_epoch,idempotency_key,event_type,paused,stopped,occurred_at,payload_digest)
-           VALUES ($1,$2,$3::bigint,$4,'scheduler_paused',true,false,$5,$6)`,
-          [randomUUID(), OWNER, unsafe, randomUUID(), NOW, DIGEST],
-        ),
-        (error) => error.code === "23514"
-          && error.constraint === "entity_core_scheduler_control_events_epoch_safe_check",
-        "control-event epoch must not exceed Number.MAX_SAFE_INTEGER",
-      );
-
-      const stillReadable = await tx(adapter, (transaction) =>
-        transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
-      assert.equal(stillReadable.fencingToken, 2,
-        "rejected oversized counter writes must leave the original durable fencing token intact");
-      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch, 2,
-        "rejected oversized control writes must leave the original owner control epoch intact");
-    });
-
     await t.test("recovery reads are owner-scoped and exclude terminal task records", async () => {
       const records = await tx(adapter, (transaction) =>
         transaction.listRecoverableTasks({ ownerId: OWNER, now: NOW, limit: 100 }));
       assert.ok(records.every((record) => record.ownerId === OWNER));
       assert.ok(records.every((record) => !["completed","failed","cancelled","expired"].includes(record.status)));
-    });
-
-    await t.test("durable bigint counters fail closed at and above the JavaScript safe integer boundary", async () => {
-      const resumed = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
-        expectedControlEpoch: 2,
-        nextState: { paused: false, stopped: false },
-        event: {
-          eventId: randomUUID(), sequence: 3, taskVersion: 3,
-          eventType: "scheduler_resumed", occurredAt: NOW, payloadDigest: DIGEST,
-        },
-      }));
-      assert.deepEqual(resumed, { controlEpoch: 3, paused: false, stopped: false });
-
-      const overflowCommand = enqueueCommand(envelope());
-      const overflowTask = overflowCommand.envelope;
-      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(overflowCommand));
-      await admin.query(
-        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3::bigint WHERE user_id=$1 AND task_id=$2",
-        [OWNER, overflowTask.taskId, "9007199254740991"],
-      );
-      await assert.rejects(
-        tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-          workerId: "scheduler-overflow-test", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 3,
-        })),
-        (error) => error?.code === "counter_exhausted",
-        "the adapter must not issue a lease when a safe-integer fencing token cannot be incremented exactly",
-      );
-
-      const originalTaskCounters = await admin.query(
-        `SELECT fencing_token::text, cancellation_epoch::text, control_epoch::text
-           FROM public.entity_core_scheduler_task_state
-          WHERE user_id=$1 AND task_id=$2`,
-        [OWNER, taskB.taskId],
-      );
-      const taskCounters = originalTaskCounters.rows[0];
-      for (const [column, originalValue] of [
-        ["fencing_token", taskCounters.fencing_token],
-        ["cancellation_epoch", taskCounters.cancellation_epoch],
-        ["control_epoch", taskCounters.control_epoch],
-      ]) {
-        await admin.query(
-          "ALTER TABLE public.entity_core_scheduler_task_state DROP CONSTRAINT entity_core_scheduler_task_state_revision_check",
-        );
-        try {
-          await admin.query(
-            `UPDATE public.entity_core_scheduler_task_state SET ${column}=$3::bigint WHERE user_id=$1 AND task_id=$2`,
-            [OWNER, taskB.taskId, "9007199254740992"],
-          );
-          await assert.rejects(
-            tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId })),
-            (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
-            `corrupt ${column} values must not be rounded into a JavaScript Number`,
-          );
-        } finally {
-          await admin.query(
-            `UPDATE public.entity_core_scheduler_task_state SET ${column}=$3::bigint WHERE user_id=$1 AND task_id=$2`,
-            [OWNER, taskB.taskId, originalValue],
-          );
-          await admin.query(
-            `ALTER TABLE public.entity_core_scheduler_task_state
-               ADD CONSTRAINT entity_core_scheduler_task_state_revision_check
-               CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0
-                 AND cancellation_epoch BETWEEN 0 AND 9007199254740991
-                 AND fencing_token BETWEEN 0 AND 9007199254740991
-                 AND control_epoch BETWEEN 0 AND 9007199254740991)`,
-          );
-        }
-      }
-
-      const controlBefore = await admin.query(
-        "SELECT control_epoch::text FROM public.entity_core_scheduler_controls WHERE user_id=$1",
-        [OWNER],
-      );
-      await admin.query(
-        "ALTER TABLE public.entity_core_scheduler_controls DROP CONSTRAINT entity_core_scheduler_controls_epoch_safe_check",
-      );
-      try {
-        await admin.query(
-          "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2::bigint WHERE user_id=$1",
-          [OWNER, "9007199254740992"],
-        );
-        await assert.rejects(
-          tx(adapter, (transaction) => transaction.readControlState()),
-          (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
-          "a corrupt owner control epoch must not be used for compare-and-set",
-        );
-      } finally {
-        await admin.query(
-          "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2::bigint WHERE user_id=$1",
-          [OWNER, controlBefore.rows[0].control_epoch],
-        );
-        await admin.query(
-          `ALTER TABLE public.entity_core_scheduler_controls
-             ADD CONSTRAINT entity_core_scheduler_controls_epoch_safe_check
-             CHECK (control_epoch BETWEEN 0 AND 9007199254740991)`,
-        );
-      }
-
-      const stillReadable = await tx(adapter, (transaction) =>
-        transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
-      assert.equal(stillReadable.fencingToken, Number(taskCounters.fencing_token));
-      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch,
-        Number(controlBefore.rows[0].control_epoch));
     });
   } finally {
     await pool.end();

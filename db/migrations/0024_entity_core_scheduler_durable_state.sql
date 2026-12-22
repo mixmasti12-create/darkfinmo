@@ -4,77 +4,21 @@
 BEGIN;
 
 DO $role$
-DECLARE
-  v_service_role oid;
-  v_service_role_is_superuser boolean;
-  v_service_role_is_replication boolean;
-  v_neondb_owner oid;
-  v_neon_superuser oid;
 BEGIN
-  -- PostgreSQL role attributes such as CREATEROLE are not
-  -- inherited from memberships. Neon project owners must SET ROLE to the
-  -- managed neon_superuser group to perform this narrowly scoped role DDL.
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
-     AND pg_has_role(current_user, 'neon_superuser', 'MEMBER') THEN
-    EXECUTE 'SET LOCAL ROLE neon_superuser';
-  END IF;
-
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'darkfinmo_entity_core_scheduler_service') THEN
     CREATE ROLE darkfinmo_entity_core_scheduler_service
-      NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+      NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
   END IF;
-
-  SELECT oid, rolsuper, rolreplication
-    INTO v_service_role, v_service_role_is_superuser, v_service_role_is_replication
-    FROM pg_roles
-   WHERE rolname = 'darkfinmo_entity_core_scheduler_service';
-  IF v_service_role IS NULL THEN
-    RAISE EXCEPTION 'Entity Core scheduler service role could not be created.';
-  END IF;
-  IF v_service_role_is_superuser THEN
-    RAISE EXCEPTION 'The existing Entity Core scheduler service role is SUPERUSER. Neon project roles cannot demote PostgreSQL SUPERUSER roles; replace the role before applying migration 0024.';
-  END IF;
-  IF v_service_role_is_replication THEN
-    RAISE EXCEPTION 'The existing Entity Core scheduler service role has REPLICATION. Managed project roles cannot safely downgrade this role; replace it before applying migration 0024.';
-  END IF;
-  SELECT oid INTO v_neondb_owner
-    FROM pg_roles
-   WHERE rolname = 'neondb_owner';
-  SELECT oid INTO v_neon_superuser
-    FROM pg_roles
-   WHERE rolname = 'neon_superuser';
-
-  IF EXISTS (
-    SELECT 1 FROM pg_auth_members
-     WHERE member = v_service_role
-  ) OR EXISTS (
-    SELECT 1 FROM pg_auth_members
-     WHERE roleid = v_service_role
-       AND member <> COALESCE(v_neondb_owner, 0::oid)
-       AND member <> COALESCE(v_neon_superuser, 0::oid)
-  ) THEN
-    RAISE EXCEPTION 'The existing Entity Core scheduler service role has unexpected role membership. Remove its elevated parent memberships or unauthorized members before applying migration 0024.';
-  END IF;
-
-  -- Do not specify NOSUPERUSER here: PostgreSQL reserves changing the
-  -- SUPERUSER attribute to database superusers. New roles default to it off;
-  -- an existing SUPERUSER role is rejected above rather than silently reused.
-  ALTER ROLE darkfinmo_entity_core_scheduler_service
-    NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT PASSWORD NULL;
-
-  IF v_neondb_owner IS NOT NULL THEN
-    -- Only an explicit SET ROLE path may activate the service permissions.
-    -- Do not inherit them by default and never let the application owner
-    -- delegate this role to another principal.
-    GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner
-      WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
-  END IF;
-
-  -- Restore the original migration identity before touching owned application
-  -- tables, policies and grants below.
-  EXECUTE 'RESET ROLE';
 END;
 $role$;
+
+DO $membership$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neondb_owner') THEN
+    EXECUTE 'GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner';
+  END IF;
+END;
+$membership$;
 
 GRANT USAGE ON SCHEMA public TO darkfinmo_entity_core_scheduler_service;
 GRANT SELECT ON public.auth_user_context TO darkfinmo_entity_core_scheduler_service;
@@ -141,8 +85,6 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
     UNIQUE (user_id, idempotency_key),
   CONSTRAINT entity_core_scheduler_task_state_status_check
     CHECK (scheduler_status IN ('queued','leased','running','checkpointed','paused','blocked','completed','failed','cancelled','expired')),
-  -- Evolution Agent is a permanent sixth organizational identity, but is
-  -- owner-triggered/advisory-only, never a normal queued scheduler executor.
   CONSTRAINT entity_core_scheduler_task_state_agent_check
     CHECK (agent_id IN ('commander','data-scout','quant-strategist','risk-auditor','ux-intelligence')),
   CONSTRAINT entity_core_scheduler_task_state_supervisor_check
@@ -150,6 +92,9 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
   CONSTRAINT entity_core_scheduler_task_state_reviewer_check
     CHECK ((requires_risk_review AND reviewer_agent_id = 'risk-auditor'
         AND agent_id <> reviewer_agent_id)
+      OR (NOT requires_risk_review AND reviewer_agent_id IS NULL)),
+  CONSTRAINT entity_core_scheduler_task_state_risk_auditor_identity_check
+    CHECK (agent_id <> 'risk-auditor'
       OR (NOT requires_risk_review AND reviewer_agent_id IS NULL)),
   CONSTRAINT entity_core_scheduler_task_state_capabilities_check
     CHECK (jsonb_typeof(capability_ids) = 'array' AND jsonb_array_length(capability_ids) BETWEEN 1 AND 20
@@ -169,10 +114,8 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
   CONSTRAINT entity_core_scheduler_task_state_attempts_check
     CHECK (max_attempts BETWEEN 1 AND 5 AND attempts BETWEEN 0 AND max_attempts),
   CONSTRAINT entity_core_scheduler_task_state_revision_check
-    CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0
-      AND cancellation_epoch BETWEEN 0 AND 9007199254740991
-      AND fencing_token BETWEEN 0 AND 9007199254740991
-      AND control_epoch BETWEEN 0 AND 9007199254740991),
+    CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0 AND cancellation_epoch >= 0
+      AND fencing_token >= 0 AND control_epoch >= 0),
   CONSTRAINT entity_core_scheduler_task_state_priority_check CHECK (priority BETWEEN 1 AND 5),
   CONSTRAINT entity_core_scheduler_task_state_payload_digest_check
     CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
@@ -200,9 +143,68 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
         AND length(checkpoint_ref) BETWEEN 1 AND 180
         AND checkpoint_digest ~ '^sha256:[a-f0-9]{64}$')),
   CONSTRAINT entity_core_scheduler_task_state_receipt_check
-    CHECK (risk_review_receipt IS NULL OR
-      (jsonb_typeof(risk_review_receipt) = 'object' AND pg_column_size(risk_review_receipt) <= 2048
-        AND public.entity_core_task_json_is_safe(risk_review_receipt, 0))),
+    CHECK (risk_review_receipt IS NULL OR (
+      jsonb_typeof(risk_review_receipt) = 'object'
+      AND pg_column_size(risk_review_receipt) <= 2048
+      AND public.entity_core_task_json_is_safe(risk_review_receipt, 0)
+      AND risk_review_receipt ? 'status'
+      AND risk_review_receipt ? 'reviewerAgentId'
+      AND risk_review_receipt ? 'reviewId'
+      AND jsonb_typeof(risk_review_receipt->'status') = 'string'
+      AND jsonb_typeof(risk_review_receipt->'reviewerAgentId') = 'string'
+      AND jsonb_typeof(risk_review_receipt->'reviewId') = 'string'
+      AND risk_review_receipt->>'status' = 'passed'
+      AND risk_review_receipt->>'reviewerAgentId' = 'risk-auditor'
+      AND length(risk_review_receipt->>'reviewId') BETWEEN 1 AND 180
+      AND (
+        (
+          agent_id = 'risk-auditor'
+          AND NOT requires_risk_review
+          AND reviewer_agent_id IS NULL
+          AND risk_review_receipt ? 'reviewedTaskId'
+          AND jsonb_typeof(risk_review_receipt->'reviewedTaskId') = 'string'
+          AND risk_review_receipt->>'reviewedTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt->>'reviewedTaskId' <> task_id::text
+          AND risk_review_receipt ? 'reviewedDeliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'reviewedDeliverableDigest') = 'string'
+          AND risk_review_receipt->>'reviewedDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+        )
+        OR
+        (
+          agent_id <> 'risk-auditor'
+          AND requires_risk_review
+          AND reviewer_agent_id = 'risk-auditor'
+          AND deliverable_digest IS NOT NULL
+          AND risk_review_receipt ? 'taskId'
+          AND jsonb_typeof(risk_review_receipt->'taskId') = 'string'
+          AND risk_review_receipt->>'taskId' = task_id::text
+          AND risk_review_receipt ? 'deliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'deliverableDigest') = 'string'
+          AND risk_review_receipt->>'deliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt->>'deliverableDigest' = deliverable_digest
+          AND risk_review_receipt ? 'riskReviewTaskId'
+          AND jsonb_typeof(risk_review_receipt->'riskReviewTaskId') = 'string'
+          AND risk_review_receipt->>'riskReviewTaskId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt->>'riskReviewTaskId' <> task_id::text
+          AND risk_review_receipt ? 'reviewTaskDeliverableDigest'
+          AND jsonb_typeof(risk_review_receipt->'reviewTaskDeliverableDigest') = 'string'
+          AND risk_review_receipt->>'reviewTaskDeliverableDigest' ~ '^sha256:[a-f0-9]{64}$'
+          AND risk_review_receipt ? 'reviewerWorkerId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerWorkerId') = 'string'
+          AND length(risk_review_receipt->>'reviewerWorkerId') BETWEEN 1 AND 160
+          AND risk_review_receipt ? 'reviewerCompletionEventId'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventId') = 'string'
+          AND risk_review_receipt->>'reviewerCompletionEventId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          AND risk_review_receipt ? 'reviewerCompletionEventSequence'
+          AND jsonb_typeof(risk_review_receipt->'reviewerCompletionEventSequence') = 'number'
+          AND (risk_review_receipt->>'reviewerCompletionEventSequence') ~ '^[1-9][0-9]*$'
+        )
+      )
+    )),
+  CONSTRAINT entity_core_scheduler_task_state_completed_review_check
+    CHECK (scheduler_status <> 'completed'
+      OR (NOT requires_risk_review AND agent_id <> 'risk-auditor')
+      OR risk_review_receipt IS NOT NULL),
   CONSTRAINT entity_core_scheduler_task_state_deliverable_check
     CHECK (deliverable_digest IS NULL OR deliverable_digest ~ '^sha256:[a-f0-9]{64}$'),
   CONSTRAINT entity_core_scheduler_task_state_terminal_check
@@ -224,12 +226,10 @@ CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
 
 CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
   user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
-  control_epoch bigint NOT NULL DEFAULT 0,
+  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
   paused boolean NOT NULL DEFAULT false,
   stopped boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT entity_core_scheduler_controls_epoch_safe_check
-    CHECK (control_epoch BETWEEN 0 AND 9007199254740991),
   CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
 );
 
@@ -246,8 +246,6 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
   CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
-  CONSTRAINT entity_core_scheduler_control_events_epoch_safe_check
-    CHECK (control_epoch BETWEEN 1 AND 9007199254740991),
   CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
   CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
   CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),

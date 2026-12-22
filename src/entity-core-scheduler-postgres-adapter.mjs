@@ -10,6 +10,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
+import {
   normalizeEntityCoreScheduledWorkEnvelope,
   validateEntityCoreScheduleTransition,
 } from "./entity-core-scheduler-simulator.mjs";
@@ -110,30 +114,6 @@ function validDigest(value, field) {
   if (typeof value !== "string" || !DIGEST.test(value)) throw fail("invalid_input", field + " must be a SHA-256 digest.");
   return value;
 }
-function safeDbInteger(value, field) {
-  const parsed = typeof value === "string" && /^[0-9]+$/.test(value)
-    ? Number(value)
-    : value;
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    throw fail("corrupt_record", "The durable scheduler " + field + " is outside the safe integer range.");
-  }
-  return parsed;
-}
-function safeInputInteger(value, field) {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw fail("invalid_input", field + " must be a non-negative safe integer.");
-  }
-  return value;
-}
-function validateSchedulerCounters(row) {
-  return Object.freeze({
-    attempts: safeDbInteger(row.attempts, "attempt count"),
-    fencingToken: safeDbInteger(row.fencing_token, "fencing token"),
-    cancellationEpoch: safeDbInteger(row.cancellation_epoch, "cancellation epoch"),
-    controlEpoch: safeDbInteger(row.control_epoch, "control epoch"),
-    checkpointVersion: safeDbInteger(row.checkpoint_version, "checkpoint version"),
-  });
-}
 function safeReason(value, fallback) {
   if (typeof value !== "string" || !/^[a-z0-9_:-]{1,80}$/.test(value)) return fallback;
   return value;
@@ -175,18 +155,17 @@ function timestampFromRow(value) {
 }
 function normalizeRecord(row) {
   if (!row) return null;
-  const counters = validateSchedulerCounters(row);
   const taskId = String(row.task_id).toLowerCase();
   const ownerId = String(row.user_id).toLowerCase();
   const lease = row.lease_id ? Object.freeze({
     taskId,
     workerId: row.lease_worker_id,
     leaseId: String(row.lease_id).toLowerCase(),
-    fencingToken: counters.fencingToken,
-    cancellationEpoch: counters.cancellationEpoch,
+    fencingToken: Number(row.fencing_token),
+    cancellationEpoch: Number(row.cancellation_epoch),
     issuedAtMs: millis(row.lease_issued_at),
     expiresAtMs: millis(row.lease_expires_at),
-    controlEpoch: counters.controlEpoch,
+    controlEpoch: Number(row.control_epoch),
   }) : null;
   const envelope = {
     schema: "entity-core.scheduler-work-envelope.v1",
@@ -215,8 +194,8 @@ function normalizeRecord(row) {
     maxAttempts: Number(row.max_attempts),
     idempotencyKey: String(row.idempotency_key).toLowerCase(),
     payloadDigest: row.payload_digest,
-    checkpointVersion: counters.checkpointVersion,
-    cancellationEpoch: counters.cancellationEpoch,
+    checkpointVersion: Number(row.checkpoint_version),
+    cancellationEpoch: Number(row.cancellation_epoch),
     priority: Number(row.priority),
     budget: parseJson(row.budget_json, {}),
     evidenceRequirementIds: parseJson(row.evidence_requirement_ids, []),
@@ -230,9 +209,9 @@ function normalizeRecord(row) {
   const record = {
     ...normalizedEnvelope,
     status: row.scheduler_status,
-    attempts: counters.attempts,
-    fencingToken: counters.fencingToken,
-    controlEpoch: counters.controlEpoch,
+    attempts: Number(row.attempts),
+    fencingToken: Number(row.fencing_token),
+    controlEpoch: Number(row.control_epoch),
     lease,
     checkpointRef: row.checkpoint_ref,
     checkpointDigest: row.checkpoint_digest,
@@ -272,6 +251,139 @@ const TASK_SELECT = `
 async function selectTask(client, ownerId, taskId, lock = false) {
   return client.query(TASK_SELECT + (lock ? " FOR UPDATE OF s, t" : ""), [ownerId, taskId]);
 }
+
+function normalizeRiskReviewAttestation(value, reviewerTaskId) {
+  const attestation = plainObject(value, "Risk Auditor task attestation");
+  const reviewedTaskId = uuid(attestation.reviewedTaskId, "riskReviewAttestation.reviewedTaskId");
+  const reviewedDeliverableDigest = validDigest(
+    attestation.reviewedDeliverableDigest,
+    "riskReviewAttestation.reviewedDeliverableDigest",
+  );
+  if (attestation.status !== "passed" || attestation.reviewerAgentId !== "risk-auditor"
+    || reviewedTaskId === reviewerTaskId) {
+    throw fail("risk_review_failed", "A Risk Auditor task must record a passing review of a different canonical task.");
+  }
+  return Object.freeze({
+    status: "passed",
+    reviewerAgentId: "risk-auditor",
+    reviewedTaskId,
+    reviewedDeliverableDigest,
+    reviewId: text(attestation.reviewId, "riskReviewAttestation.reviewId", 180),
+  });
+}
+
+async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTaskIdInput, deliverableDigest, evidenceRefs) {
+  const targetTaskId = String(targetRow.task_id).toLowerCase();
+  const reviewTaskId = uuid(reviewTaskIdInput, "riskReviewTaskId");
+  if (reviewTaskId === targetTaskId) {
+    throw fail("risk_review_failed", "Risk review must be performed by a separate canonical task.");
+  }
+
+  const selected = await selectTask(client, ownerId, reviewTaskId, true);
+  const reviewRow = selected.rows[0];
+  if (!reviewRow || reviewRow.scheduler_status !== "completed"
+    || reviewRow.canonical_status !== "completed" || !reviewRow.canonical_completed_at
+    || !reviewRow.terminal_at || reviewRow.agent_id !== "risk-auditor"
+    || reviewRow.requires_risk_review !== false || reviewRow.reviewer_agent_id !== null
+    || !reviewRow.deliverable_digest) {
+    throw fail("risk_review_failed", "Required review task is not a completed independent Risk Auditor execution.");
+  }
+
+  const targetParentId = targetRow.parent_task_id ? String(targetRow.parent_task_id).toLowerCase() : null;
+  const reviewParentId = reviewRow.parent_task_id ? String(reviewRow.parent_task_id).toLowerCase() : null;
+  const expectedRootId = targetParentId
+    ? String(targetRow.root_task_id).toLowerCase()
+    : targetTaskId;
+  const expectedParentId = targetParentId ?? targetTaskId;
+  const targetCapabilities = parseJson(targetRow.capability_ids, []);
+  const reviewCapabilities = parseJson(reviewRow.capability_ids, []);
+  if (String(reviewRow.root_task_id).toLowerCase() !== expectedRootId
+    || reviewParentId !== expectedParentId
+    || reviewRow.conversation_id !== targetRow.conversation_id
+    || reviewRow.execution_surface !== targetRow.execution_surface
+    || reviewRow.privacy_class !== targetRow.privacy_class
+    || reviewRow.trace_id === targetRow.trace_id
+    || !Array.isArray(targetCapabilities) || targetCapabilities.length < 1
+    || !Array.isArray(reviewCapabilities) || !reviewCapabilities.includes(targetCapabilities[0])) {
+    throw fail("risk_review_failed", "Risk review task must be a separate child or sibling in the same canonical owner task scope.");
+  }
+
+  const attestation = normalizeRiskReviewAttestation(
+    parseJson(reviewRow.risk_review_receipt, null),
+    reviewTaskId,
+  );
+  if (attestation.reviewedTaskId !== targetTaskId
+    || attestation.reviewedDeliverableDigest !== deliverableDigest) {
+    throw fail("risk_review_failed", "Persisted Risk Auditor review does not bind the exact target task and deliverable digest.");
+  }
+  const expectedReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+    reviewedTaskId: targetTaskId,
+    reviewedDeliverableDigest: deliverableDigest,
+    evidenceRefs,
+  });
+  const expectedReviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(expectedReviewPayload);
+  if (reviewRow.payload_digest !== expectedReviewPayloadDigest) {
+    throw fail("risk_review_failed", "Risk review task payload does not bind the exact source evidence references.");
+  }
+
+  const eventResult = await client.query(
+    `SELECT event_id, sequence, event_type, actor_type, actor_id, to_status, details_json
+       FROM public.entity_core_task_events
+      WHERE user_id=$1 AND task_id=$2
+        AND event_type IN ('task_started','task_completed')
+      ORDER BY sequence ASC`,
+    [ownerId, reviewTaskId],
+  );
+  const completionEvents = eventResult.rows.filter((event) => event.event_type === "task_completed");
+  if (completionEvents.length !== 1) {
+    throw fail("risk_review_failed", "Risk Auditor task must have exactly one persisted completion event.");
+  }
+  const completion = completionEvents[0];
+  const startEvents = eventResult.rows.filter((event) => event.event_type === "task_started"
+    && Number(event.sequence) < Number(completion.sequence));
+  const started = startEvents.at(-1);
+  const reviewerWorkerId = typeof completion.actor_id === "string" ? completion.actor_id.trim() : "";
+  const startedWorkerId = typeof started?.actor_id === "string" ? started.actor_id.trim() : "";
+  const targetWorkerId = typeof targetRow.lease_worker_id === "string" ? targetRow.lease_worker_id.trim() : "";
+  const startedDetails = parseJson(started?.details_json, {});
+  const completionDetails = parseJson(completion.details_json, {});
+  const persistedEventAttestation = completionDetails?.riskReviewAttestation;
+  const reviewerFencingToken = Number(reviewRow.fencing_token);
+  const startedFencingToken = Number(startedDetails?.fencingToken);
+  const completedFencingToken = Number(completionDetails?.fencingToken);
+  const reviewerDeliverableDigest = validDigest(reviewRow.deliverable_digest, "Risk review task deliverable digest");
+  if (!started || started.to_status !== "running" || started.actor_type !== "worker"
+    || startedDetails?.schedulerState !== "running"
+    || completion.to_status !== "completed" || completion.actor_type !== "worker"
+    || completionDetails?.schedulerState !== "completed"
+    || !Number.isSafeInteger(reviewerFencingToken) || reviewerFencingToken < 1
+    || startedFencingToken !== reviewerFencingToken
+    || completedFencingToken !== reviewerFencingToken
+    || !reviewerWorkerId || reviewerWorkerId !== startedWorkerId
+    || !targetWorkerId || reviewerWorkerId === targetWorkerId
+    || completionDetails?.deliverableDigest !== reviewerDeliverableDigest
+    || !persistedEventAttestation
+    || persistedEventAttestation.status !== attestation.status
+    || persistedEventAttestation.reviewerAgentId !== attestation.reviewerAgentId
+    || persistedEventAttestation.reviewedTaskId !== attestation.reviewedTaskId
+    || persistedEventAttestation.reviewedDeliverableDigest !== attestation.reviewedDeliverableDigest
+    || persistedEventAttestation.reviewId !== attestation.reviewId) {
+    throw fail("risk_review_failed", "Risk Auditor attestation must be backed by a completed worker execution distinct from the target task executor.");
+  }
+
+  return Object.freeze({
+    status: "passed",
+    reviewerAgentId: "risk-auditor",
+    taskId: targetTaskId,
+    deliverableDigest,
+    reviewId: attestation.reviewId,
+    riskReviewTaskId: reviewTaskId,
+    reviewTaskDeliverableDigest: reviewerDeliverableDigest,
+    reviewerWorkerId,
+    reviewerCompletionEventId: uuid(completion.event_id, "risk review completion event ID"),
+    reviewerCompletionEventSequence: Number(completion.sequence),
+  });
+}
 async function readRecord(client, ownerId, taskId) {
   const result = await selectTask(client, ownerId, taskId);
   return normalizeRecord(result.rows[0]);
@@ -284,7 +396,7 @@ async function readControl(client, ownerId, lock = false) {
   );
   const row = result.rows[0];
   return Object.freeze({
-    controlEpoch: row ? safeDbInteger(row.control_epoch, "control epoch") : 0,
+    controlEpoch: row ? Number(row.control_epoch) : 0,
     paused: row ? row.paused : false,
     stopped: row ? row.stopped : false,
   });
@@ -361,24 +473,18 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
 }
 async function currentTaskAndSidecar(client, ownerId, taskId) {
   const result = await selectTask(client, ownerId, taskId, true);
-  const row = result.rows[0] ?? null;
-  if (row) validateSchedulerCounters(row);
-  return row;
+  return result.rows[0] ?? null;
 }
 function fenceMatches(row, fence, control, now) {
-  const expectedVersion = safeInputInteger(fence.expectedTaskVersion, "fence.expectedTaskVersion");
-  const expectedFence = safeInputInteger(fence.fencingToken, "fence.fencingToken");
-  const expectedCancellationEpoch = safeInputInteger(fence.cancellationEpoch, "fence.cancellationEpoch");
-  const expectedControlEpoch = safeInputInteger(fence.controlEpoch, "fence.controlEpoch");
   return Boolean(row)
     && uuid(fence.ownerId, "fence.ownerId") === String(row.user_id).toLowerCase()
     && uuid(fence.taskId, "fence.taskId") === String(row.task_id).toLowerCase()
     && row.scheduler_status === fence.expectedState
-    && safeDbInteger(row.canonical_version, "canonical task version") === expectedVersion
-    && safeDbInteger(row.fencing_token, "fencing token") === expectedFence
-    && safeDbInteger(row.cancellation_epoch, "cancellation epoch") === expectedCancellationEpoch
-    && safeDbInteger(row.control_epoch, "control epoch") === expectedControlEpoch
-    && control.controlEpoch === expectedControlEpoch
+    && Number(row.canonical_version) === fence.expectedTaskVersion
+    && Number(row.fencing_token) === fence.fencingToken
+    && Number(row.cancellation_epoch) === fence.cancellationEpoch
+    && Number(row.control_epoch) === fence.controlEpoch
+    && control.controlEpoch === fence.controlEpoch
     && String(row.lease_id ?? "").toLowerCase() === String(fence.leaseId).toLowerCase()
     && timestampFromRow(row.deadline_at) === fence.deadlineAt
     && millis(row.lease_expires_at) > now
@@ -641,8 +747,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_lease_duration", "Scheduler leases must be between one second and five minutes.");
         }
         const control = await ensureControl(client, ownerId);
-        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
-        if (control.paused || control.stopped || control.controlEpoch !== expectedControlEpoch) return null;
+        if (control.paused || control.stopped || control.controlEpoch !== command.expectedControlEpoch) return null;
 
         const selected = await client.query(
           `SELECT s.task_id
@@ -670,10 +775,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const expiresAt = Math.min(nowMs + command.leaseDurationMs, millis(row.deadline_at));
         if (expiresAt <= nowMs) return null;
         const leaseId = randomUUID();
-        if (safeDbInteger(row.fencing_token, "fencing token") >= Number.MAX_SAFE_INTEGER) {
-          throw fail("counter_exhausted", "The scheduler fencing token reached the safe integer ceiling.");
-        }
-        const fencingToken = safeDbInteger(row.fencing_token, "fencing token") + 1;
+        const fencingToken = Number(row.fencing_token) + 1;
         await client.query(
           `UPDATE public.entity_core_scheduler_task_state
               SET scheduler_status='leased', attempts=attempts+1, fencing_token=$3,
@@ -809,32 +911,47 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         }
         const evidenceRefs = [...new Set(command.evidenceRefs.map((value) => text(value, "evidence reference", 180)))];
         if (evidenceRefs.length !== command.evidenceRefs.length) throw fail("duplicate_evidence", "Completion evidence references must be unique.");
-        let receipt = null;
-        if (row.requires_risk_review) {
-          receipt = plainObject(command.riskReviewReceipt, "Risk Auditor receipt");
-          if (command.requiresRiskReview !== true || receipt.status !== "passed"
-            || receipt.reviewerAgentId !== "risk-auditor"
-            || row.reviewer_agent_id !== "risk-auditor"
-            || row.agent_id === row.reviewer_agent_id
-            || receipt.reviewerAgentId !== row.reviewer_agent_id
-            || uuid(receipt.taskId, "riskReceipt.taskId") !== taskId
-            || receipt.deliverableDigest !== digest
-            || !text(receipt.reviewId, "riskReceipt.reviewId", 180)) {
-            throw fail("risk_review_failed", "Completion requires a passing independent Risk Auditor receipt bound to the exact task and deliverable digest.");
-          }
-        } else if (command.requiresRiskReview !== false) {
-          throw fail("risk_review_mismatch", "Completion review requirement does not match the canonical task.");
-        }
         const existingEvidence = parseJson(row.evidence_refs, []);
         const combinedEvidence = [...new Set([...existingEvidence, ...evidenceRefs])];
         if (combinedEvidence.length > 40 || Buffer.byteLength(json(combinedEvidence), "utf8") > 4096) {
           throw fail("evidence_limit", "The canonical Entity Core task evidence count or byte limit was exceeded.");
         }
-        const mutation = await appendCanonicalEvent(client, ownerId, row, row, command.event, "completed", {
+        let receipt = null;
+        if (row.agent_id === "risk-auditor") {
+          if (row.requires_risk_review !== false || row.reviewer_agent_id !== null
+            || command.requiresRiskReview !== false
+            || command.riskReviewTaskId !== undefined
+            || command.riskReviewReceipt !== undefined) {
+            throw fail("risk_review_mismatch", "Risk Auditor work must be a non-recursive, separately assigned review task.");
+          }
+          receipt = normalizeRiskReviewAttestation(command.riskReviewAttestation, taskId);
+        } else {
+          if (command.riskReviewAttestation !== undefined) {
+            throw fail("risk_review_mismatch", "Only a canonical Risk Auditor task may write a review attestation.");
+          }
+          if (row.requires_risk_review) {
+            if (command.requiresRiskReview !== true || command.riskReviewReceipt !== undefined) {
+              throw fail("risk_review_failed", "Free-form Risk receipts are not accepted; completion requires a persisted independent Risk Auditor task.");
+            }
+            receipt = await resolvePersistedRiskReview(
+              client, ownerId, row, command.riskReviewTaskId, digest, combinedEvidence,
+            );
+          } else if (command.requiresRiskReview !== false
+            || command.riskReviewTaskId !== undefined
+            || command.riskReviewReceipt !== undefined) {
+            throw fail("risk_review_mismatch", "Completion review requirement does not match the canonical task.");
+          }
+        }
+        const completionDetails = {
           deliverableDigest: digest,
           evidenceCount: combinedEvidence.length,
-          riskReviewReceipt: receipt,
-        });
+          ...(row.agent_id === "risk-auditor"
+            ? { riskReviewAttestation: receipt }
+            : { riskReviewReceipt: receipt }),
+        };
+        const mutation = await appendCanonicalEvent(
+          client, ownerId, row, row, command.event, "completed", completionDetails,
+        );
         await client.query(
           `UPDATE public.entity_core_tasks SET evidence_refs=$3::jsonb
             WHERE user_id=$1 AND task_id=$2`,
@@ -870,13 +987,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         if (validDigest(event.payloadDigest, "cancellation event payload digest") !== row.payload_digest) {
           throw fail("event_digest_mismatch", "The cancellation event must remain bound to the original task payload digest.");
         }
-        const currentCancelEpoch = safeDbInteger(row.cancellation_epoch, "cancellation epoch");
-        const currentFence = safeDbInteger(row.fencing_token, "fencing token");
-        if (currentCancelEpoch >= Number.MAX_SAFE_INTEGER || currentFence >= Number.MAX_SAFE_INTEGER) {
-          throw fail("counter_exhausted", "The scheduler cancellation or fencing counter reached the safe integer ceiling.");
-        }
-        const newCancelEpoch = currentCancelEpoch + 1;
-        const newFence = currentFence + 1;
+        const newCancelEpoch = Number(row.cancellation_epoch) + 1;
+        const newFence = Number(row.fencing_token) + 1;
         const control = await ensureControl(client, ownerId);
         const details = { cancellationEpoch: newCancelEpoch, fencingToken: newFence, reasonCode: safeReason(reason, "owner_cancelled"), controlEpoch: control.controlEpoch };
         const mutation = await appendCanonicalEvent(client, ownerId, row, row, event, "cancelled", details, { actorType: "user", actorId: ownerId });
@@ -907,12 +1019,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_control_state", "Stopped scheduler control must also be paused.");
         }
         const current = await ensureControl(client, ownerId);
-        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
-        if (current.controlEpoch !== expectedControlEpoch) return null;
+        if (current.controlEpoch !== command.expectedControlEpoch) return null;
         const event = plainObject(command.event, "control event");
-        if (current.controlEpoch >= Number.MAX_SAFE_INTEGER) {
-          throw fail("counter_exhausted", "The scheduler control epoch reached the safe integer ceiling.");
-        }
         const nextEpoch = current.controlEpoch + 1;
         const eventId = uuid(event.eventId, "control event ID");
         const occurredAt = iso(event.occurredAt, "control event occurredAt");

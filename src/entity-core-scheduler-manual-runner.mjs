@@ -13,6 +13,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
+import {
   ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA,
   withEntityCoreSchedulerDurableTransaction,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
@@ -23,6 +27,7 @@ import {
 } from "./entity-core-scheduler-simulator.mjs";
 
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MIN_LEASE_MS = ENTITY_CORE_SCHEDULER_LIMITS.minLeaseDurationMs;
 const MAX_LEASE_MS = ENTITY_CORE_SCHEDULER_LIMITS.maxLeaseDurationMs;
 
@@ -304,7 +309,7 @@ function awaitWithAbort(promise, signal) {
   });
 }
 
-function validateExecutionResult(result) {
+function validateExecutionResult(result, record) {
   plainObject(result, "execution result");
   const deliverableDigest = assertDigest(result.deliverableDigest, "deliverable digest");
   if (!Array.isArray(result.evidenceRefs) || result.evidenceRefs.length < 1 || result.evidenceRefs.length > 40) {
@@ -312,26 +317,45 @@ function validateExecutionResult(result) {
   }
   const evidenceRefs = [...new Set(result.evidenceRefs.map((value) => requiredText(value, "evidence reference", 180)))];
   if (!evidenceRefs.length) fail("missing_evidence", "Execution must return at least one durable evidence reference.");
-  return Object.freeze({ deliverableDigest, evidenceRefs: Object.freeze(evidenceRefs) });
+
+  let riskReviewAttestation = null;
+  if (record.agentId === "risk-auditor") {
+    const attestation = plainObject(result.riskReviewAttestation, "Risk Auditor task attestation");
+    if (record.requiresRiskReview !== false || record.reviewerAgentId !== null
+      || attestation.status !== "passed" || attestation.reviewerAgentId !== "risk-auditor"
+      || typeof attestation.reviewedTaskId !== "string" || !UUID.test(attestation.reviewedTaskId)
+      || attestation.reviewedTaskId === record.taskId) {
+      fail("risk_review_failed", "A Risk Auditor task must produce a passing attestation for a different canonical task.");
+    }
+    riskReviewAttestation = Object.freeze({
+      status: "passed",
+      reviewerAgentId: "risk-auditor",
+      reviewedTaskId: attestation.reviewedTaskId.toLowerCase(),
+      reviewedDeliverableDigest: assertDigest(
+        attestation.reviewedDeliverableDigest,
+        "reviewed deliverable digest",
+      ),
+      reviewId: requiredText(attestation.reviewId, "Risk review ID", 180),
+    });
+  } else if (result.riskReviewAttestation !== undefined) {
+    fail("risk_review_failed", "Only the Risk Auditor execution identity may produce a review attestation.");
+  }
+
+  return Object.freeze({
+    deliverableDigest,
+    evidenceRefs: Object.freeze(evidenceRefs),
+    ...(riskReviewAttestation ? { riskReviewAttestation } : {}),
+  });
 }
 
-function validateRiskReceipt(receipt, record, deliverableDigest) {
-  plainObject(receipt, "Risk Auditor receipt");
-  if (receipt.status !== "passed"
-    || receipt.reviewerAgentId !== "risk-auditor"
-    || receipt.taskId !== record.taskId
-    || receipt.deliverableDigest !== deliverableDigest
-    || typeof receipt.reviewId !== "string" || !receipt.reviewId.trim()
-    || receipt.reviewId.length > 180) {
-    fail("risk_review_failed", "The independent Risk Auditor receipt is missing, failed or bound to a different task/deliverable.");
+function validateRiskReviewTaskReference(value, record) {
+  plainObject(value, "Risk Auditor task reference");
+  if (value.status !== "completed"
+    || typeof value.riskReviewTaskId !== "string" || !UUID.test(value.riskReviewTaskId)
+    || value.riskReviewTaskId.toLowerCase() === record.taskId.toLowerCase()) {
+    fail("risk_review_failed", "Risk review must complete as a separate persisted Risk Auditor task.");
   }
-  return Object.freeze({
-    status: "passed",
-    reviewerAgentId: "risk-auditor",
-    taskId: record.taskId,
-    deliverableDigest,
-    reviewId: receipt.reviewId.trim(),
-  });
+  return value.riskReviewTaskId.toLowerCase();
 }
 
 async function recordBlocked(adapter, record, lease, code, now) {
@@ -519,29 +543,43 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       signal,
     })), signal);
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
-    const output = validateExecutionResult(execution);
+    const output = validateExecutionResult(execution, record);
     const completionEvidenceRefs = Object.freeze([...new Set([
+      ...record.evidenceRefs,
       ...output.evidenceRefs,
       payloadAuthority.evidenceRef,
       authority.evidenceRef,
     ])]);
 
-    let reviewReceipt;
+    let riskReviewTaskId;
     if (record.requiresRiskReview) {
-      if (!riskReview) fail("risk_review_unavailable", "Required independent Risk Auditor review service is unavailable.");
+      if (!riskReview) fail("risk_review_unavailable", "Required independent Risk Auditor task service is unavailable.");
       phase = "risk_review";
+      const reviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+        reviewedTaskId: record.taskId,
+        reviewedDeliverableDigest: output.deliverableDigest,
+        evidenceRefs: completionEvidenceRefs,
+      });
+      const reviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(reviewPayload);
       const reviewed = await awaitWithAbort(riskReview(Object.freeze({
         ownerId: record.ownerId,
         taskId: record.taskId,
         rootTaskId: record.rootTaskId,
+        parentTaskId: record.parentTaskId,
+        conversationId: record.conversationId,
         traceId: record.traceId,
         agentId: record.agentId,
+        capabilityIds: record.capabilityIds,
+        executionSurface: record.executionSurface,
+        privacyClass: record.privacyClass,
         reviewerAgentId: "risk-auditor",
         deliverableDigest: output.deliverableDigest,
         evidenceRefs: completionEvidenceRefs,
+        reviewPayload,
+        reviewPayloadDigest,
         signal,
       })), signal);
-      reviewReceipt = validateRiskReceipt(reviewed, record, output.deliverableDigest);
+      riskReviewTaskId = validateRiskReviewTaskReference(reviewed, record);
     }
     if (signal.aborted) fail("budget_exceeded", "The task execution deadline elapsed.");
     const runFinishedAt = monotonicNow();
@@ -564,7 +602,8 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
         deliverableDigest: output.deliverableDigest,
         evidenceRefs: completionEvidenceRefs,
         requiresRiskReview: record.requiresRiskReview,
-        ...(reviewReceipt ? { riskReviewReceipt: reviewReceipt } : {}),
+        ...(riskReviewTaskId ? { riskReviewTaskId } : {}),
+        ...(output.riskReviewAttestation ? { riskReviewAttestation: output.riskReviewAttestation } : {}),
         event: completionEvent,
       });
       return readMutationRecord(transaction, result, "completed", record.ownerId, record.taskId);
