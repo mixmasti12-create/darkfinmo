@@ -147,8 +147,12 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
       (jsonb_typeof(risk_review_receipt) = 'object'
         AND pg_column_size(risk_review_receipt) <= 2048
         AND public.entity_core_task_json_is_safe(risk_review_receipt, 0)
+        AND risk_review_receipt ? 'status'
+        AND risk_review_receipt ? 'reviewerAgentId'
+        AND risk_review_receipt ? 'reviewId'
         AND risk_review_receipt->>'status' = 'passed'
         AND risk_review_receipt->>'reviewerAgentId' = 'risk-auditor'
+        AND jsonb_typeof(risk_review_receipt->'reviewId') = 'string'
         AND length(risk_review_receipt->>'reviewId') BETWEEN 1 AND 180
         AND (
           (agent_id = 'risk-auditor'
