@@ -405,7 +405,13 @@ export class BrowserModelKernel {
         return { content: rawContent, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
-        this.publish({ lastError: message, message: "The shared model streaming request failed." });
+        const cancelled = error instanceof Error && error.name === "AbortError";
+        this.publish({
+          lastError: message,
+          message: cancelled
+            ? "Browser model worker stopped after task cancellation. Reload it in Model Centre before retrying."
+            : "The shared model streaming request failed.",
+        });
         throw error instanceof Error ? error : new Error(message);
       } finally {
         signal?.removeEventListener("abort", abortInference);
@@ -475,7 +481,13 @@ export class BrowserModelKernel {
         return { content, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser inference failed.";
-        this.publish({ lastError: message, message: "The shared model request failed." });
+        const cancelled = error instanceof Error && error.name === "AbortError";
+        this.publish({
+          lastError: message,
+          message: cancelled
+            ? "Browser model worker stopped after task cancellation. Reload it in Model Centre before retrying."
+            : "The shared model request failed.",
+        });
         throw error instanceof Error ? error : new Error(message);
       } finally {
         signal?.removeEventListener("abort", abortInference);
