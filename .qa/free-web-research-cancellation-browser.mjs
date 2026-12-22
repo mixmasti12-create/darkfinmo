@@ -125,6 +125,24 @@ try {
     const stopButton = panel.querySelector(".free-web-search-form button[aria-label='Stop public web search']");
     if (!(stopButton instanceof HTMLButtonElement)) throw new Error("Stop button was not mounted in the active research panel.");
     stopButton.dataset.darkfinmoNativeClickCount = "0";
+    window.__darkfinmoStopEventTrace = [];
+    const traceNodes = [
+      ["window", window],
+      ["document", document],
+      ["research-root", panel.closest("#researchDeskMount")],
+      ["page", panel.closest(".page")],
+      ["panel", panel],
+      ["form", stopButton.closest("form")],
+      ["button", stopButton],
+    ].filter((entry) => entry[1]);
+    for (const [label, node] of traceNodes) {
+      node.addEventListener("click", (event) => {
+        window.__darkfinmoStopEventTrace.push({ label, phase: "capture", eventPhase: event.eventPhase, cancelBubble: event.cancelBubble });
+      }, true);
+      node.addEventListener("click", (event) => {
+        window.__darkfinmoStopEventTrace.push({ label, phase: "bubble", eventPhase: event.eventPhase, cancelBubble: event.cancelBubble });
+      });
+    }
     stopButton.addEventListener("click", () => {
       stopButton.dataset.darkfinmoNativeClickCount = String(Number(stopButton.dataset.darkfinmoNativeClickCount) + 1);
     }, { capture: true });
@@ -140,6 +158,7 @@ try {
   const stopUiSnapshot = await researchPanel.evaluate((panel) => ({
     activePageId: panel.closest(".page")?.id ?? null,
     searchNotice: panel.querySelector(".free-web-status")?.textContent?.trim() ?? null,
+    stopEventTrace: window.__darkfinmoStopEventTrace ?? [],
     buttons: Array.from(panel.querySelectorAll(".free-web-search-form button")).map((button) => {
       const reactPropsKey = Object.keys(button).find((key) => key.startsWith("__reactProps$"));
       const reactProps = reactPropsKey ? button[reactPropsKey] : null;
