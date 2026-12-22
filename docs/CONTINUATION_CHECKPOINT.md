@@ -653,6 +653,20 @@ All five feature PRs below are open and unmerged, and all use base SHA `d7557d94
 - **CI artifact publisher isolation — [PR #785](https://github.com/mixmasti12-create/darkfinmo/pull/785)**, head `8aa6dff5508bd5c5989dc696f3f14cdbbd1cd186`. Exact-head push/PR DarkFinMo CI and CircleCI passed. PR artifact validation is read-only; publication is isolated to a successful push to `main`.
 - **Neon Object Storage artifacts — [PR #786](https://github.com/mixmasti12-create/darkfinmo/pull/786)**, head `932caa45285c7cec95013781a36721e46910fc96`. CircleCI and Android Companion passed on this exact head. Push and PR DarkFinMo CI plus browser smoke were still running at the time of this update; do not count earlier commit results as current-head validation. The adapter uses content-addressed artifact/manifest keys, readback verification and bounded streaming; it does not automatically delete staged objects after ambiguous failures. Any future orphan cleanup must first prove absence of a canonical PostgreSQL reference and apply a conservative grace period. No independent review is recorded.
 
+
+### CI artifact publisher containment — 22 December 2026
+
+An audit of the prior `.github/workflows/ci.yml` found that the Agent OS worker bundle job ran on pull requests targeting `main` with `contents: write` and force-pushed `automation/agent-os-worker-build`. This was a CI artifact-branch side effect, not a production deployment.
+
+Observed run evidence:
+- PR #786's synthetic merge commit `ee850e9d5560c0ec4e286647aa6842decd1b7d36` caused a force update from artifact-branch head `0f2dc81c…` to `863b1afe`.
+- The initial PR #787 run used synthetic merge commit `be609b619e34c4a97b91a38eeccb87604f8d1bd7` and force-updated the branch again, from `863b1afe` to `273e24fb`. Its manifest records `be609b619e34c4a97b91a38eeccb87604f8d1bd7` and the ZIP checksum is `ba147454a9f96a12f9e28fac76b24e0c776fb33813c2ca0bd6c0a9e3eacc90e4`. PR #787's changed application code is none; that bundle was built from the current-main worker sources, but its provenance is a synthetic PR merge commit rather than a main push.
+- No worker was deployed or activated by these jobs, and no Render or Neon production state was changed.
+
+The tested workflow correction (currently proposed by PR #785 and copied into PR #787 to protect its own checks) makes the PR bundle validation job read-only and separates publication into a job guarded by `push` to `refs/heads/main`. The main-push publisher consumes the same-run artifact built from that exact main SHA. The PR #787 branch now contains this correction; fresh exact-head checks must pass before it can be accepted.
+
+**Review/merge dependency:** PRs #785 and #787 contain the same `.github/workflows/ci.yml` isolation change. Review and merge one copy only; do not merge both. Until the main-only isolation change is on `main`, any pull-request workflow using the old main version can rewrite the artifact branch. PR #786 must be rebased onto the corrected main and revalidated after the publisher fix lands.
+
 ### Production database and storage boundary
 
 Production Neon project `summer-thunder-19070390` uses branch `br-withered-dust-big1cizz`. The production branch has no scheduler-specific migration from PR #784 applied. The prior read-only production catalog inspection did not find the durable scheduler control/event/checkpoint schema or server-side scheduler transaction boundary needed to claim S2 production acceptance.
