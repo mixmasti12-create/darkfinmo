@@ -287,6 +287,10 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
     }
 
     const artifacts = rawArtifacts.map(artifactBytes);
+    const names = new Set(artifacts.map(artifact => artifact.name));
+    if (names.size !== artifacts.length) {
+      fail("invalid_request", "Artifact names must be unique within a deliverable.");
+    }
     const totalBytes = artifacts.reduce((sum, artifact) => sum + artifact.byteLength, 0);
     if (totalBytes > MAX_TOTAL_BYTES) {
       fail("invalid_request", "Artifacts exceed the 512 KiB aggregate storage limit.");
@@ -338,13 +342,13 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       });
       const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8");
       const manifestSha256 = digestBytes(manifestBytes);
+      storedKeys.push(manifestKey);
       await putAndVerify(manifestKey, manifestBytes, "application/json", Object.freeze({
         sha256: manifestSha256.slice("sha256:".length),
         owner: ownerHash,
         task: taskId,
         name: hashHex("manifest.json"),
       }), signal);
-      storedKeys.push(manifestKey);
 
       return Object.freeze({
         manifestRef: objectRef(config.bucket, manifestKey),
@@ -353,13 +357,18 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       });
     } catch (error) {
       const cleaned = await cleanup(storedKeys);
+      if (!cleaned) {
+        const wrapped = new EntityCoreNeonObjectStorageError(
+          "storage_cleanup_incomplete",
+          "Neon Object Storage failed and cleanup of staged objects was incomplete.",
+        );
+        wrapped.cause = error;
+        throw wrapped;
+      }
       if (error instanceof EntityCoreNeonObjectStorageError) throw error;
-      const message = cleaned
-        ? "Neon Object Storage write or readback failed."
-        : "Neon Object Storage failed and cleanup of staged objects was incomplete.";
       const wrapped = new EntityCoreNeonObjectStorageError(
-        cleaned ? "storage_write_failed" : "storage_cleanup_incomplete",
-        message,
+        "storage_write_failed",
+        "Neon Object Storage write or readback failed.",
       );
       wrapped.cause = error;
       throw wrapped;
