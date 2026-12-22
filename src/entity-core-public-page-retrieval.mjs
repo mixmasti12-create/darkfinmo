@@ -54,7 +54,8 @@ export async function retrieveEntityCorePublicResearchPages(sources, parentSigna
           return { pageResponse, pageBody };
         }, {
           timeoutMs,
-          errorMessage: "Public source page retrieval timed out after 15 seconds.",
+          errorMessage: "Public source page retrieval timed out after "
+            + (timeoutMs >= 1_000 ? timeoutMs / 1_000 + " seconds." : timeoutMs + " ms."),
           onTimeout: () => linkedAbort.controller.abort(),
         });
 
