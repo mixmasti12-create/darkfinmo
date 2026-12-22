@@ -338,7 +338,7 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
     `SELECT event_id, sequence, event_type, actor_type, actor_id, to_status, details_json
        FROM public.entity_core_task_events
       WHERE user_id=$1 AND task_id=$2
-        AND event_type IN ('task_started','task_completed')
+        AND event_type IN ('task_claimed','task_started','task_completed')
       ORDER BY sequence ASC`,
     [ownerId, reviewTaskId],
   );
@@ -350,17 +350,43 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
   const startEvents = eventResult.rows.filter((event) => event.event_type === "task_started"
     && Number(event.sequence) < Number(completion.sequence));
   const started = startEvents.at(-1);
+  const claimEvents = eventResult.rows.filter((event) => event.event_type === "task_claimed"
+    && Number(event.sequence) < Number(started?.sequence));
+  const claimed = claimEvents.at(-1);
   const reviewerWorkerId = typeof completion.actor_id === "string" ? completion.actor_id.trim() : "";
   const startedWorkerId = typeof started?.actor_id === "string" ? started.actor_id.trim() : "";
+  const claimedWorkerId = typeof claimed?.actor_id === "string" ? claimed.actor_id.trim() : "";
   const targetWorkerId = typeof targetRow.lease_worker_id === "string" ? targetRow.lease_worker_id.trim() : "";
   const startedDetails = parseJson(started?.details_json, {});
   const completionDetails = parseJson(completion.details_json, {});
+  const claimDetails = parseJson(claimed?.details_json, {});
   const persistedEventAttestation = completionDetails?.riskReviewAttestation;
   const reviewerFencingToken = Number(reviewRow.fencing_token);
   const startedFencingToken = Number(startedDetails?.fencingToken);
   const completedFencingToken = Number(completionDetails?.fencingToken);
+  const reviewerKeyId = typeof completionDetails?.workerKeyId === "string" ? completionDetails.workerKeyId : "";
+  const reviewerCredentialId = typeof completionDetails?.workerCredentialId === "string" ? completionDetails.workerCredentialId : "";
+  const startedKeyId = typeof startedDetails?.workerKeyId === "string" ? startedDetails.workerKeyId : "";
+  const startedCredentialId = typeof startedDetails?.workerCredentialId === "string" ? startedDetails.workerCredentialId : "";
+  const claimedKeyId = typeof claimDetails?.workerKeyId === "string" ? claimDetails.workerKeyId : "";
+  const claimedCredentialId = typeof claimDetails?.workerCredentialId === "string" ? claimDetails.workerCredentialId : "";
   const reviewerDeliverableDigest = validDigest(reviewRow.deliverable_digest, "Risk review task deliverable digest");
-  if (!started || started.to_status !== "running" || started.actor_type !== "worker"
+  const targetClaimResult = await client.query(
+    `SELECT actor_id, details_json
+       FROM public.entity_core_task_events
+      WHERE user_id=$1 AND task_id=$2 AND event_type='task_claimed'
+        AND details_json->>'leaseId'=$3
+      ORDER BY sequence DESC LIMIT 1`,
+    [ownerId, targetTaskId, String(targetRow.lease_id ?? "")],
+  );
+  const targetClaim = targetClaimResult.rows[0];
+  const targetClaimDetails = parseJson(targetClaim?.details_json, {});
+  const targetKeyId = typeof targetClaimDetails?.workerKeyId === "string" ? targetClaimDetails.workerKeyId : "";
+  const targetCredentialId = typeof targetClaimDetails?.workerCredentialId === "string" ? targetClaimDetails.workerCredentialId : "";
+  if (!started || !claimed
+    || claimed.to_status !== "queued" || claimed.actor_type !== "worker"
+    || !claimedWorkerId || claimedWorkerId !== reviewerWorkerId
+    || started.to_status !== "running" || started.actor_type !== "worker"
     || startedDetails?.schedulerState !== "running"
     || completion.to_status !== "completed" || completion.actor_type !== "worker"
     || completionDetails?.schedulerState !== "completed"
@@ -369,6 +395,11 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
     || completedFencingToken !== reviewerFencingToken
     || !reviewerWorkerId || reviewerWorkerId !== startedWorkerId
     || !targetWorkerId || reviewerWorkerId === targetWorkerId
+    || !claimedKeyId || claimedKeyId !== reviewerKeyId || startedKeyId !== reviewerKeyId
+    || !targetKeyId || targetKeyId === reviewerKeyId
+    || !claimedCredentialId || claimedCredentialId !== reviewerCredentialId
+    || startedCredentialId !== reviewerCredentialId
+    || !targetCredentialId || targetCredentialId === reviewerCredentialId
     || completionDetails?.deliverableDigest !== reviewerDeliverableDigest
     || !persistedEventAttestation
     || persistedEventAttestation.status !== attestation.status
@@ -376,7 +407,7 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
     || persistedEventAttestation.reviewedTaskId !== attestation.reviewedTaskId
     || persistedEventAttestation.reviewedDeliverableDigest !== attestation.reviewedDeliverableDigest
     || persistedEventAttestation.reviewId !== attestation.reviewId) {
-    throw fail("risk_review_failed", "Risk Auditor attestation must be backed by a completed worker execution distinct from the target task executor.");
+    throw fail("risk_review_failed", "Risk Auditor attestation must be backed by a distinct authenticated worker credential, persisted claim, start and completion.");
   }
 
   return Object.freeze({
