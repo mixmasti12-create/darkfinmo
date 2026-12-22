@@ -453,7 +453,9 @@ function measureSearchResultRelevance(query, result) {
  */
 function meetsSearchRelevanceThreshold(relevance) {
   if (relevance.queryTermCount < 1) return false;
-  const minimumMatches = Math.max(1, Math.ceil(relevance.queryTermCount * 0.5));
+  const minimumMatches = relevance.queryTermCount === 1
+    ? 1
+    : Math.max(2, Math.ceil(relevance.queryTermCount * 0.5));
   return relevance.exactPhraseMatch || relevance.matchedTermCount >= minimumMatches;
 }
 
