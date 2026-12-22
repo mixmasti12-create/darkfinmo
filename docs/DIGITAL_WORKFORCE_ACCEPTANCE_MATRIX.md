@@ -1,3 +1,34 @@
+## Authoritative acceptance update — 22 December 2026
+
+The current governing architecture and execution order is [the Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). This update supersedes older matrix rows where the browser WebLLM provider is described as the default target. Older qualification evidence remains valid for the exact scope tested.
+
+### Backend-first Model Centre acceptance
+
+| Gate | Required evidence | Current state |
+|---|---|---|
+| Model control plane | Entity Core/Universal Agent Runtime use one provider-neutral, permission-checked model contract | Contract exists in parts; full central backend integration remains open |
+| Backend runtime | Ollama/llama.cpp managed by a backend Model Centre on a qualified private host | Node Agent OS has loopback-only local adapters; private website-to-host connectivity and production host are not accepted |
+| Artifact lifecycle | Approved model catalogue, license/revision, pinned manifest, bounded download, byte size and SHA-256 validation, staging/quarantine, persistent cache | Browser model artifacts have pins/attestation; backend-managed artifact lifecycle remains open |
+| Load and resource management | Central load/unload, single-flight locks, health, memory/VRAM budgets, queue and concurrency limits | Browser load cancellation exists in open #800; backend manager lifecycle and resource controls remain open |
+| Invocation governance | Per-call account, employee, task/run/step, provider/model, artifact digest, authorization snapshot and usage receipt | Existing identity and provenance infrastructure is partial; backend route acceptance remains open |
+| Cancellation and failure | Stop load, abort buffered/streaming inference, host loss/timeout/overload and no silent fallback | Browser-side cancellation in #800; backend host failure/cancellation acceptance remains open |
+| Owner experience | Model status, actual loaded identity, readiness, progress, limits and errors in the existing Entity Core UI | Existing Model Centre UI is present; backend status projection remains open |
+| Cutover | Backend passes real-host, security, multi-role, browser regression and owner acceptance before becoming default | Not accepted; Browser WebLLM must not be removed prematurely |
+
+### Updated top-level acceptance status
+
+- Website and Entity Core command surface: implemented foundation; full owner-visible workflow acceptance remains open.
+- Six canonical employees and bounded role paths: implemented foundation; independently verified real-work cohorts for all six remain open.
+- Backend-first Model Centre: target architecture approved in this plan; implementation and host commissioning remain open.
+- Research/search: bounded free/public paths exist; current relevance/retrieval integration and real-world source-quality acceptance remain open.
+- Durable scheduler and storage: clean S2, object-storage, persisted Risk provenance and S4 proposals are in PRs #801, #803, #805 and #806; all remain subject to dependency ordering, exact-head checks, independent review and isolated rehearsal.
+- Secure sandbox: #780 remains a draft proposal; production-host and independent security gates remain open.
+- Evolution, cross-device recovery, broad L2, L3/L4 and final owner verification remain unaccepted.
+
+No stage is accepted solely because a branch, UI, model identifier, synthetic test or benchmark exists. Evidence must match the exact role, task, runtime, model, host and acceptance criterion.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
