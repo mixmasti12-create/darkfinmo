@@ -1305,3 +1305,10 @@ test("public source page reads are bounded and concurrent so per-page deadlines 
   assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
   assert.match(chat, /const MAX_RESEARCH_PAGE_FETCHES = 2;/);
 });
+
+
+test("chat progress label does not misrepresent research and orchestration activity as local generation", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /<small>Working on your request…<\\/small>/);
+  assert.doesNotMatch(chat, /<small>Generating locally…<\\/small>/);
+});
