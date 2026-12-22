@@ -10,12 +10,12 @@
 ### Live queue delta — 22 December 2026 (latest exact-head reconciliation)
 
 - **Main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`; main CI, GitLab mirror and CircleCI passed. The last verified Render deployment was live on this SHA; a new Render read awaits owner selection of the only listed workspace, `My Workspace`.
-- **#787 publisher isolation:** head `f74fced3de527fc887281a94895e46a261e19b26`; push/PR CI `50989424391` / `50989431786` passed. Read-only PR bundle validation passed; publisher skipped. Independent review remains outstanding.
+- **#787 publisher isolation:** prior head `f74fced3de527fc887281a94895e46a261e19b26` passed push/PR CI `50989424391` / `50989431786`; PR bundle validation passed and publisher skipped. This checkpoint refresh advances the branch; require new exact-head checks before merge.
 - **#794 browser model-load cancellation:** head `cb8350c57304c4b431c2adc0b673f0a722dcc22c`; push/PR full CI and browser regression passed. Owner acceptance and independent review remain open; no deployment.
 - **#784 S2 durable scheduler:** head `95fd9b3cd300fedb60afca65c88c683ce3dda5c4`; push/PR CI and disposable PostgreSQL 18 conformance passed. No production Neon migration.
 - **#795 S4 PostgreSQL recovery assessment:** head `3328ec2a622a2cd41d8cd43d68cced9dbadda834`; push, PR and PostgreSQL 18 read-only conformance passed. Assessment only; no mutation, telemetry write or worker.
-- **#796 persisted Risk Auditor provenance:** rebased successor to #791, latest head `6ae021c5ebdbed91d9368a91b598337afb780753`. The previous-head PostgreSQL failure was a missing top-level `controlEpoch` projection, now restored. Latest PR PostgreSQL conformance `50990253359` passed; latest general and browser jobs were still running.
-- **#790, #792, #789, #780, #788 and #786:** all passed their current exact-head check sets. #780 remains draft and is not Render-host qualified; #786 is an uncommissioned artifact-storage adapter.
+- **#796 persisted Risk Auditor provenance:** rebased successor to #791, head `6ae021c5ebdbed91d9368a91b598337afb780753`. The previous-head control-epoch projection regression was fixed; latest push general `50990244627`, browser `50990244584`, PR general `50990253406` and PostgreSQL 18 PR conformance `50990253359` all passed.
+- **#790, #792, #789, #780, #788 and #786:** all passed their listed current exact-head check sets. #780 remains draft and is not Render-host qualified; #786 remains an uncommissioned storage adapter.
 - **Closed/superseded:** #769 → #795; #791 → #796; #793 was an exact duplicate of #795. Closed without merge.
 - **Dependencies/governance:** 11 active implementation PRs remain (#787, #796, #795, #794, #784, #790, #792, #780, #789, #788, #786). The focal PRs #787, #794, #795 and #796 have no submitted reviews. Branch-protection enforcement is unverified because the endpoint returned HTTP 403 and the rulesets list was empty. Green CI is not approval.
 - **Production boundary:** no production migration, scheduler worker, queue poller, recurring schedule, recovery mutation, real-money/paper trading or L3/L4 autonomy is enabled. Owner authority remains final.
