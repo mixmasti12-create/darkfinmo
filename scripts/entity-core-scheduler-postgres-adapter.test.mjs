@@ -196,7 +196,93 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     const fixture = await readFile(new URL("./fixtures/entity-core-scheduler-postgres-base.sql", import.meta.url), "utf8");
     const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
     await admin.query(fixture);
-    await admin.query(migration);
+    // Create a realistically over-privileged but non-superuser role through
+    // neondb_owner itself. PostgreSQL grants the creator ADMIN OPTION on the
+    // new role; the migration must safely downgrade it using Neon owner grants.
+    const ownerClient = await pool.connect();
+    try {
+      // Role attributes are not inherited in PostgreSQL. The Neon project
+      // owner must explicitly SET ROLE neon_superuser to create or alter roles.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        `CREATE ROLE darkfinmo_entity_core_scheduler_service
+           LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
+      );
+      await ownerClient.query("RESET ROLE");
+
+      // Seed an unsafe membership: the project owner can inherit and delegate
+      // the service role. Migration 0024 must reduce this to SET-only.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        `GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner
+           WITH INHERIT TRUE, SET TRUE, ADMIN TRUE`,
+      );
+      // Also seed an unrelated principal; the migration must reject it rather
+      // than silently retaining an unauthorized way into the service role.
+      await ownerClient.query(
+        "GRANT darkfinmo_entity_core_scheduler_service TO authenticated",
+      );
+      await ownerClient.query("RESET ROLE");
+      await assert.rejects(
+        ownerClient.query(migration),
+        /unexpected role membership/i,
+        "migration must reject unauthorized principals already attached to the service role",
+      );
+      await ownerClient.query("ROLLBACK");
+
+      // Remove the test-only unauthorized membership and apply the migration.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        "REVOKE darkfinmo_entity_core_scheduler_service FROM authenticated",
+      );
+      await ownerClient.query("RESET ROLE");
+
+      // The migration itself temporarily switches into neon_superuser only
+      // for role DDL, then must restore the original project-owner identity.
+      await ownerClient.query(migration);
+      const restoredIdentity = await ownerClient.query(
+        "SELECT current_user AS current_user, session_user AS session_user",
+      );
+      assert.deepEqual(restoredIdentity.rows[0], {
+        current_user: "neondb_owner",
+        session_user: "neondb_owner",
+      }, "migration must restore the application-object owner after role DDL");
+    } finally {
+      ownerClient.release();
+    }
+
+    const serviceRole = await admin.query(
+      `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls,
+              r.rolreplication, r.rolinherit, (a.rolpassword IS NULL) AS password_cleared
+         FROM pg_roles r
+         JOIN pg_authid a ON a.oid = r.oid
+        WHERE r.rolname = 'darkfinmo_entity_core_scheduler_service'`,
+    );
+    assert.deepEqual(serviceRole.rows[0], {
+      rolcanlogin: false,
+      rolsuper: false,
+      rolcreatedb: false,
+      rolcreaterole: false,
+      rolbypassrls: false,
+      rolreplication: false,
+      rolinherit: false,
+      password_cleared: true,
+    }, "migration 0024 must downgrade an unsafe pre-existing non-superuser role");
+
+    const membership = await admin.query(
+      `SELECT m.admin_option, m.inherit_option, m.set_option
+         FROM pg_auth_members m
+         JOIN pg_roles granted ON granted.oid = m.roleid
+         JOIN pg_roles member ON member.oid = m.member
+        WHERE granted.rolname = 'darkfinmo_entity_core_scheduler_service'
+          AND member.rolname = 'neondb_owner'`,
+    );
+    assert.deepEqual(membership.rows, [{
+      admin_option: false,
+      inherit_option: false,
+      set_option: true,
+    }], "neondb_owner must use explicit SET ROLE and must not inherit or delegate the service role");
+
     adapter = createEntityCoreSchedulerPostgresAdapter({
       pool,
       getOwnerId: async () => OWNER,
@@ -750,6 +836,55 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       }));
       assert.deepEqual(stopped, { controlEpoch: 2, paused: true, stopped: true });
       assert.equal(await tx(adapter, (transaction) => transaction.readControlState()).then((value) => value.stopped), true);
+    });
+
+    await t.test("database constraints reject bigint counters above the JavaScript safe integer range", async () => {
+      const unsafe = "9007199254740992";
+
+      for (const column of ["fencing_token", "cancellation_epoch", "control_epoch"]) {
+        await assert.rejects(
+          admin.query(
+            `UPDATE public.entity_core_scheduler_task_state
+                SET ${column}=$3::bigint
+              WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskB.taskId, unsafe],
+          ),
+          (error) => error.code === "23514"
+            && error.constraint === "entity_core_scheduler_task_state_revision_check",
+          `task-state ${column} must not exceed Number.MAX_SAFE_INTEGER`,
+        );
+      }
+
+      await assert.rejects(
+        admin.query(
+          `UPDATE public.entity_core_scheduler_controls
+              SET control_epoch=$2::bigint
+            WHERE user_id=$1`,
+          [OWNER, unsafe],
+        ),
+        (error) => error.code === "23514"
+          && error.constraint === "entity_core_scheduler_controls_epoch_safe_check",
+        "owner control epoch must not exceed Number.MAX_SAFE_INTEGER",
+      );
+
+      await assert.rejects(
+        admin.query(
+          `INSERT INTO public.entity_core_scheduler_control_events
+            (event_id,user_id,control_epoch,idempotency_key,event_type,paused,stopped,occurred_at,payload_digest)
+           VALUES ($1,$2,$3::bigint,$4,'scheduler_paused',true,false,$5,$6)`,
+          [randomUUID(), OWNER, unsafe, randomUUID(), NOW, DIGEST],
+        ),
+        (error) => error.code === "23514"
+          && error.constraint === "entity_core_scheduler_control_events_epoch_safe_check",
+        "control-event epoch must not exceed Number.MAX_SAFE_INTEGER",
+      );
+
+      const stillReadable = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
+      assert.equal(stillReadable.fencingToken, 2,
+        "rejected oversized counter writes must leave the original durable fencing token intact");
+      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch, 2,
+        "rejected oversized control writes must leave the original owner control epoch intact");
     });
 
     await t.test("recovery reads are owner-scoped and exclude terminal task records", async () => {
