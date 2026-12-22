@@ -381,6 +381,11 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
     const taskId = requireUuid(request.taskId, "taskId");
     const deliverableDigest = requireDigest(request.deliverableDigest, "deliverableDigest");
     const name = requireName(request.name);
+    const expectedSha256 = requireDigest(request.expectedSha256, "expectedSha256");
+    if (!Number.isInteger(request.expectedBytes) || request.expectedBytes < 0
+      || request.expectedBytes > MAX_ARTIFACT_BYTES) {
+      fail("invalid_request", "expectedBytes must be between zero and 128 KiB.");
+    }
     if (request.signal !== undefined && !(request.signal instanceof AbortSignal)) {
       fail("invalid_request", "signal must be an AbortSignal when provided.");
     }
@@ -411,8 +416,10 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       if (metadata.owner !== ownerHash || metadata.task !== taskId
         || metadata.name !== hashHex(name)
         || metadata.sha256 !== sha256.slice("sha256:".length)
+        || sha256 !== expectedSha256
+        || bytes.length !== request.expectedBytes
         || response.ContentLength !== bytes.length) {
-        fail("storage_integrity_failed", "Stored artifact failed owner, task, length or digest verification.");
+        fail("storage_integrity_failed", "Stored artifact failed owner, task, committed length or committed SHA-256 verification.");
       }
       return Object.freeze({
         name,
