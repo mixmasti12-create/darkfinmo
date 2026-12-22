@@ -183,11 +183,6 @@ async function bodyToBuffer(body, maxBytes, signal) {
     if (bytes.length > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
     return bytes;
   }
-  if (body && typeof body.transformToByteArray === "function") {
-    const bytes = Buffer.from(await body.transformToByteArray());
-    if (bytes.length > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
-    return bytes;
-  }
   if (body && typeof body[Symbol.asyncIterator] === "function") {
     const chunks = [];
     let total = 0;
@@ -195,12 +190,36 @@ async function bodyToBuffer(body, maxBytes, signal) {
       assertNotAborted(signal);
       const bytes = Buffer.from(chunk);
       total += bytes.length;
-      if (total > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+      if (total > maxBytes) {
+        fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+      }
       chunks.push(bytes);
     }
     return Buffer.concat(chunks, total);
   }
-  fail("storage_read_failed", "Object storage returned an unsupported response body.");
+  if (body && typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        assertNotAborted(signal);
+        const { done, value } = await reader.read();
+        if (done) break;
+        const bytes = Buffer.from(value);
+        total += bytes.length;
+        if (total > maxBytes) {
+          try { await reader.cancel("Stored artifact exceeded its declared size limit."); } catch {}
+          fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+        }
+        chunks.push(bytes);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    return Buffer.concat(chunks, total);
+  }
+  fail("storage_read_failed", "Object storage returned a response body without a bounded streaming reader.");
 }
 
 function readText(bytes) {
