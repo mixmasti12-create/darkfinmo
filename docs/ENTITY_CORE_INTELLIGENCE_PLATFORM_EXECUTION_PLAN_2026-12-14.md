@@ -1,5 +1,20 @@
 # Entity Core Intelligence Platform — Execution Plan
 
+### Current live delta — 22 December 2026
+
+This source check supersedes older queue and Render-read statements below.
+
+- **GitHub main and Render:** main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) was freshly read and remains live at `https://darkfinmo-production.onrender.com`; deployment `dep-dckru6s9v7es739ju7n0` is live on that exact main SHA. Service configuration remains Free / Singapore / one instance / main auto-deploy with checks-pass trigger. Main branch API reports `protected=false`. No feature PR is deployed.
+- **#787 — CI publisher isolation:** current head `5e5ce57a18ca43259c1b6698c9ab26cb5e11f42b`. Push general CI `50991847020` passed; PR general CI job `157424044175` passed; the PR-only isolated bundle validation job `157425649671` was still running at this check. The write-capable publisher is skipped for PR events. The main branch retains the old publisher behavior until #787 is independently reviewed and merged.
+- **#797 — search relevance:** base refreshed to the current #787 head above. Current head `a022fb9fb3a7f3723418269d35ccc8d50003e58a` adds a half-query coverage threshold regression; push CI `50992121300` was running at this check. Earlier head `e3980b70c7d1f516e48cac578e15d314744b3456` passed push and PR CI but is superseded. The filter is lexical relevance screening, not semantic/truth verification.
+- **#784 — durable PostgreSQL scheduler S2:** exact head `95fd9b3cd300fedb60afca65c88c683ce3dda5c4`; push/PR general suites and PostgreSQL 18 disposable conformance passed. This does not establish production Neon compatibility or authorize a migration.
+- **#795 — durable S4 recovery assessment:** exact head `3328ec2a622a2cd41d8cd43d68cced9dbadda834`; push/PR general CI and PostgreSQL 18 conformance passed. Recovery assessment uses owner-scoped bounded reads in database-enforced SERIALIZABLE READ ONLY transactions; it performs no recovery mutation.
+- **#796 — persisted independent Risk Auditor provenance:** exact head `6ae021c5ebdbed91d9368a91b598337afb780753`; push/PR general CI, PostgreSQL 18 conformance and authenticated workspace/browser checks passed. The earlier head's missing top-level `controlEpoch` projection was corrected.
+- **Other open work:** #786 (Neon Object Storage adapter), #789 (bounded public page retrieval), #790 (task-driven model inference cancellation), #794 (owner-visible model-load stop) and draft #780 (Linux scheduler sandbox) passed their recorded exact-head test/qualification suites. #780 is not Render-host qualified; #786 still lacks private-bucket policy attestation and transaction binding.
+- **Queue cleanup:** #785, #788, #769, #791, #792 and #793 are closed without merge. The active implementation PRs are #787, #797, #796, #795, #794, #784, #790, #780, #789 and #786.
+- **Governance:** no active PR has a submitted independent review. Green CI is not review approval. No branch protection is enforced on main per the branch API result. Do not merge or deploy without the independent governance and owner gates.
+- **Production boundary:** no production Neon migration, private artifact bucket binding, worker, queue poller, recurring timer, recovery execution, real-money/paper trading, or L3/L4 autonomy was activated. Owner authority remains unchanged.
+
 ## Verified continuation update — 22 December 2026 (fresh main and exact-head workstream audit)
 
 **GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`; main CI, GitLab mirror and CircleCI passed. Last verified Render deployment `dep-dckru6s9v7es739ju7n0` ran this SHA. A fresh Render read awaits owner selection of the only listed workspace, `My Workspace`, because no workspace is selected.
