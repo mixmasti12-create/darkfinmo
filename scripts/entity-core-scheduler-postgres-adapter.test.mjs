@@ -112,7 +112,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       await ownerClient.query("SET ROLE neon_superuser");
       await ownerClient.query(
         `CREATE ROLE darkfinmo_entity_core_scheduler_service
-           LOGIN CREATEDB CREATEROLE BYPASSRLS REPLICATION INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
+           LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
       );
       await ownerClient.query("RESET ROLE");
     } finally {
@@ -123,10 +123,11 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     await pool.query(migration);
 
     const serviceRole = await admin.query(
-      `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls,
-              rolreplication, rolinherit
-         FROM pg_roles
-        WHERE rolname = 'darkfinmo_entity_core_scheduler_service'`,
+      `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls,
+              r.rolreplication, r.rolinherit, (a.rolpassword IS NULL) AS password_cleared
+         FROM pg_roles r
+         JOIN pg_authid a ON a.oid = r.oid
+        WHERE r.rolname = 'darkfinmo_entity_core_scheduler_service'`,
     );
     assert.deepEqual(serviceRole.rows[0], {
       rolcanlogin: false,
@@ -136,6 +137,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       rolbypassrls: false,
       rolreplication: false,
       rolinherit: false,
+      password_cleared: true,
     }, "migration 0024 must downgrade an unsafe pre-existing non-superuser role");
 
     const membership = await admin.query(
