@@ -33,10 +33,6 @@ function makeHarness(options = {}) {
   class GetObjectCommand {
     constructor(input) { this.input = input; }
   }
-  class DeleteObjectCommand {
-    constructor(input) { this.input = input; }
-  }
-
   const client = {
     async send(command, sendOptions) {
       calls.push({ command, sendOptions });
@@ -75,11 +71,6 @@ function makeHarness(options = {}) {
         if (options.corruptGetAt === getCount) result.Body[0] ^= 0x01;
         return result;
       }
-      if (command instanceof DeleteObjectCommand) {
-        if (options.failDelete) throw new Error("synthetic cleanup failure");
-        objects.delete(command.input.Key);
-        return {};
-      }
       throw new Error("Unknown command");
     },
   };
@@ -90,14 +81,12 @@ function makeHarness(options = {}) {
     client,
     PutObjectCommand,
     GetObjectCommand,
-    DeleteObjectCommand,
     store: createEntityCoreNeonObjectStorageArtifactStore({
       client,
       bucket: BUCKET,
       bucketAccessLevel: "private",
       PutObjectCommand,
       GetObjectCommand,
-      DeleteObjectCommand,
     }),
   };
 }
@@ -117,7 +106,6 @@ test("rejects a bucket not explicitly declared private", () => {
       bucketAccessLevel: "public_read",
       PutObjectCommand: h.PutObjectCommand,
       GetObjectCommand: h.GetObjectCommand,
-      DeleteObjectCommand: h.DeleteObjectCommand,
     }),
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "invalid_configuration",
   );
@@ -224,6 +212,8 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [{ ...valid, bytes: valid.bytes + 1 }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [{ ...valid, sha256: DIGEST }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [valid, { ...valid, content: "different", bytes: 9, sha256: sha256(Buffer.from("different")) }] },
+    { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [artifact("bad.txt", "text/plain", "\uD800")] },
+    { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [artifact("bad.json", "application/json", "{not-json")] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: new Array(11).fill(valid) },
   ];
   for (const request of invalidRequests) {
@@ -235,7 +225,7 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
   assert.equal(h.calls.length, 0);
 });
 
-test("fails closed and removes staged objects when readback integrity fails", async () => {
+test("fails closed on readback corruption and leaves any unreferenced object for ledger reconciliation", async () => {
   const h = makeHarness({ corruptGetAt: 1 });
   await assert.rejects(
     () => h.store.writeArtifacts({
@@ -246,37 +236,66 @@ test("fails closed and removes staged objects when readback integrity fails", as
     }),
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_integrity_failed",
   );
-  assert.equal(h.objects.size, 0);
-  assert.ok(h.calls.some(call => call.command instanceof h.DeleteObjectCommand));
+  assert.equal(h.objects.size, 1);
+  assert.equal(h.calls.some(call => call.command.constructor.name === "DeleteObjectCommand"), false);
 });
 
-test("removes already-uploaded artifacts when a later manifest write fails", async () => {
-  const h = makeHarness({ failPutAt: 2 });
+test("a failed retry never deletes objects referenced by an earlier successful write", async () => {
+  const h = makeHarness({ failPutAt: 4 });
+  const request = {
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [sampleArtifacts()[0]],
+  };
+  const first = await h.store.writeArtifacts(request);
   await assert.rejects(
-    () => h.store.writeArtifacts({
-      ownerId: OWNER_A,
-      taskId: TASK,
-      deliverableDigest: DIGEST,
-      artifacts: [sampleArtifacts()[0]],
-    }),
+    () => h.store.writeArtifacts(request),
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_write_failed",
   );
-  assert.equal(h.objects.size, 0);
+
+  assert.equal(h.objects.size, 2, "the artifact and manifest from the earlier success remain stored");
+  const key = first.artifactReceipts[0].ref.replace("neon-s3://" + BUCKET + "/", "");
+  assert.equal(h.objects.has(key), true);
+  const read = await h.store.readArtifact({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    name: first.artifactReceipts[0].name,
+    expectedSha256: first.artifactReceipts[0].sha256,
+    expectedBytes: first.artifactReceipts[0].bytes,
+  });
+  assert.equal(read.content, request.artifacts[0].content);
+  assert.equal(h.objects.has(first.manifestRef.replace("neon-s3://" + BUCKET + "/", "")), true);
 });
 
+test("different artifact bytes under the same claimed deliverable digest never overwrite an earlier object", async () => {
+  const h = makeHarness();
+  const first = await h.store.writeArtifacts({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [artifact("summary.md", "text/markdown", "first version")],
+  });
+  const second = await h.store.writeArtifacts({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [artifact("summary.md", "text/markdown", "second version")],
+  });
 
-test("reports incomplete cleanup rather than hiding residual staged objects", async () => {
-  const h = makeHarness({ corruptGetAt: 1, failDelete: true });
-  await assert.rejects(
-    () => h.store.writeArtifacts({
-      ownerId: OWNER_A,
-      taskId: TASK,
-      deliverableDigest: DIGEST,
-      artifacts: [sampleArtifacts()[0]],
-    }),
-    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_cleanup_incomplete",
-  );
-  assert.equal(h.objects.size, 1, "the failed cleanup remains visible as an explicit residual object");
+  assert.notEqual(first.artifactReceipts[0].ref, second.artifactReceipts[0].ref);
+  assert.notEqual(first.manifestRef, second.manifestRef);
+  const firstRead = await h.store.readArtifact({
+    ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, name: "summary.md",
+    expectedSha256: first.artifactReceipts[0].sha256, expectedBytes: first.artifactReceipts[0].bytes,
+  });
+  const secondRead = await h.store.readArtifact({
+    ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, name: "summary.md",
+    expectedSha256: second.artifactReceipts[0].sha256, expectedBytes: second.artifactReceipts[0].bytes,
+  });
+  assert.equal(firstRead.content, "first version");
+  assert.equal(secondRead.content, "second version");
 });
 
 test("readArtifact rejects a wrong owner instead of returning another owner's object", async () => {
