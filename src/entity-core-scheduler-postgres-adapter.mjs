@@ -207,6 +207,7 @@ function normalizeRecord(row) {
     status: row.scheduler_status,
     attempts: Number(row.attempts),
     fencingToken: Number(row.fencing_token),
+    controlEpoch: Number(row.control_epoch),
     lease,
     checkpointRef: row.checkpoint_ref,
     checkpointDigest: row.checkpoint_digest,
