@@ -92,7 +92,9 @@ async function tx(adapter, operation) {
 
 const RISK_REVIEW_DIGEST = "sha256:" + "c".repeat(64);
 
-async function runRiskAuditorTask(adapter, target, reviewedDeliverableDigest, workerId) {
+async function runRiskAuditorTask(
+  adapter, target, reviewedDeliverableDigest, workerId, privacyClass = target.privacyClass,
+) {
   const rootTaskId = target.parentTaskId ? target.rootTaskId : target.taskId;
   const parentTaskId = target.parentTaskId ?? target.taskId;
   const reviewEnvelope = envelope({
@@ -101,7 +103,7 @@ async function runRiskAuditorTask(adapter, target, reviewedDeliverableDigest, wo
     conversationId: target.conversationId,
     traceId: "risk-review-" + randomUUID(),
     agentId: "risk-auditor",
-    privacyClass: target.privacyClass,
+    privacyClass,
     reviewerAgentId: null,
     requiresRiskReview: false,
     capabilityIds: [...target.capabilityIds],
@@ -386,6 +388,27 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
           event: forgedReceiptEvent,
         })),
         /Free-form Risk receipts are not accepted/,
+      );
+
+      const downgradedPrivacyReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-lower-privacy", "public",
+      );
+      const downgradedPrivacyEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: ["evidence://source-1"],
+          requiresRiskReview: true,
+          riskReviewTaskId: downgradedPrivacyReview.taskId,
+          event: downgradedPrivacyEvent,
+        })),
+        /same canonical owner task scope/,
       );
 
       const sameWorkerReview = await runRiskAuditorTask(
