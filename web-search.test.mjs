@@ -73,7 +73,8 @@ test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-
   assert.equal(result.searchSourceCount, 3);
   assert.equal(result.searchAttemptCount, 3);
   assert.deepEqual(result.searchSources.map(source => source.status), ["ok", "ok", "ok"]);
-  assert.equal(result.resultCount, 4, "identical publisher URLs are merged across search pages");
+  assert.equal(result.resultCount, 1, "only the query-matching publisher URL is retained after duplicate aggregation");
+  assert.equal(result.withheldLowRelevanceCount, 3, "weakly matched unique URLs are withheld when a relevant lead exists");
   const policy = result.results.find(item => item.url === "https://finance.example.test/policy");
   assert.ok(policy);
   assert.equal(policy.searchProviderCount, 3);
