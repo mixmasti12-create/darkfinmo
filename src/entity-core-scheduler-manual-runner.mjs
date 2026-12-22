@@ -12,6 +12,7 @@
  * The executor and payload loader must honour the supplied AbortSignal.
  */
 import { randomUUID } from "node:crypto";
+import { ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA } from "./entity-core-scheduler-worker-identity.mjs";
 import {
   createEntityCoreSchedulerRiskReviewPayload,
   hashEntityCoreSchedulerRiskReviewPayload,
@@ -175,7 +176,7 @@ function createFence(record, lease) {
   });
 }
 
-function createEvent(record, eventType, occurredAt, payloadDigest) {
+function createEvent(record, eventType, occurredAt, payloadDigest, workerPrincipal) {
   return Object.freeze({
     eventId: randomUUID(),
     ownerId: record.ownerId,
@@ -185,6 +186,8 @@ function createEvent(record, eventType, occurredAt, payloadDigest) {
     eventType,
     occurredAt,
     payloadDigest: assertDigest(payloadDigest, "event payload digest"),
+    workerKeyId: workerPrincipal.keyId,
+    workerCredentialId: workerPrincipal.credentialId,
   });
 }
 
@@ -198,8 +201,8 @@ async function readMutationRecord(transaction, result, expectedState, ownerId, t
   return assertRecord(record, "committed task record");
 }
 
-async function updateState(adapter, record, lease, nextState, eventType, now, patch) {
-  const event = createEvent(record, eventType, now, record.payloadDigest);
+async function updateState(adapter, record, lease, nextState, eventType, now, patch, workerPrincipal) {
+  const event = createEvent(record, eventType, now, record.payloadDigest, workerPrincipal);
   return withEntityCoreSchedulerDurableTransaction(adapter, async (transaction) => {
     const mutation = await transaction.compareAndSetTaskAndAppendEvent({
       fence: createFence(record, lease),
@@ -358,21 +361,21 @@ function validateRiskReviewTaskReference(value, record) {
   return value.riskReviewTaskId.toLowerCase();
 }
 
-async function recordBlocked(adapter, record, lease, code, now) {
+async function recordBlocked(adapter, record, lease, code, now, workerPrincipal) {
   const updated = await updateState(adapter, record, lease, "blocked", "task_blocked", now, {
     lease: null,
     blockedReasonCode: code,
-  });
+  }, workerPrincipal);
   return updated
     ? Object.freeze({ status: "blocked", taskId: record.taskId, reasonCode: code, record: updated })
     : Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
 }
 
-async function recordFailed(adapter, record, lease, code, now) {
+async function recordFailed(adapter, record, lease, code, now, workerPrincipal) {
   const updated = await updateState(adapter, record, lease, "failed", "task_failed", now, {
     lease: null,
     failureCode: code,
-  });
+  }, workerPrincipal);
   return updated
     ? Object.freeze({ status: "failed", taskId: record.taskId, reasonCode: code, record: updated })
     : Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
@@ -385,12 +388,13 @@ async function recordFailed(adapter, record, lease, code, now) {
  * payload, permission, executor and Risk-review services. This function does
  * not create any of those services or make them available to the application.
  */
-export async function runOneEntityCoreScheduledWorkItem(input) {
+async function runOneEntityCoreScheduledWorkItem(input, workerPrincipal) {
   plainObject(input, "manual runner input");
   if (input.adapter?.schema !== ENTITY_CORE_SCHEDULER_DURABLE_ADAPTER_SCHEMA) {
     fail("invalid_adapter", "The manually invoked runner requires the versioned durable scheduler adapter.");
   }
-  const workerId = requiredText(input.workerId, "workerId", 120);
+  const workerId = requiredText(workerPrincipal.workerId, "authenticated worker ID", 120);
+  const authorizedAgentIds = workerPrincipal.authorizedAgentIds;
   const leaseDurationMs = input.leaseDurationMs === undefined ? 30_000 : input.leaseDurationMs;
   if (!Number.isSafeInteger(leaseDurationMs) || leaseDurationMs < MIN_LEASE_MS || leaseDurationMs > MAX_LEASE_MS) {
     fail("invalid_lease_duration", "Lease duration must be between 1 second and 5 minutes.");
@@ -421,12 +425,18 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       now: firstNow,
       leaseDurationMs,
       expectedControlEpoch: control.controlEpoch,
+      authorizedAgentIds,
+      workerKeyId: workerPrincipal.keyId,
+      workerCredentialId: workerPrincipal.credentialId,
     });
     if (!selected) {
       return Object.freeze({ controlState: Object.freeze({ ...control }), claim: null, idleReason: "no_eligible_task" });
     }
     const record = assertRecord(selected.record, "claimed task record");
     const lease = Object.freeze({ ...assertLease(record, selected.lease) });
+    if (!authorizedAgentIds.includes(record.agentId)) {
+      fail("worker_role_not_authorized", "Authenticated worker is not authorized for the claimed employee role.");
+    }
     const requestedAtMs = Date.parse(firstNow);
     const maximumExpiryMs = Math.min(
       requestedAtMs + leaseDurationMs,
@@ -474,7 +484,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       signal,
     })), signal);
     if (!permissionDecision || permissionDecision.allowed !== true) {
-      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"));
+      return await recordBlocked(input.adapter, record, lease, "permission_denied", canonicalUtc(now(), "runner time"), workerPrincipal);
     }
     const payloadAuthority = validateAuthorization(permissionDecision, record, "read_task_payload");
     if (!payloadAuthority) {
@@ -502,7 +512,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       signal,
     })), signal);
     if (!executionPermissionDecision || executionPermissionDecision.allowed !== true) {
-      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"));
+      return await recordBlocked(input.adapter, record, lease, "permission_revoked_before_execution", canonicalUtc(now(), "runner time"), workerPrincipal);
     }
     const authority = validateAuthorization(executionPermissionDecision, record, "execute_task");
     if (!authority) {
@@ -519,6 +529,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       "task_started",
       startedAt,
       { startedAt, lease },
+      workerPrincipal,
     );
     if (!runningRecord) {
       return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "stale_or_conflicting_fence" });
@@ -595,6 +606,7 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
       "task_completed",
       canonicalUtc(now(), "runner time"),
       output.deliverableDigest,
+      workerPrincipal,
     );
     const completed = await withEntityCoreSchedulerDurableTransaction(input.adapter, async (transaction) => {
       const result = await transaction.completeTaskAndAppendEvidence({
@@ -625,11 +637,64 @@ export async function runOneEntityCoreScheduledWorkItem(input) {
         : "execution_failed";
     const at = canonicalUtc(now(), "runner time");
     if (phase === "permission" || phase === "payload") {
-      return await recordBlocked(input.adapter, record, lease, code, at);
+      return await recordBlocked(input.adapter, record, lease, code, at, workerPrincipal);
     }
     if (phase === "start") {
       return Object.freeze({ status: "conflict", taskId: record.taskId, reasonCode: "start_transition_not_confirmed" });
     }
-    return await recordFailed(input.adapter, record, lease, code, at);
+    return await recordFailed(input.adapter, record, lease, code, at, workerPrincipal);
   }
+}
+
+
+/**
+ * Bind the worker verifier at trusted server-composition time. Request input
+ * contains only the signed credential; worker IDs, key IDs and role grants are
+ * always derived from the verifier's active registry record.
+ */
+export function createEntityCoreSchedulerManualRunner(options) {
+  plainObject(options, "authenticated manual runner options");
+  const verifier = plainObject(options.workerIdentityVerifier, "worker identity verifier");
+  if (verifier.schema !== ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA
+    || typeof verifier.verify !== "function") {
+    fail("invalid_worker_identity_verifier", "A versioned trusted worker identity verifier is required.");
+  }
+
+  return async function runAuthenticatedEntityCoreWorkItem(input) {
+    plainObject(input, "authenticated manual runner input");
+    for (const untrustedField of ["workerId", "keyId", "workerKeyId", "workerCredentialId", "authorizedAgentIds"]) {
+      if (Object.hasOwn(input, untrustedField)) {
+        fail("untrusted_worker_identity", "Worker identity and role fields must come only from a verified signed credential.");
+      }
+    }
+    if (typeof input.workerCredential !== "string" || !input.workerCredential) {
+      fail("worker_credential_required", "A signed one-use worker credential is required.");
+    }
+    const workerPrincipal = plainObject(
+      await verifier.verify(input.workerCredential),
+      "verified worker principal",
+    );
+    const workerId = requiredText(workerPrincipal.workerId, "verified worker ID", 120);
+    const keyId = requiredText(workerPrincipal.keyId, "verified worker key ID", 120);
+    const credentialId = workerPrincipal.credentialId;
+    if (!UUID.test(credentialId ?? "")) {
+      fail("invalid_worker_principal", "The verified worker credential ID must be a UUID.");
+    }
+    const allowedRoles = ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
+    if (!Array.isArray(workerPrincipal.authorizedAgentIds)
+      || workerPrincipal.authorizedAgentIds.length < 1
+      || workerPrincipal.authorizedAgentIds.length > allowedRoles.length
+      || new Set(workerPrincipal.authorizedAgentIds).size !== workerPrincipal.authorizedAgentIds.length
+      || workerPrincipal.authorizedAgentIds.some(value => !allowedRoles.includes(value))) {
+      fail("invalid_worker_principal", "The verified worker principal has an invalid employee-role allowlist.");
+    }
+    const boundPrincipal = Object.freeze({
+      workerId,
+      keyId,
+      credentialId: credentialId.toLowerCase(),
+      authorizedAgentIds: Object.freeze([...workerPrincipal.authorizedAgentIds]),
+    });
+    const { workerCredential, ...runnerInput } = input;
+    return runOneEntityCoreScheduledWorkItem(runnerInput, boundPrincipal);
+  };
 }
