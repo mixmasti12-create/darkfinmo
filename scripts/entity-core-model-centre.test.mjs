@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 import { createBrowserModelLoaderAttestation } from "../src/browser-agent-os/model-artifact-identity.mjs";
 import { getBrowserModelIntegrityFiles } from "../src/browser-model-artifact-manifest.ts";
+import { BrowserModelKernel, DEFAULT_SHARED_BROWSER_MODEL_ID } from "../src/browser-model-kernel.ts";
 import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
@@ -114,6 +115,103 @@ test("browser-model kernel interrupts its dedicated worker on owning-task cancel
   assert.match(kernel, /signal\?\.removeEventListener\("abort", abortInference\)/);
   assert.match(kernel, /this\.interruptInference\(engine, createModelAbortError\(\)\)/);
   assert.match(kernel, /Browser model worker stopped after task cancellation/);
+});
+
+test("owning-task cancellation terminates the active browser worker and requires an explicit reload", async () => {
+  const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+
+  class FakeWorker {
+    static instances = [];
+
+    listeners = new Map();
+    posted = [];
+    terminated = false;
+    onInferenceStarted = null;
+
+    constructor() {
+      FakeWorker.instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    removeEventListener(type, listener) {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    dispatch(type, event) {
+      for (const listener of [...(this.listeners.get(type) ?? [])]) listener(event);
+    }
+
+    postMessage(message) {
+      this.posted.push(message);
+      if (message.kind === "chatCompletionNonStreaming") this.onInferenceStarted?.();
+      if (message.type === "darkfinmo-browser-model-load" || message.kind === "unload") {
+        queueMicrotask(() => this.dispatch("message", {
+          data: { kind: "return", uuid: message.uuid, content: null },
+        }));
+      }
+    }
+
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    writable: true,
+    value: FakeWorker,
+  });
+
+  const kernel = new BrowserModelKernel();
+  try {
+    await kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+    assert.equal(kernel.getStatus().loaded, true);
+    assert.equal(FakeWorker.instances.length, 1);
+
+    const activeWorker = FakeWorker.instances[0];
+    const started = new Promise((resolve) => { activeWorker.onInferenceStarted = resolve; });
+    const controller = new AbortController();
+    const generation = kernel.generate(messages, {
+      temperature: 0.2,
+      maxTokens: 64,
+      system: "entity-core",
+      signal: controller.signal,
+    });
+
+    await started;
+    controller.abort();
+    await assert.rejects(generation, (error) => error?.name === "AbortError");
+
+    assert.ok(activeWorker.posted.some((message) => message.kind === "interruptGenerate"),
+      "cancellation must send the worker interrupt before terminating it");
+    assert.equal(activeWorker.terminated, true, "the in-flight worker must be hard-stopped");
+    assert.equal(kernel.getStatus().loaded, false, "cancelled inference must invalidate the loaded model");
+    assert.match(kernel.getStatus().message, /task cancellation/i);
+
+    await assert.rejects(
+      kernel.generate(messages, { temperature: 0.2, maxTokens: 64, system: "entity-core" }),
+      /Load the shared browser model in Model Centre first/,
+    );
+
+    await kernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+    assert.equal(FakeWorker.instances.length, 2, "recovery requires a newly created worker");
+    assert.equal(kernel.getStatus().loaded, true, "an explicit reload must restore the local model");
+    assert.equal(FakeWorker.instances[1].terminated, false);
+    await kernel.unload();
+    assert.equal(kernel.getStatus().loaded, false);
+  } finally {
+    await kernel.unload().catch(() => undefined);
+    if (originalWorkerDescriptor) {
+      Object.defineProperty(globalThis, "Worker", originalWorkerDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
+  }
 });
 
 test("Entity Core binds Data Scout and Quant Strategist model synthesis to task cancellation and identity", async () => {
