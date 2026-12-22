@@ -556,16 +556,16 @@ test("ranks search results by query relevance before provider agreement", async 
   assert.match(result.warning, /low-relevance.*withheld/i);
 });
 
-test("accepts a result at the half-query term-coverage boundary", async () => {
+test("accepts a result at exactly half-query term coverage", async () => {
   const service = createFreeWebSearchService({
     sourceAdapters: [{
       id: "coverage-boundary-search", name: "Coverage boundary public search",
       type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
       run: async () => [
         {
-          title: "RBI repo policy note",
+          title: "RBI repo overview",
           url: "https://policy.example/rbi-repo-policy",
-          snippet: "A public note about monetary policy.",
+          snippet: "A short regulatory update.",
         },
         {
           title: "RBI careers and recruitment",
@@ -581,7 +581,7 @@ test("accepts a result at the half-query term-coverage boundary", async () => {
   assert.deepEqual(
     result.results.map((item) => item.url),
     ["https://policy.example/rbi-repo-policy"],
-    "three matching query terms meet the threshold while a single-term outlier is withheld",
+    "exactly two of four meaningful query terms meet the half-coverage threshold while a one-term outlier is withheld",
   );
   assert.equal(result.withheldLowRelevanceCount, 1);
   assert.match(result.warning, /low-relevance.*withheld/i);
