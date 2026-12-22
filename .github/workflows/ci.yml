@@ -157,13 +157,13 @@ jobs:
         run: node scripts/commit-lockfile.mjs
 
   build-agent-os-worker-bundle:
-    name: Bundle and publish isolated Agent OS Function package
+    name: Bundle and validate isolated Agent OS Function package
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout the verified main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -221,12 +221,40 @@ jobs:
           (cd /tmp/darkfinmo-agentos-worker/package && zip -q -9 -r ../worker.zip index.mjs node_modules)
           unzip -t /tmp/darkfinmo-agentos-worker/worker.zip
           sha256sum /tmp/darkfinmo-agentos-worker/worker.zip
+      - name: Upload verified main bundle for the publisher
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agentos-worker-${{ github.sha }}
+          path: /tmp/darkfinmo-agentos-worker/worker.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-agent-os-worker-bundle:
+    name: Publish verified main Agent OS Function package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-agent-os-worker-bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout verified main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Download exact main bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: agentos-worker-${{ github.sha }}
+          path: /tmp/darkfinmo-agentos-worker
       - name: Publish bundle to the dedicated build-artifact branch
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
+          test -s /tmp/darkfinmo-agentos-worker/worker.zip
           mkdir -p worker-artifacts
           cp /tmp/darkfinmo-agentos-worker/worker.zip worker-artifacts/agentosworker.zip
           sha256sum worker-artifacts/agentosworker.zip | awk '{print $1}' > worker-artifacts/agentosworker.zip.sha256
