@@ -10,14 +10,16 @@ The primary website model path is being redesigned so the backend Model Centre o
 
 This does **not** place model weights or large inference inside the existing Render Free web process. Render remains the website/control plane; the model runtime must run on a separately resource-qualified private host with authenticated, least-privilege connectivity. Existing Node Agent OS Ollama/llama.cpp loopback support is the starting point, not proof of remote-private connectivity or production commissioning. Browser WebLLM remains an optional transition provider until backend parity and real-host acceptance pass; do not remove it prematurely. No silent cloud/paid fallback.
 
-### Revised immediate execution order
+### Revised immediate execution order — current work first
 
-1. Preserve the same-turn Entity Core answer/search path; complete bounded retrieval/relevance/cancellation and exact-head browser tests.
-2. Design and implement the backend Model Centre contract, artifact lifecycle, private host connectivity, shared inference queue, attestation and resource controls.
-3. Complete the clean scheduler/database/storage/Risk provenance chain and Linux execution isolation with independent review and exact-head validation.
-4. Integrate all six permanent employee roles through governed model/tool routing; complete real-work and independent-review cohorts.
-5. Finish bounded task-scoped specialists, public-source evidence quality and non-finance capability proving.
-6. Measure Evolution improvements, complete cross-device/host-loss recovery, security/governance and final owner verification.
+1. Finish the existing in-flight release and user-visible work: independent review/integration of clean CI base #798, then current chat/search relevance and retrieval #799, and browser model load/inference cancellation #800. Verify the useful result in the same Entity Core conversation.
+2. Finish the active scheduler and execution-safety chain: PostgreSQL durable scheduler #801; then Neon object storage #803 and persisted independent Risk provenance #805; then read-only recovery assessment #806 and the clean sandbox successor #807. Rebase and rerun exact-head checks as parents merge. Keep production migrations and autonomy commissioning separately gated.
+3. Resolve legacy branches without duplicating work: #807 is the clean successor to draft #780; #803/#805/#806 are clean successors to older storage/Risk/S4 branches. Keep #476 branding outside this critical path and do not merge it unchanged if it regresses artwork.
+4. Verify post-merge tests and exact live Render SHA for the resulting current-work release. Do not start backend Model Centre implementation until the above in-flight work has been completed, reviewed and deployed/verified.
+5. Then resume the backend Model Centre plan: central model registry/artifact lifecycle, private qualified model host, shared inference queues, resource controls, attestation and provider migration. Browser WebLLM remains the current provider until the replacement passes acceptance.
+6. Continue all remaining workforce, dynamic specialist, free-source quality, Evolution, recovery, security/governance and final owner acceptance work in the master plan's dependency order.
+
+The backend-first Model Centre is an approved **later** architecture direction, not the current immediate priority.
 
 ### Current dependency-aware PR queue
 
