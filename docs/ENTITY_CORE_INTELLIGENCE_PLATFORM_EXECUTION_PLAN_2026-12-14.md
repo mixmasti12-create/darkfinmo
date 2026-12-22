@@ -1,3 +1,19 @@
+## Live continuation verification — 22 December 2026, 08:44 IST
+
+This entry supersedes earlier "current" snapshots in this document. Historical checkpoints below are retained as history and are not current evidence.
+
+- **GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77` (latest commit: `docs: reconcile current scheduler and production checkpoint`, 22 December 2026).
+- **Main push checks:** DarkFinMo CI run [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024) and GitLab backup mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) completed successfully. This is post-merge main evidence.
+- **Render production:** service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) has deployment [`dep-dckru6s9v7es739ju7n0`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dckru6s9v7es739ju7n0) in `live` state on the exact main SHA above (verified 22 December 2026).
+- **Open PRs and current exact heads:** #785 `8aa6dff5508bd5c5989dc696f3f14cdbbd1cd186`; #787 `9d4fef9a9ec2c2bd4e765ddead6911c34d70e31a`; #769 `6b8a363f7a9b8fc09d75e1f2938462f81116069f`; #780 `386c86bed3dcacd4960db29e7ef48df371d28b6e`; #784 `d65e076eb4202cada26d38403c3ddf88aaa27e34`; #786 `932caa45285c7cec95013781a36721e46910fc96`; and legacy #476. PR #664 is closed unmerged and is not an active candidate.
+- **Exact-head checks:** #785 and #787 each have successful push and PR DarkFinMo CI; #769 has successful push/PR DarkFinMo CI and browser smoke plus PR Android; #780 has successful push/PR DarkFinMo CI, browser smoke, Android and dedicated Linux sandbox qualification; #784 has successful push/PR DarkFinMo CI, browser smoke, Android and PostgreSQL 18 conformance; #786 has successful push/PR DarkFinMo CI, browser smoke and Android. These results apply only to the exact SHAs listed above. CircleCI successes are documented in the PR descriptions; this entry does not treat any stale-head result as current.
+- **Duplicate CI patch:** #785 and #787 both change the Agent OS artifact publisher workflow. #787 additionally updates `docs/CONTINUATION_CHECKPOINT.md` and `RECOVERY.md`. Do not merge both copies. Independent review is not recorded for either; select one implementation for review and retire/reconcile the duplicate before integration.
+- **Scheduler work:** #784 is a disposable PostgreSQL 18 conformance-tested S2 adapter, not production migration/DB acceptance. #780 is a draft isolated Linux sandbox primitive, not a qualified Render host. #769 is read-only S4 recovery/observability. #786 is a fake-backed Neon object-storage adapter; no production bucket, credential wiring or canonical DB transaction integration. All remain unmerged and uncommissioned. No product worker, queue poller, recurring job or hosted background execution is active.
+- **Governance:** no independent PR review evidence was found for the listed feature PRs. The main branch-protection endpoint was not readable by the connected GitHub integration (HTTP 403); the current governance checkpoint records main protection as disabled. Therefore **no PR is eligible to merge** until independent review and branch-protection/required-check/rollback gates are established and verified. This update makes no production or database changes.
+- **P0/P9:** the execution order remains unchanged: fix and prove useful research answers in the originating chat turn before lower-priority product work; real owner sign-in and owner-session acceptance remain P9. No owner session is claimed.
+
+---
+
 # Entity Core Intelligence Platform — Execution Plan
 
 ## Verified continuation update — 21 December 2026 (post-PR #778)
