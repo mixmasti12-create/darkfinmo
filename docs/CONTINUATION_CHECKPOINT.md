@@ -697,3 +697,35 @@ This audit supersedes the artifact-manifest "latest" claim above; the earlier ma
 - No independent review is recorded for #787. Keep the candidate unmerged until an independent reviewer evaluates the workflow and checkpoint changes. Do not treat green CI as a substitute for review or for enabling repository branch protection.
 
 **Boundary:** no changes were made to GitHub repository protection/rulesets, Render production, Neon production, credentials, workers, schedules or autonomy settings.
+
+
+### Parallel exact-head review — 22 December 2026
+
+The following check sweep used the current open PR head SHAs, not earlier superseded commits. Every PR listed below remains open and has no submitted independent GitHub review. Green CI is validation evidence, not merge approval.
+
+| PR | Exact head | Exact-head validation |
+|---|---|---|
+| #787 publisher isolation + checkpoints | `74c64f2c3bd0f6a4932fe1e2eca5ef6b9f7fb8e2` | Push DarkFinMo CI [50969931837](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50969931837) passed; PR DarkFinMo CI [50969934681](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50969934681) passed; bundle validation passed; PR publisher job skipped; CircleCI passed. |
+| #785 duplicate publisher isolation | `8aa6dff5508bd5c5989dc696f3f14cdbbd1cd186` | Push/PR DarkFinMo CI and CircleCI passed. Duplicate of the workflow patch in #787; do not merge both. |
+| #786 Neon Object Storage artifact adapter | `932caa45285c7cec95013781a36721e46910fc96` | Push/PR DarkFinMo CI, browser/account-isolation, Android Companion and CircleCI passed. PR run used the old main workflow and its publisher job ran; this occurred before the main-only fix is merged. A review finding was posted: cancellation is checked between streamed chunks but is not guaranteed to interrupt a stalled in-flight body read. Add abort-driven reader cancellation plus deterministic async-iterator/Web-stream cancellation tests before integration. |
+| #769 S4 recovery/observability | `6b8a363f7a9b8fc09d75e1f2938462f81116069f` | Push/PR DarkFinMo CI, browser smoke, PR Android Companion and CircleCI passed. Assessment and aggregates remain read-only; no persistence, telemetry pipeline or recovery mutation is enabled. |
+| #780 Linux scheduler sandbox | `386c86bed3dcacd4960db29e7ef48df371d28b6e` | Push/PR DarkFinMo CI, dedicated Bubblewrap/cgroup qualification, browser smoke, Android Companion and CircleCI passed. Tests did execute the delegated cgroup/namespace qualification in GitHub Actions. This does not qualify the Render production host; the seccomp policy is a denylist and the module itself documents that this is not a VM boundary. Keep draft and uncommissioned. |
+| #784 PostgreSQL scheduler adapter | `689f89e7b08bc1a4cd602f4fa0ac2464a11c122a` | Push/PR DarkFinMo CI, disposable PostgreSQL 18 conformance, browser smoke, Android Companion and CircleCI passed. No current-main isolated Neon clone or production migration acceptance. Risk receipt origin is still not independently authenticated/persisted by the adapter; reject caller-crafted receipts before any integration or commissioning. |
+| #789 bounded public research-page fanout | `bbda295d811daa3a35f6b1c60d7032c5f3f08f92` | Push/PR DarkFinMo CI, browser/workspace/account-isolation, signed-in owner-review acceptance, real-source/Evolution qualification and CircleCI passed. Keep unmerged until publisher correction is on main and independent review is obtained. |
+| #788 execution-plan documentation reconciliation | `d073d53cf15643edb2b32c0195ca64f23a4bb347` | Push/PR DarkFinMo CI and CircleCI passed. Documentation overlaps the newer checkpoint reconciliation in #787; reconcile rather than publishing conflicting "current" snapshots. |
+
+### Publisher fix — current candidate verification
+
+At #787 head `74c64f2c3bd0f6a4932fe1e2eca5ef6b9f7fb8e2`, both push and PR DarkFinMo CI are green and CircleCI is green. The PR run's full repository/browser job and read-only worker bundle validation passed. The main-only publisher job was skipped for the PR event. The current main workflow remains unchanged until #787 or another reviewed single candidate is merged.
+
+The build-artifact branch still contains the manifest source `e4c18f17eb4d824937bdc1034fafba8cdf69b9db`; it has not been replaced by any of the #787 PR validation runs. Do not describe it as a current-main worker artifact.
+
+### Merge and commissioning gates remain closed
+
+- Main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`, unprotected, with required checks disabled and no repository rulesets returned.
+- No independent GitHub reviews are recorded for the active PRs.
+- No safe PR merge is claimed or performed here. Review/merge #787 as the single publisher correction only after independent review; retire duplicate #785 after the selected correction is landed.
+- Rebase/revalidate dependent code PRs after the publisher fix reaches main. Preserve the Risk-receipt provenance gate and isolated current-schema Neon rehearsal requirement.
+- Keep Render production, Neon production, workers, recurring schedules, queue pollers, owner sign-in commissioning and L3/L4 autonomy unchanged.
+
+**No production deployment, migration, bucket provisioning, credential change, task execution service activation or owner-authority change was performed during this parallel review.**
