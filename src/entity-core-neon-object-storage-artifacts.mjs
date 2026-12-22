@@ -182,6 +182,21 @@ function createStorageAbortError(signal) {
   return error;
 }
 
+function boundedBodyChunk(value, remainingBytes) {
+  let byteLength;
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    byteLength = value.byteLength;
+  } else if (typeof value === "string") {
+    byteLength = Buffer.byteLength(value, "utf8");
+  } else {
+    fail("storage_read_failed", "Object storage returned an unsupported streamed chunk type.");
+  }
+  if (!Number.isSafeInteger(remainingBytes) || remainingBytes < 0 || byteLength > remainingBytes) {
+    fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+  }
+  return Buffer.from(value);
+}
+
 function abortableBodyRead(read, signal, cancel) {
   if (!signal) return Promise.resolve(read);
   if (signal.aborted) {
