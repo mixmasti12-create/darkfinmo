@@ -385,14 +385,18 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
 
   async function transaction(callback, txOptions) {
     if (typeof callback !== "function") throw fail("invalid_transaction", "A transaction callback is required.");
-    if (txOptions?.isolationLevel !== "serializable" || txOptions?.readOnly !== false) {
-      throw fail("insufficient_isolation", "Entity Core scheduler writes require a SERIALIZABLE read/write transaction.");
+    if (txOptions?.isolationLevel !== "serializable"
+      || (txOptions?.readOnly !== false && txOptions?.readOnly !== true)) {
+      throw fail("insufficient_isolation", "Entity Core scheduler transactions require SERIALIZABLE isolation and an explicit readOnly boundary.");
     }
+    const readOnly = txOptions.readOnly;
     const ownerId = uuid(await getOwnerId(), "authenticated owner ID");
     const client = await pool.connect();
     let began = false;
     try {
-      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+      await client.query(readOnly
+        ? "BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY"
+        : "BEGIN ISOLATION LEVEL SERIALIZABLE");
       began = true;
       await client.query("SET LOCAL ROLE " + SERVICE_ROLE);
       await client.query(
@@ -401,7 +405,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
       );
       const effectiveOwner = await readOwner(client);
       if (effectiveOwner !== ownerId) throw fail("owner_context_mismatch", "The scheduler transaction could not confirm its authenticated owner context.");
-      const tx = createTransactionContext(client, ownerId, nowProvider);
+      const tx = createTransactionContext(client, ownerId, nowProvider, readOnly);
       const result = await callback(tx);
       await client.query("COMMIT");
       began = false;
@@ -421,7 +425,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
     }
   }
 
-  function createTransactionContext(client, ownerId, now) {
+  function createTransactionContext(client, ownerId, now, readOnly) {
     async function loadFence(fence) {
       plainObject(fence, "task fencing request");
       if (uuid(fence.ownerId, "fence.ownerId") !== ownerId) throw fail("owner_scope_mismatch", "The task fence escaped the authenticated owner scope.");
@@ -461,6 +465,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
 
     return Object.freeze({
       isolationLevel: "serializable",
+      readOnly,
 
       async readTask(scope) {
         const taskId = scopeOwner(scope, ownerId);
