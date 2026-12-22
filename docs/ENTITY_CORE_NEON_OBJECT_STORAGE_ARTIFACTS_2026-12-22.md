@@ -12,7 +12,7 @@ The implementation is in:
 
 ## Storage contract
 
-The adapter accepts an injected AWS SDK v3-compatible S3 client and the `PutObjectCommand`, `GetObjectCommand` and `DeleteObjectCommand` constructors. The host is responsible for configuring the client with the matching Neon branch endpoint, region, path-style addressing and server-only credential.
+The adapter accepts an injected AWS SDK v3-compatible S3 client and the `PutObjectCommand`, `GetObjectCommand` and `DeleteObjectCommand` constructors. The host is responsible for configuring the client with the matching Neon branch endpoint, region, path-style addressing and server-only credential. The required `bucketAccessLevel: "private"` setting is a caller attestation; the deployment operator must independently verify the bucket's actual Neon access level.
 
 Each artifact is validated again at the persistence boundary:
 
@@ -71,6 +71,7 @@ const client = new S3Client({
 const store = createEntityCoreNeonObjectStorageArtifactStore({
   client,
   bucket: process.env.ENTITY_CORE_ARTIFACT_BUCKET,
+  bucketAccessLevel: "private", // configuration attestation; verify the Neon bucket itself is private
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
