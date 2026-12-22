@@ -137,6 +137,8 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
     UNIQUE (user_id, idempotency_key),
   CONSTRAINT entity_core_scheduler_task_state_status_check
     CHECK (scheduler_status IN ('queued','leased','running','checkpointed','paused','blocked','completed','failed','cancelled','expired')),
+  -- Evolution Agent is a permanent sixth organizational identity, but is
+  -- owner-triggered/advisory-only, never a normal queued scheduler executor.
   CONSTRAINT entity_core_scheduler_task_state_agent_check
     CHECK (agent_id IN ('commander','data-scout','quant-strategist','risk-auditor','ux-intelligence')),
   CONSTRAINT entity_core_scheduler_task_state_supervisor_check
