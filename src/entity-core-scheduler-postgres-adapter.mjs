@@ -119,6 +119,12 @@ function safeDbInteger(value, field) {
   }
   return parsed;
 }
+function safeInputInteger(value, field) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw fail("invalid_input", field + " must be a non-negative safe integer.");
+  }
+  return value;
+}
 function validateSchedulerCounters(row) {
   return Object.freeze({
     attempts: safeDbInteger(row.attempts, "attempt count"),
@@ -360,15 +366,19 @@ async function currentTaskAndSidecar(client, ownerId, taskId) {
   return row;
 }
 function fenceMatches(row, fence, control, now) {
+  const expectedVersion = safeInputInteger(fence.expectedTaskVersion, "fence.expectedTaskVersion");
+  const expectedFence = safeInputInteger(fence.fencingToken, "fence.fencingToken");
+  const expectedCancellationEpoch = safeInputInteger(fence.cancellationEpoch, "fence.cancellationEpoch");
+  const expectedControlEpoch = safeInputInteger(fence.controlEpoch, "fence.controlEpoch");
   return Boolean(row)
     && uuid(fence.ownerId, "fence.ownerId") === String(row.user_id).toLowerCase()
     && uuid(fence.taskId, "fence.taskId") === String(row.task_id).toLowerCase()
     && row.scheduler_status === fence.expectedState
-    && Number(row.canonical_version) === fence.expectedTaskVersion
-    && Number(row.fencing_token) === fence.fencingToken
-    && Number(row.cancellation_epoch) === fence.cancellationEpoch
-    && Number(row.control_epoch) === fence.controlEpoch
-    && control.controlEpoch === fence.controlEpoch
+    && safeDbInteger(row.canonical_version, "canonical task version") === expectedVersion
+    && safeDbInteger(row.fencing_token, "fencing token") === expectedFence
+    && safeDbInteger(row.cancellation_epoch, "cancellation epoch") === expectedCancellationEpoch
+    && safeDbInteger(row.control_epoch, "control epoch") === expectedControlEpoch
+    && control.controlEpoch === expectedControlEpoch
     && String(row.lease_id ?? "").toLowerCase() === String(fence.leaseId).toLowerCase()
     && timestampFromRow(row.deadline_at) === fence.deadlineAt
     && millis(row.lease_expires_at) > now
@@ -631,7 +641,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_lease_duration", "Scheduler leases must be between one second and five minutes.");
         }
         const control = await ensureControl(client, ownerId);
-        if (control.paused || control.stopped || control.controlEpoch !== command.expectedControlEpoch) return null;
+        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
+        if (control.paused || control.stopped || control.controlEpoch !== expectedControlEpoch) return null;
 
         const selected = await client.query(
           `SELECT s.task_id
@@ -896,7 +907,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_control_state", "Stopped scheduler control must also be paused.");
         }
         const current = await ensureControl(client, ownerId);
-        if (current.controlEpoch !== command.expectedControlEpoch) return null;
+        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
+        if (current.controlEpoch !== expectedControlEpoch) return null;
         const event = plainObject(command.event, "control event");
         if (current.controlEpoch >= Number.MAX_SAFE_INTEGER) {
           throw fail("counter_exhausted", "The scheduler control epoch reached the safe integer ceiling.");
