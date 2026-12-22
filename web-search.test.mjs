@@ -147,7 +147,7 @@ test("uses the ordinary SearXNG HTML page and does not request a JSON search for
   assert.ok(requestedUrls.some(url => url.startsWith("https://search.example.test/search?")));
   assert.ok(requestedUrls.some(url => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requestedUrls.every(url => !url.includes("format=json")));
-  assert.equal(result.results[0].title, "Finance result");
+  assert.equal(result.results[0].title, "Finance news report");
   assert.equal(result.results[0].snippet, "A public finance page summary.");
   assert.equal(result.results[0].publishedDate, null);
   assert.equal(result.results[0].publicationDateStatus, "not_provided");
@@ -222,7 +222,7 @@ test("falls back to DuckDuckGo's free HTML search page when community nodes are 
   assert.equal(result.provider, "Free public HTML search");
   assert.equal(result.searchNode, "DuckDuckGo HTML");
   assert.equal(result.results[0].url, "https://example.org/public-page");
-  assert.equal(result.results[0].title, "Recovered page title");
+  assert.equal(result.results[0].title, "Public page recovery — Recovered page title");
   assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requested.every((url) => !url.includes("format=json")));
 });
