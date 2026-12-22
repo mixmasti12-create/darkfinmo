@@ -141,3 +141,32 @@ test("owner cancellation disposes the real browser model kernel worker and clear
     }
   }
 });
+
+
+test("inference interruption terminates the worker even when WebLLM disposal throws", () => {
+  const kernel = new BrowserModelKernel();
+  let terminated = false;
+  const engine = {
+    chat: { completions: { create: async () => ({}) } },
+    unload: async () => {},
+    interruptGenerate() {},
+    dispose() {
+      throw new Error("WebLLM disposal failed.");
+    },
+  };
+  const worker = {
+    terminate() {
+      terminated = true;
+    },
+  };
+  kernel.engine = engine;
+  kernel.worker = worker;
+  kernel.status = { ...kernel.getStatus(), loaded: true, modelId: DEFAULT_SHARED_BROWSER_MODEL_ID };
+
+  const cancellation = new Error("The owning task was cancelled.");
+  cancellation.name = "AbortError";
+  assert.doesNotThrow(() => kernel.interruptInference(engine, cancellation));
+  assert.equal(terminated, true, "worker termination must continue after a disposal exception");
+  assert.equal(kernel.getStatus().loaded, false, "the shared kernel must clear its loaded state");
+  assert.equal(kernel.getStatus().loading, false);
+});
