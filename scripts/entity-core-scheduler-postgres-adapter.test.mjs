@@ -5,6 +5,10 @@ import { Pool } from "pg";
 import test from "node:test";
 import { createEntityCoreSchedulerPostgresAdapter } from "../src/entity-core-scheduler-postgres-adapter.mjs";
 import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-manual-runner.mjs";
+import {
+  createEntityCoreSchedulerRiskReviewPayload,
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "../src/entity-core-scheduler-risk-review-payload.mjs";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
@@ -91,11 +95,27 @@ async function tx(adapter, operation) {
 }
 
 const RISK_REVIEW_DIGEST = "sha256:" + "c".repeat(64);
-const RISK_REVIEW_PAYLOAD_DIGEST = "sha256:" + "d".repeat(64);
 
 async function runRiskAuditorTask(
-  adapter, target, reviewedDeliverableDigest, workerId, privacyClass = target.privacyClass,
+  adapter,
+  target,
+  reviewedDeliverableDigest,
+  workerId,
+  { privacyClass = target.privacyClass, evidenceRefs, reviewPayload } = {},
 ) {
+  const canonicalReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
+    reviewedTaskId: target.taskId,
+    reviewedDeliverableDigest,
+    evidenceRefs,
+  });
+  const riskReviewPayload = reviewPayload ?? canonicalReviewPayload;
+  const riskReviewPayloadDigest = hashEntityCoreSchedulerRiskReviewPayload(riskReviewPayload);
+  assert.equal(
+    riskReviewPayloadDigest,
+    hashEntityCoreSchedulerRiskReviewPayload(canonicalReviewPayload),
+    "The Risk task payload must bind the exact task, deliverable digest and evidence set.",
+  );
+
   const rootTaskId = target.parentTaskId ? target.rootTaskId : target.taskId;
   const parentTaskId = target.parentTaskId ?? target.taskId;
   const reviewEnvelope = envelope({
@@ -108,10 +128,8 @@ async function runRiskAuditorTask(
     reviewerAgentId: null,
     requiresRiskReview: false,
     capabilityIds: [...target.capabilityIds],
-    payloadDigest: RISK_REVIEW_PAYLOAD_DIGEST,
+    payloadDigest: riskReviewPayloadDigest,
   });
-  assert.notEqual(reviewEnvelope.payloadDigest, reviewedDeliverableDigest,
-    "The Risk task's own payload hash must not be conflated with the source deliverable hash.");
   const enqueued = await tx(adapter, (transaction) =>
     transaction.insertTaskAndReserveIdempotency(enqueueCommand(reviewEnvelope)));
   assert.equal(enqueued.outcome, "applied");
@@ -133,14 +151,14 @@ async function runRiskAuditorTask(
       grantedPermissions: [...request.permissionCeiling],
       grantedTools: [...request.toolAllowlist],
     }),
-    loadPayload: async (request) => ({
-      payload: { reviewedTaskId: target.taskId, reviewedDeliverableDigest },
-      payloadDigest: RISK_REVIEW_PAYLOAD_DIGEST,
-    }),
+    loadPayload: async (request) => {
+      assert.equal(request.payloadDigest, riskReviewPayloadDigest);
+      return { payload: riskReviewPayload, payloadDigest: riskReviewPayloadDigest };
+    },
     execute: async (request) => {
       assert.equal(request.record.agentId, "risk-auditor");
       assert.equal(request.record.requiresRiskReview, false);
-      assert.equal(request.payload.reviewedTaskId, target.taskId);
+      assert.deepEqual(request.payload, canonicalReviewPayload);
       return {
         deliverableDigest: RISK_REVIEW_DIGEST,
         evidenceRefs: ["evidence://risk-review/report/" + reviewEnvelope.taskId],
