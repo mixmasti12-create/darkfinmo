@@ -6,8 +6,10 @@ import {
 } from "../src/entity-core-scheduler-durable-adapter-contract.mjs";
 import {
   EntityCoreSchedulerManualRunnerError,
-  runOneEntityCoreScheduledWorkItem,
+  createEntityCoreSchedulerManualRunner,
 } from "../src/entity-core-scheduler-manual-runner.mjs";
+import { createHash } from "node:crypto";
+import { ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA } from "../src/entity-core-scheduler-worker-identity.mjs";
 import {
   hashEntityCoreSchedulerRiskReviewPayload,
 } from "../src/entity-core-scheduler-risk-review-payload.mjs";
@@ -19,6 +21,25 @@ const DIGEST_A = "sha256:" + "a".repeat(64);
 const DIGEST_B = "sha256:" + "b".repeat(64);
 const REVIEW_TASK_ID = "55555555-5555-4555-8555-555555555555";
 const NOW = "2026-12-21T12:00:00.000Z";
+
+const workerIdentityVerifier = {
+  schema: ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA,
+  async verify(credential) {
+    if (typeof credential !== "string" || !credential) throw new Error("invalid test credential");
+    const digest = createHash("sha256").update(credential).digest("hex");
+    const workerId = credential;
+    return Object.freeze({
+      workerId,
+      keyId: "test-key." + workerId,
+      credentialId: "00000000-0000-4000-8000-" + digest.slice(0, 12),
+      credentialVersion: 1,
+      authorizedAgentIds: Object.freeze([credential.includes("risk-auditor") ? "risk-auditor" : "data-scout"]),
+      authenticatedAt: NOW,
+      expiresAt: "2026-12-22T12:00:00.000Z",
+    });
+  },
+};
+const runOneEntityCoreScheduledWorkItem = createEntityCoreSchedulerManualRunner({ workerIdentityVerifier });
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -236,7 +257,7 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
 function baseInput(fixture, overrides = {}) {
   return {
     adapter: fixture.adapter,
-    workerId: "manual-runner-test",
+    workerCredential: "manual-runner-test",
     leaseDurationMs: 30_000,
     now: () => NOW,
     monotonicNow: () => 100,
@@ -515,5 +536,6 @@ test("the S3 runner exposes no timer loop, worker, persistence binding or retry 
   assert.doesNotMatch(source, /\b(?:setInterval|setTimeout|new Worker|indexedDB|localStorage)\b/);
   const normalizedSource = source.replace(/\s+/g, " ");
   assert.equal((source.match(/claimNextEligibleTask/g) ?? []).length, 1);
-  assert.match(normalizedSource, /export async function runOneEntityCoreScheduledWorkItem/);
+  assert.match(normalizedSource, /async function runOneEntityCoreScheduledWorkItem/);
+  assert.match(normalizedSource, /export function createEntityCoreSchedulerManualRunner/);
 });
