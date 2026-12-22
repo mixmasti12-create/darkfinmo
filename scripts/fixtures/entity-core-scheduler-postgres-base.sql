@@ -7,7 +7,7 @@ CREATE ROLE anonymous NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 -- SUPERUSER. Model the managed neon_superuser role and its inherited grants.
 CREATE ROLE neon_superuser NOLOGIN CREATEDB CREATEROLE BYPASSRLS REPLICATION INHERIT;
 CREATE ROLE neondb_owner LOGIN INHERIT PASSWORD 'scheduler-test-owner-only';
-GRANT neon_superuser TO neondb_owner WITH ADMIN OPTION;
+GRANT neon_superuser TO neondb_owner;
 
 CREATE SCHEMA neon_auth;
 CREATE TABLE neon_auth."user" (
