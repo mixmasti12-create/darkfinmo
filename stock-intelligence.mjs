@@ -325,8 +325,14 @@ export function createStockIntelligenceService(options = {}) {
         retrievedAt: search?.retrievedAt ?? null,
         publicationDatesVerified: false,
         results: Array.isArray(search?.results) ? search.results : [],
+        ...(Number.isSafeInteger(search?.withheldLowRelevanceCount)
+          ? { withheldLowRelevanceCount: search.withheldLowRelevanceCount }
+          : {}),
         error: searchError,
-        warning: "Search titles and excerpts are unverified source-discovery material. Open the original publisher before relying on a claim."
+        warning: [
+          "Search titles and excerpts are unverified source-discovery material. Open the original publisher before relying on a claim.",
+          typeof search?.warning === "string" && search.warning.trim() ? search.warning.trim() : null
+        ].filter(Boolean).join(" ")
       },
       marketData: {
         status: historical.status,
