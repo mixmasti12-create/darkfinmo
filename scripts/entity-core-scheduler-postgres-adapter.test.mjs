@@ -255,6 +255,9 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         agentId: "risk-auditor",
         reviewerAgentId: null,
         requiresRiskReview: false,
+        // This row exists only to assert the database completion constraint.
+        // Keep it out of the subsequent concurrent-claim queue.
+        notBeforeAt: "2026-12-22T00:30:00.000Z",
       });
       const inserted = await tx(adapter, (transaction) =>
         transaction.insertTaskAndReserveIdempotency(enqueueCommand(riskAuditorEnvelope)));
