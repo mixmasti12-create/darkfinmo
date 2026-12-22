@@ -4245,6 +4245,7 @@ export function EntityCoreChat() {
           };
           return recordResult(result, "completed");
         } catch (caught) {
+          if (input.signal?.aborted) throw caught;
           const reason = caught instanceof Error
             ? caught.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 280)
             : "The local synthesis could not be validated.";
@@ -4397,6 +4398,7 @@ export function EntityCoreChat() {
           };
           return recordResult(result, "completed");
         } catch (caught) {
+          if (input.signal?.aborted) throw caught;
           const reason = caught instanceof Error
             ? caught.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 280)
             : "The local commentary could not be validated.";
