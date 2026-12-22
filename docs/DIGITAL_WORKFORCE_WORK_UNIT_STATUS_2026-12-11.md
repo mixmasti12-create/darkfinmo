@@ -4,6 +4,12 @@
 **Verified live production:** Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA through `dep-dckru6s9v7es739ju7n0`.  
 **Authoritative execution plan:** [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
 
+### Execution priority — finish current work before Model Centre migration
+
+The backend-first Model Centre is retained as the target architecture, but it is **not the next implementation priority**. Finish the existing in-flight PR chain first: #798 clean publisher-safety base; #799 search relevance/bounded source retrieval; #800 current browser-model load/inference cancellation; #801 PostgreSQL S2; #803 Neon object storage and #805 persisted independent Risk provenance after #801; #806 read-only S4 recovery after #803; and #807 clean S2-S4 Linux sandbox successor. Complete independent reviews, exact-head checks, safe merges, post-merge checks and live Render SHA verification. Only then begin backend Model Centre implementation and provider migration.
+
+PR #807 is the clean successor to draft #780; do not duplicate sandbox work on both branches. #476 branding is a separate non-blocking item and must not roll back current artwork.
+
 ### Model Centre work unit
 
 The mainline browser WebLLM path currently performs model download/cache/load/inference inside the browser worker and remains the current default. Node Agent OS already supports local Ollama and llama.cpp through loopback-only origins; its model centre includes model inventory, inference and benchmark plumbing. This is not yet one centrally managed backend service available to the website. The redesigned target is a backend-first Model Centre with approved registry/artifact lifecycle, private authenticated host connectivity, central loading/queues/limits, exact model attestation and per-employee invocation provenance. The current Render Free web service is not the model host. Browser WebLLM stays optional during migration and must not be removed until backend acceptance passes.
