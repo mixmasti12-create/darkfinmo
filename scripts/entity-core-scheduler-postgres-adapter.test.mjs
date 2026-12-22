@@ -90,6 +90,76 @@ async function tx(adapter, operation) {
   return adapter.transaction(operation, { isolationLevel: "serializable", readOnly: false });
 }
 
+const RISK_REVIEW_DIGEST = "sha256:" + "c".repeat(64);
+
+async function runRiskAuditorTask(adapter, target, reviewedDeliverableDigest, workerId) {
+  const rootTaskId = target.parentTaskId ? target.rootTaskId : target.taskId;
+  const parentTaskId = target.parentTaskId ?? target.taskId;
+  const reviewEnvelope = envelope({
+    rootTaskId,
+    parentTaskId,
+    conversationId: target.conversationId,
+    traceId: "risk-review-" + randomUUID(),
+    agentId: "risk-auditor",
+    reviewerAgentId: null,
+    requiresRiskReview: false,
+    capabilityIds: [...target.capabilityIds],
+    payloadDigest: reviewedDeliverableDigest,
+  });
+  const enqueued = await tx(adapter, (transaction) =>
+    transaction.insertTaskAndReserveIdempotency(enqueueCommand(reviewEnvelope)));
+  assert.equal(enqueued.outcome, "applied");
+
+  const result = await runOneEntityCoreScheduledWorkItem({
+    adapter,
+    workerId,
+    leaseDurationMs: 60_000,
+    now: () => NOW,
+    monotonicNow: (() => { let value = 0; return () => { value += 5; return value; }; })(),
+    authorize: async (request) => ({
+      allowed: true,
+      ownerId: request.ownerId,
+      taskId: request.taskId,
+      purpose: request.purpose,
+      decisionId: "risk-decision-" + request.purpose,
+      evidenceRef: "evidence://risk-review/permission/" + request.purpose,
+      checkedAt: NOW,
+      grantedPermissions: [...request.permissionCeiling],
+      grantedTools: [...request.toolAllowlist],
+    }),
+    loadPayload: async (request) => ({
+      payload: { reviewedTaskId: target.taskId, reviewedDeliverableDigest },
+      payloadDigest: request.payloadDigest,
+    }),
+    execute: async (request) => {
+      assert.equal(request.record.agentId, "risk-auditor");
+      assert.equal(request.record.requiresRiskReview, false);
+      assert.equal(request.payload.reviewedTaskId, target.taskId);
+      return {
+        deliverableDigest: RISK_REVIEW_DIGEST,
+        evidenceRefs: ["evidence://risk-review/report/" + reviewEnvelope.taskId],
+        riskReviewAttestation: {
+          status: "passed",
+          reviewerAgentId: "risk-auditor",
+          reviewedTaskId: target.taskId,
+          reviewedDeliverableDigest,
+          reviewId: "risk-review-" + reviewEnvelope.taskId,
+        },
+        usage: {
+          toolInvocations: 1,
+          networkBytes: 0,
+          inputBytes: 256,
+          outputBytes: 512,
+          modelTokens: 0,
+        },
+      };
+    },
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.taskId, reviewEnvelope.taskId);
+  return result;
+}
+
 test("PostgreSQL scheduler adapter passes durable conformance against a disposable PostgreSQL 18 database", {
   skip: !isDisposableLocalUrl(ADMIN_URL) || !isDisposableLocalUrl(SERVICE_URL)
     ? "Set both scheduler test database URLs to the disposable localhost test database."
@@ -283,6 +353,58 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(checkpoint.record.checkpointVersion, 1);
       assert.equal(checkpoint.record.checkpointDigest, DIGEST);
 
+      const reviewTask = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-risk-auditor-direct-review",
+      );
+      const completionFence = {
+        ownerId: OWNER, taskId: taskA.taskId,
+        expectedTaskVersion: checkpoint.record.schedulerVersion,
+        expectedState: "checkpointed",
+        leaseId: claimed.lease.leaseId,
+        fencingToken: claimed.lease.fencingToken,
+        cancellationEpoch: claimed.lease.cancellationEpoch,
+        controlEpoch: claimed.lease.controlEpoch,
+        deadlineAt: checkpoint.record.deadlineAt,
+      };
+      const forgedReceiptEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: ["evidence://source-1"],
+          requiresRiskReview: true,
+          riskReviewReceipt: {
+            status: "passed", reviewerAgentId: "risk-auditor",
+            taskId: taskA.taskId, deliverableDigest: DIGEST, reviewId: "caller-forged",
+          },
+          event: forgedReceiptEvent,
+        })),
+        /Free-form Risk receipts are not accepted/,
+      );
+
+      const mismatchedDigestEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: RISK_REVIEW_DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: RISK_REVIEW_DIGEST,
+          evidenceRefs: ["evidence://source-1"],
+          requiresRiskReview: true,
+          riskReviewTaskId: reviewTask.taskId,
+          event: mismatchedDigestEvent,
+        })),
+        /does not bind the exact target task and deliverable digest/,
+      );
+
       const completionEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
         sequence: checkpoint.record.eventSequence + 1,
@@ -290,29 +412,20 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
       };
       const completed = await tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
-        fence: {
-          ownerId: OWNER, taskId: taskA.taskId,
-          expectedTaskVersion: checkpoint.record.schedulerVersion,
-          expectedState: "checkpointed",
-          leaseId: claimed.lease.leaseId,
-          fencingToken: claimed.lease.fencingToken,
-          cancellationEpoch: claimed.lease.cancellationEpoch,
-          controlEpoch: claimed.lease.controlEpoch,
-          deadlineAt: checkpoint.record.deadlineAt,
-        },
+        fence: completionFence,
         deliverableDigest: DIGEST,
         evidenceRefs: ["evidence://source-1", "evidence://risk-review-1"],
         requiresRiskReview: true,
-        riskReviewReceipt: {
-          status: "passed", reviewerAgentId: "risk-auditor",
-          taskId: taskA.taskId, deliverableDigest: DIGEST, reviewId: "review-1",
-        },
+        riskReviewTaskId: reviewTask.taskId,
         event: completionEvent,
       }));
       assert.equal(completed.outcome, "applied");
       assert.equal(completed.record.status, "completed");
       assert.equal(completed.record.lease, null);
       assert.deepEqual(completed.record.evidenceRefs, ["evidence://source-1", "evidence://risk-review-1"]);
+      assert.equal(completed.record.riskReviewReceipt.riskReviewTaskId, reviewTask.taskId);
+      assert.equal(completed.record.riskReviewReceipt.reviewerWorkerId, "postgres-risk-auditor-direct-review");
+      assert.notEqual(completed.record.riskReviewReceipt.reviewerWorkerId, "postgres-test-worker");
 
       const canonical = await admin.query(
         "SELECT status,version,event_sequence,checkpoint_sequence,evidence_refs,completed_at FROM public.entity_core_tasks WHERE task_id=$1",
@@ -372,13 +485,15 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
             },
           };
         },
-        riskReview: async (request) => ({
-          status: "passed",
-          reviewerAgentId: "risk-auditor",
-          taskId: request.taskId,
-          deliverableDigest: request.deliverableDigest,
-          reviewId: "review-manual-runner-" + request.taskId,
-        }),
+        riskReview: async (request) => {
+          const review = await runRiskAuditorTask(
+            adapter,
+            request,
+            request.deliverableDigest,
+            "postgres-risk-auditor-manual-runner-test",
+          );
+          return { status: "completed", riskReviewTaskId: review.taskId };
+        },
       });
 
       assert.equal(result.status, "completed");
@@ -386,6 +501,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(result.record.status, "completed");
       assert.deepEqual(authorizationPurposes, ["read_task_payload", "execute_task"]);
       assert.equal(result.record.riskReviewReceipt.reviewerAgentId, "risk-auditor");
+      assert.notEqual(result.record.riskReviewReceipt.riskReviewTaskId, taskC.taskId);
+      assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, "postgres-risk-auditor-manual-runner-test");
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/read_task_payload"));
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/execute_task"));
       assert.ok(result.record.evidenceRefs.includes("evidence://manual-runner/deliverable"));
