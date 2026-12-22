@@ -72,7 +72,7 @@ function makeHarness(options = {}) {
           result.Body = {
             async *[Symbol.asyncIterator]() {
               streamMetrics.chunksRead += 1;
-              yield Buffer.alloc(value.ContentLength + 1, 0x61);
+              yield Buffer.alloc(stored.ContentLength + 1, 0x61);
               streamMetrics.chunksRead += 1;
               yield Buffer.from("this second chunk must not be consumed");
             },
