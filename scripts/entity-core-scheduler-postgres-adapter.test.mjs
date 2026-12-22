@@ -648,43 +648,107 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.ok(records.every((record) => !["completed","failed","cancelled","expired"].includes(record.status)));
     });
 
-    await t.test("durable bigint counters outside JavaScript safe integer range fail closed", async () => {
+    await t.test("durable bigint counters fail closed at and above the JavaScript safe integer boundary", async () => {
+      const resumed = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
+        expectedControlEpoch: 2,
+        nextState: { paused: false, stopped: false },
+        event: {
+          eventId: randomUUID(), sequence: 3, taskVersion: 3,
+          eventType: "scheduler_resumed", occurredAt: NOW, payloadDigest: DIGEST,
+        },
+      }));
+      assert.deepEqual(resumed, { controlEpoch: 3, paused: false, stopped: false });
+
       const overflowCommand = enqueueCommand(envelope());
       const overflowTask = overflowCommand.envelope;
       await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(overflowCommand));
       await admin.query(
-        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3 WHERE user_id=$1 AND task_id=$2",
+        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3::bigint WHERE user_id=$1 AND task_id=$2",
         [OWNER, overflowTask.taskId, "9007199254740991"],
       );
       await assert.rejects(
         tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-          workerId: "scheduler-overflow-test", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 2,
+          workerId: "scheduler-overflow-test", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 3,
         })),
         (error) => error?.code === "counter_exhausted",
-        "the adapter must not issue a lease with a fencing token that cannot be incremented exactly",
+        "the adapter must not issue a lease when a safe-integer fencing token cannot be incremented exactly",
       );
 
-      const taskCorruption = await admin.query(
-        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3 WHERE user_id=$1 AND task_id=$2",
-        [OWNER, taskB.taskId, "9007199254740992"],
+      const originalTaskCounters = await admin.query(
+        `SELECT fencing_token::text, cancellation_epoch::text, control_epoch::text
+           FROM public.entity_core_scheduler_task_state
+          WHERE user_id=$1 AND task_id=$2`,
+        [OWNER, taskB.taskId],
       );
-      assert.equal(taskCorruption.rowCount, 1);
-      await assert.rejects(
-        tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId })),
-        (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
-        "a bigint fencing token must never be rounded into a different JavaScript Number",
-      );
+      const taskCounters = originalTaskCounters.rows[0];
+      for (const [column, originalValue] of [
+        ["fencing_token", taskCounters.fencing_token],
+        ["cancellation_epoch", taskCounters.cancellation_epoch],
+        ["control_epoch", taskCounters.control_epoch],
+      ]) {
+        await admin.query(
+          "ALTER TABLE public.entity_core_scheduler_task_state DROP CONSTRAINT entity_core_scheduler_task_state_revision_check",
+        );
+        try {
+          await admin.query(
+            `UPDATE public.entity_core_scheduler_task_state SET ${column}=$3::bigint WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskB.taskId, "9007199254740992"],
+          );
+          await assert.rejects(
+            tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId })),
+            (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
+            `corrupt ${column} values must not be rounded into a JavaScript Number`,
+          );
+        } finally {
+          await admin.query(
+            `UPDATE public.entity_core_scheduler_task_state SET ${column}=$3::bigint WHERE user_id=$1 AND task_id=$2`,
+            [OWNER, taskB.taskId, originalValue],
+          );
+          await admin.query(
+            `ALTER TABLE public.entity_core_scheduler_task_state
+               ADD CONSTRAINT entity_core_scheduler_task_state_revision_check
+               CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0
+                 AND cancellation_epoch BETWEEN 0 AND 9007199254740991
+                 AND fencing_token BETWEEN 0 AND 9007199254740991
+                 AND control_epoch BETWEEN 0 AND 9007199254740991)`,
+          );
+        }
+      }
 
-      const controlCorruption = await admin.query(
-        "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2 WHERE user_id=$1",
-        [OWNER, "9007199254740992"],
+      const controlBefore = await admin.query(
+        "SELECT control_epoch::text FROM public.entity_core_scheduler_controls WHERE user_id=$1",
+        [OWNER],
       );
-      assert.equal(controlCorruption.rowCount, 1);
-      await assert.rejects(
-        tx(adapter, (transaction) => transaction.readControlState()),
-        (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
-        "a bigint control epoch outside the safe range must not be used for compare-and-set",
+      await admin.query(
+        "ALTER TABLE public.entity_core_scheduler_controls DROP CONSTRAINT entity_core_scheduler_controls_epoch_safe_check",
       );
+      try {
+        await admin.query(
+          "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2::bigint WHERE user_id=$1",
+          [OWNER, "9007199254740992"],
+        );
+        await assert.rejects(
+          tx(adapter, (transaction) => transaction.readControlState()),
+          (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
+          "a corrupt owner control epoch must not be used for compare-and-set",
+        );
+      } finally {
+        await admin.query(
+          "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2::bigint WHERE user_id=$1",
+          [OWNER, controlBefore.rows[0].control_epoch],
+        );
+        await admin.query(
+          `ALTER TABLE public.entity_core_scheduler_controls
+             ADD CONSTRAINT entity_core_scheduler_controls_epoch_safe_check
+             CHECK (control_epoch BETWEEN 0 AND 9007199254740991)`,
+        );
+      }
+
+      const stillReadable = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
+      assert.equal(stillReadable.fencingToken, Number(taskCounters.fencing_token));
+      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch,
+        Number(controlBefore.rows[0].control_epoch));
     });
   } finally {
     await pool.end();
