@@ -69,6 +69,7 @@ function makeHarness(options = {}) {
           ContentType: stored.ContentType,
           Metadata: { ...stored.Metadata },
         };
+        if (options.corruptContentTypeAt === getCount) result.ContentType = "application/octet-stream";
         if (options.oversizedStreamAt === getCount) {
           result.Body = {
             async *[Symbol.asyncIterator]() {
