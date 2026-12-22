@@ -10,8 +10,16 @@ let searchCalls = 0;
 let pageCalls = 0;
 let resolveFirstSearchStarted;
 let resolvePageRecoveryStarted;
+let releaseFirstSearchResponse;
+let releasePageRecoveryResponse;
+let resolveFirstSearchResponseSettled;
+let resolvePageResponseSettled;
 const firstSearchStarted = new Promise((resolve) => { resolveFirstSearchStarted = resolve; });
 const pageRecoveryStarted = new Promise((resolve) => { resolvePageRecoveryStarted = resolve; });
+const firstSearchResponseGate = new Promise((resolve) => { releaseFirstSearchResponse = resolve; });
+const pageRecoveryResponseGate = new Promise((resolve) => { releasePageRecoveryResponse = resolve; });
+const firstSearchResponseSettled = new Promise((resolve) => { resolveFirstSearchResponseSettled = resolve; });
+const pageResponseSettled = new Promise((resolve) => { resolvePageResponseSettled = resolve; });
 
 const searchResult = {
   title: "Cancellation regression public page",
@@ -37,8 +45,8 @@ await page.route("**/api/v1/research/search**", async (route) => {
   searchCalls += 1;
   if (searchCalls === 1) {
     resolveFirstSearchStarted();
-    // Keep the first response pending long enough for the owner to stop it.
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    // The test releases this response only after the owner has stopped the request.
+    await firstSearchResponseGate;
   }
   try {
     await route.fulfill({
@@ -48,14 +56,16 @@ await page.route("**/api/v1/research/search**", async (route) => {
     });
   } catch {
     // Fetch cancellation may close the intercepted request before this fixture settles.
+  } finally {
+    if (searchCalls === 1) resolveFirstSearchResponseSettled();
   }
 });
 
 await page.route("**/api/v1/research/page", async (route) => {
   pageCalls += 1;
   resolvePageRecoveryStarted();
-  // The UI must suppress this late fixture response after the owner stops recovery.
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  // The test releases this response only after the owner has stopped recovery.
+  await pageRecoveryResponseGate;
   try {
     await route.fulfill({
       status: 200,
@@ -79,6 +89,8 @@ await page.route("**/api/v1/research/page", async (route) => {
     });
   } catch {
     // The browser may already have aborted the page import request.
+  } finally {
+    resolvePageResponseSettled();
   }
 });
 
@@ -96,8 +108,10 @@ try {
   await page.getByRole("button", { name: "Stop public web search" }).click();
   await page.getByText("Search stopped. No partial results were added.", { exact: true }).waitFor({ state: "visible" });
 
-  // Let the intercepted response settle and prove it cannot repopulate cancelled results.
-  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  // Release the held response only after cancellation has reached the UI.
+  releaseFirstSearchResponse();
+  await firstSearchResponseSettled;
+  await page.waitForTimeout(100);
   assert.equal(searchCalls, 1, "the first search should issue one request");
   assert.equal(await page.locator(".free-web-results").count(), 0,
     "a late search response must not create results after the owner stops the search");
@@ -114,7 +128,9 @@ try {
   await page.getByRole("button", { name: "Stop public page recovery" }).click();
   await page.getByText("Page recovery stopped. No page content was saved.", { exact: true }).waitFor({ state: "visible" });
 
-  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  releasePageRecoveryResponse();
+  await pageResponseSettled;
+  await page.waitForTimeout(100);
   assert.equal(pageCalls, 1, "the page recovery should issue one request");
   assert.equal(await page.locator(".free-web-recovered").count(), 0,
     "a late page response must not become recovered content after the owner stops recovery");
