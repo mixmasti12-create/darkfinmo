@@ -111,6 +111,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     let taskA;
     let taskB;
     let claimed;
+    let rollbackTask;
 
     await t.test("enqueue atomically writes the canonical task, scheduler envelope and initial event", async () => {
       const command = enqueueCommand(envelope());
@@ -129,6 +130,16 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(duplicate.duplicate, true);
       assert.equal(duplicate.record.taskId, taskA.taskId);
 
+      const conflicting = {
+        ...command,
+        envelope: { ...command.envelope, payloadDigest: "sha256:" + "b".repeat(64) },
+        initialEvent: { ...command.initialEvent, payloadDigest: "sha256:" + "b".repeat(64) },
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(conflicting)),
+        /idempotency key was reused for different task content/i,
+      );
+
       const events = await tx(adapter, (transaction) => transaction.readTaskEvents({ ownerId: OWNER, taskId: taskA.taskId }));
       assert.equal(events.length, 1);
       assert.equal(events[0].eventType, "task_enqueued");
@@ -141,6 +152,23 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
       assert.equal(stored.rows[0].objective, "Execute bounded capability general.public-web-research.");
       assert.equal(stored.rows[0].plan_json, null);
+    });
+
+    await t.test("an interrupted enqueue rolls back canonical task, sidecar and event together", async () => {
+      const command = enqueueCommand(envelope());
+      rollbackTask = command.envelope;
+      await assert.rejects(
+        tx(adapter, async (transaction) => {
+          await transaction.insertTaskAndReserveIdempotency(command);
+          throw new Error("synthetic transaction interruption");
+        }),
+        /synthetic transaction interruption/,
+      );
+      const missing = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: rollbackTask.taskId }));
+      assert.equal(missing, null);
+      const canonical = await admin.query("SELECT task_id FROM public.entity_core_tasks WHERE task_id=$1", [rollbackTask.taskId]);
+      assert.equal(canonical.rowCount, 0);
     });
 
     await t.test("owner isolation prevents another account from reading the first owner's task", async () => {
@@ -172,6 +200,30 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(claimed.record.taskId, taskA.taskId);
       assert.equal(claimed.record.status, "leased");
       assert.equal(claimed.lease.fencingToken, 1);
+
+      const staleWrite = await tx(adapter, (transaction) => transaction.compareAndSetTaskAndAppendEvent({
+        fence: {
+          ownerId: OWNER, taskId: taskA.taskId,
+          expectedTaskVersion: claimed.record.schedulerVersion,
+          expectedState: "leased",
+          leaseId: claimed.lease.leaseId,
+          fencingToken: claimed.lease.fencingToken - 1,
+          cancellationEpoch: claimed.lease.cancellationEpoch,
+          controlEpoch: claimed.lease.controlEpoch,
+          deadlineAt: claimed.record.deadlineAt,
+        },
+        nextState: "running",
+        patch: { startedAt: NOW, lease: claimed.lease },
+        event: {
+          eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+          sequence: claimed.record.eventSequence + 1,
+          taskVersion: claimed.record.schedulerVersion + 1,
+          eventType: "task_started", occurredAt: NOW, payloadDigest: DIGEST,
+        },
+      }));
+      assert.equal(staleWrite.outcome, "conflict");
+      assert.equal(staleWrite.currentTaskVersion, claimed.record.schedulerVersion);
+
       assert.ok(results.some((item) => item.status === "fulfilled" && item.value === null)
         || results.some((item) => item.status === "rejected" && item.reason?.code === "serialization_conflict"));
     });
