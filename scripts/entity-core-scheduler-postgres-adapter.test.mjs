@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import test from "node:test";
 import { createEntityCoreSchedulerPostgresAdapter } from "../src/entity-core-scheduler-postgres-adapter.mjs";
+import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-manual-runner.mjs";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
@@ -112,6 +113,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     let taskB;
     let claimed;
     let rollbackTask;
+    let taskC;
 
     await t.test("enqueue atomically writes the canonical task, scheduler envelope and initial event", async () => {
       const command = enqueueCommand(envelope());
@@ -320,6 +322,73 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(Number(canonical.rows[0].checkpoint_sequence), 1);
       assert.equal(canonical.rows[0].completed_at.toISOString(), NOW);
       assert.deepEqual(canonical.rows[0].evidence_refs, ["evidence://source-1", "evidence://risk-review-1"]);
+    });
+
+    await t.test("the existing one-task manual runner completes through the PostgreSQL adapter and Risk gate", async () => {
+      const command = enqueueCommand(envelope());
+      taskC = command.envelope;
+      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
+
+      let monotonic = 0;
+      const authorizationPurposes = [];
+      const result = await runOneEntityCoreScheduledWorkItem({
+        adapter,
+        workerId: "postgres-manual-runner-test",
+        leaseDurationMs: 60_000,
+        now: () => NOW,
+        monotonicNow: () => { monotonic += 5; return monotonic; },
+        authorize: async (request) => {
+          authorizationPurposes.push(request.purpose);
+          return {
+            allowed: true,
+            ownerId: OWNER,
+            taskId: taskC.taskId,
+            purpose: request.purpose,
+            decisionId: "decision-" + request.purpose,
+            evidenceRef: "evidence://permission/" + request.purpose,
+            checkedAt: NOW,
+            grantedPermissions: ["public.search.read"],
+            grantedTools: ["public-search"],
+          };
+        },
+        loadPayload: async (request) => {
+          assert.equal(request.ownerId, OWNER);
+          assert.equal(request.taskId, taskC.taskId);
+          assert.equal(request.payloadDigest, DIGEST);
+          return { payload: { source: "synthetic-source-pointer" }, payloadDigest: DIGEST };
+        },
+        execute: async (request) => {
+          assert.equal(request.record.taskId, taskC.taskId);
+          assert.equal(request.signal.aborted, false);
+          return {
+            deliverableDigest: DIGEST,
+            evidenceRefs: ["evidence://manual-runner/deliverable"],
+            usage: {
+              toolInvocations: 1,
+              networkBytes: 0,
+              inputBytes: 512,
+              outputBytes: 1024,
+              modelTokens: 0,
+            },
+          };
+        },
+        riskReview: async (request) => ({
+          status: "passed",
+          reviewerAgentId: "risk-auditor",
+          taskId: request.taskId,
+          deliverableDigest: request.deliverableDigest,
+          reviewId: "review-manual-runner-" + request.taskId,
+        }),
+      });
+
+      assert.equal(result.status, "completed");
+      assert.equal(result.taskId, taskC.taskId);
+      assert.equal(result.record.status, "completed");
+      assert.deepEqual(authorizationPurposes, ["read_task_payload", "execute_task"]);
+      assert.equal(result.record.riskReviewReceipt.reviewerAgentId, "risk-auditor");
+      assert.ok(result.record.evidenceRefs.includes("evidence://permission/read_task_payload"));
+      assert.ok(result.record.evidenceRefs.includes("evidence://permission/execute_task"));
+      assert.ok(result.record.evidenceRefs.includes("evidence://manual-runner/deliverable"));
     });
 
     await t.test("owner cancellation fences and terminates a separate queued task", async () => {
