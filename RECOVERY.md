@@ -1,3 +1,17 @@
+## Current verified continuation and recovery baseline — 22 December 2026
+
+**GitHub `main`:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
+**Render production:** service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is `live` on the exact main SHA through deployment `dep-dckru6s9v7es739ju7n0`.  
+**Governing execution plan:** [DarkFinMo Master Execution Plan](docs/DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
+
+The current architecture target is backend-first Model Centre. Render remains the website/control plane and is not the model host. Model artifacts and inference require a separately resource-qualified private runtime, approved artifact manifests, integrity checks, authenticated least-privilege connectivity and exact invocation attestations. Existing Node Agent OS Ollama/llama.cpp loopback support is a starting point; Browser WebLLM remains optional during migration. Do not expose secrets, tokens, private employee memory or unrestricted model endpoints, and do not silently fall back to paid/cloud inference.
+
+Current scheduler proposals are not production-commissioned: #801 PostgreSQL durable scheduler, #803 object storage, #805 persisted independent Risk provenance and #806 read-only S4 assessment remain open and require dependency-aware exact-head checks, isolated rehearsal and independent review. #780 sandbox remains a draft proposal with production-host/security gaps. No production migration, scheduler worker, poller, timer, recovery executor or autonomous department is enabled.
+
+Historical deployment hashes and earlier recovery claims below are dated evidence only. Re-check live GitHub main and Render deployment before restoring or reporting the current production state. The source archive endpoint still requires a securely owner-held token and an actual authenticated download plus restore test; route code or synthetic tests alone do not prove an available production backup.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
