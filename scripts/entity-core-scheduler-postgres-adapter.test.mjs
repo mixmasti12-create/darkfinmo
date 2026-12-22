@@ -115,12 +115,19 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
            LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
       );
       await ownerClient.query("RESET ROLE");
+      // The migration itself temporarily switches into neon_superuser only
+      // for role DDL, then must restore the original project-owner identity.
+      await ownerClient.query(migration);
+      const restoredIdentity = await ownerClient.query(
+        "SELECT current_user AS current_user, session_user AS session_user",
+      );
+      assert.deepEqual(restoredIdentity.rows[0], {
+        current_user: "neondb_owner",
+        session_user: "neondb_owner",
+      }, "migration must restore the application-object owner after role DDL");
     } finally {
       ownerClient.release();
     }
-    // The migration connects as neondb_owner, switches only for role DDL,
-    // then restores the object-owning role before applying table policies.
-    await pool.query(migration);
 
     const serviceRole = await admin.query(
       `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls,
