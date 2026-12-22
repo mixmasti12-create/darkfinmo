@@ -94,6 +94,7 @@ function makeHarness(options = {}) {
     store: createEntityCoreNeonObjectStorageArtifactStore({
       client,
       bucket: BUCKET,
+      bucketAccessLevel: "private",
       PutObjectCommand,
       GetObjectCommand,
       DeleteObjectCommand,
@@ -105,6 +106,23 @@ const sampleArtifacts = () => [
   artifact("summary.md", "text/markdown", "# Evidence\nVerified output."),
   artifact("metrics.csv", "text/csv", "metric,value\nrevenue,42"),
 ];
+
+
+test("rejects a bucket not explicitly declared private", () => {
+  const h = makeHarness();
+  assert.throws(
+    () => createEntityCoreNeonObjectStorageArtifactStore({
+      client: h.client,
+      bucket: BUCKET,
+      bucketAccessLevel: "public_read",
+      PutObjectCommand: h.PutObjectCommand,
+      GetObjectCommand: h.GetObjectCommand,
+      DeleteObjectCommand: h.DeleteObjectCommand,
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "invalid_configuration",
+  );
+  assert.equal(h.calls.length, 0);
+});
 
 test("writes deterministic owner/task-scoped objects, readback-verifies bytes and commits a manifest last", async () => {
   const h = makeHarness();
