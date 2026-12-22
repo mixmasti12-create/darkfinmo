@@ -8,6 +8,9 @@ import {
   EntityCoreSchedulerManualRunnerError,
   runOneEntityCoreScheduledWorkItem,
 } from "../src/entity-core-scheduler-manual-runner.mjs";
+import {
+  hashEntityCoreSchedulerRiskReviewPayload,
+} from "../src/entity-core-scheduler-risk-review-payload.mjs";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const TASK = "22222222-2222-4222-8222-222222222222";
@@ -258,13 +261,20 @@ function baseInput(fixture, overrides = {}) {
         modelTokens: 100,
       },
     }),
-    riskReview: async ({ taskId, deliverableDigest }) => {
+    riskReview: async ({ taskId, deliverableDigest, evidenceRefs, reviewPayload, reviewPayloadDigest }) => {
+      assert.equal(reviewPayload.schema, "entity-core.scheduler-risk-review-payload.v1");
+      assert.equal(reviewPayload.reviewedTaskId, taskId);
+      assert.equal(reviewPayload.reviewedDeliverableDigest, deliverableDigest);
+      assert.deepEqual(reviewPayload.evidenceRefs, evidenceRefs);
+      assert.equal(hashEntityCoreSchedulerRiskReviewPayload(reviewPayload), reviewPayloadDigest);
       fixture.registerRiskReviewTask({
         riskReviewTaskId: REVIEW_TASK_ID,
         status: "completed",
         agentId: "risk-auditor",
         reviewedTaskId: taskId,
         reviewedDeliverableDigest: deliverableDigest,
+        reviewedEvidenceRefs: [...evidenceRefs],
+        reviewPayloadDigest,
         reviewerWorkerId: "independent-risk-auditor-worker",
         reviewId: "risk-review-1",
       });
