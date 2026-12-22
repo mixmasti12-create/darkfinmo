@@ -174,8 +174,29 @@ try {
     }),
   }));
   console.log("Free Web Research search stop UI:", JSON.stringify({ stoppedStatusObserved, ...stopUiSnapshot }));
+  let directHandlerStatusObserved = false;
+  if (!stoppedStatusObserved) {
+    await researchPanel.evaluate((panel) => {
+      const button = panel.querySelector(".free-web-search-form button[aria-label='Stop public web search']");
+      const reactPropsKey = button && Object.keys(button).find((key) => key.startsWith("__reactProps$"));
+      const handler = reactPropsKey ? button[reactPropsKey]?.onClick : null;
+      if (typeof handler !== "function") throw new Error("React Stop handler is not exposed on the mounted button.");
+      handler();
+    });
+    try {
+      await researchPanel.locator(".free-web-status").first().getByText("Search stopped. No partial results were added.", { exact: true }).waitFor({ state: "visible", timeout: 2_000 });
+      directHandlerStatusObserved = true;
+    } catch {
+      // Preserve the direct-call result in the failure diagnostic.
+    }
+    console.log("Free Web Research direct React handler diagnostic:", JSON.stringify({
+      directHandlerStatusObserved,
+      searchNotice: await researchPanel.locator(".free-web-status").first().innerText(),
+      buttonTexts: await researchPanel.locator(".free-web-search-form button").allInnerTexts(),
+    }));
+  }
   assert.equal(stoppedStatusObserved, true,
-    "the stop handler must publish the stopped notice in the active Free Web Research panel: " + JSON.stringify(stopUiSnapshot));
+    "a real browser click must invoke the React Stop handler and publish the stopped notice: " + JSON.stringify({ ...stopUiSnapshot, directHandlerStatusObserved }));
   assert.ok(stopUiSnapshot.buttons.some((button) => button.text === "Search free web" && button.visible),
     "the stop action must return the active search form to its idle submit control: " + JSON.stringify(stopUiSnapshot));
   const searchNoticeAfterStop = stopUiSnapshot.searchNotice;
