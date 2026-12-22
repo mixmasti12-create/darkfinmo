@@ -147,6 +147,7 @@ export class BrowserModelKernel {
       let workerClient: BrowserModelWorkerClient | null = null;
       let loadingWorker: Worker | null = null;
       let previousWorker: Worker | null = null;
+      let previousEngineClient: SharedEngine | null = null;
       let previousEngineUnloadStarted = false;
       try {
         if (controller.signal.aborted) {
@@ -164,20 +165,24 @@ export class BrowserModelKernel {
 
         if (this.engine) {
           const previousEngine = this.engine;
+          previousEngineClient = previousEngine;
           previousWorker = this.worker;
           previousEngineUnloadStarted = true;
-          await runWithTimeout(
-            () => previousEngine.unload(),
-            {
-              timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
-              errorMessage: "Unloading the previous browser model timed out after 15 seconds. The worker was stopped; retry model loading.",
-              onTimeout: () => {
-                try { previousEngine.dispose?.(new Error("Previous browser model cleanup exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
-                if (this.engine === previousEngine) this.engine = null;
-                if (this.worker === previousWorker) this.worker = null;
-                try { previousWorker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+          await raceBrowserModelLoadWithAbort(
+            () => runWithTimeout(
+              () => previousEngine.unload(),
+              {
+                timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
+                errorMessage: "Unloading the previous browser model timed out after 15 seconds. The worker was stopped; retry model loading.",
+                onTimeout: () => {
+                  try { previousEngine.dispose?.(new Error("Previous browser model cleanup exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
+                  if (this.engine === previousEngine) this.engine = null;
+                  if (this.worker === previousWorker) this.worker = null;
+                  try { previousWorker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+                },
               },
-            },
+            ),
+            controller.signal,
           );
           this.engine = null;
           if (this.worker === previousWorker) this.worker = null;
@@ -307,6 +312,9 @@ export class BrowserModelKernel {
           try { loadingWorker.terminate(); } catch { /* Cancelled or failed workers are discarded. */ }
         }
         if (previousEngineUnloadStarted) {
+          // Retire any unload request still pending on the previous worker so
+          // cancellation releases its client listeners and pending promise.
+          previousEngineClient?.dispose?.(failure);
           this.engine = null;
           if (previousWorker) {
             if (this.worker === previousWorker) this.worker = null;
