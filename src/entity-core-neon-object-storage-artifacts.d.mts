@@ -68,8 +68,10 @@ export interface EntityCoreNeonObjectStorageCommandConstructor {
 }
 
 export interface EntityCoreNeonObjectStorageOptions {
-  /** Use a private Neon Object Storage bucket. Public-read buckets are not accepted by the production deployment policy. */
+  /** Use a private Neon Object Storage bucket. Public-read buckets are rejected. */
   bucket: string;
+  /** Explicit caller attestation; verify the actual Neon bucket access level before deployment. */
+  bucketAccessLevel: "private";
   /** AWS SDK v3-compatible S3 client configured for the target Neon branch endpoint. */
   client: EntityCoreNeonObjectStorageS3Client;
   PutObjectCommand: EntityCoreNeonObjectStorageCommandConstructor;
