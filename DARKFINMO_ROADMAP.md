@@ -1,12 +1,22 @@
-## Exact-head continuation and scheduler review — 22 December 2026
+## Latest source-verified continuation — 22 December 2026
 
-- **PR #800 — browser model cancellation:** current head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9` passed DarkFinMo CI on push and pull request plus CircleCI. This includes the queued-inference cancellation regression. It remains unmerged pending independent review.
-- **PR #809 — Free Web Research stop controls:** current code head `85bb04727adb72c4b1d8bb10c38e8bb30479dac6` includes stop controls, unmount cleanup, request identity tracking, and success-path guards that reject late successful search/page responses after cancellation or supersession. Earlier exact heads exposed the stale-success race in browser CI and are superseded. Fresh push/PR CI and browser smoke are running; the current head is not yet accepted. #809 remains stacked on #799 and must be rebased after #799 integrates.
-- **PR #801 — S2 durable scheduler:** focused review confirms each adapter call group is executed on one pooled PostgreSQL client within an explicit `SERIALIZABLE` BEGIN/COMMIT or ROLLBACK. An integration mismatch remains: migration 0024 creates a `NOLOGIN` service role and grants SET-only membership to `neondb_owner`, while the TypeScript pool contract describes a restricted login granted that role. The actual production connection principal and authorized membership must be reconciled and rehearsed on an isolated Neon branch; no production migration is permitted.
-- **PR #803 — S3 artifact storage:** object write/readback integrity is bounded, but `bucketAccessLevel: "private"` is only a caller attestation, not proof of actual bucket privacy. Object Storage and PostgreSQL do not share a transaction; only the later canonical evidence-row commit can authorize refs. Branch-scoped storage credentials remain server-only. No production bucket/object/write path is enabled.
-- **PR #805 — Risk provenance:** caller-supplied worker labels are distinct strings, not authenticated independent worker principals. Trusted runtime identity binding plus spoof/replay testing and independent review remain mandatory.
-- All scheduler work remains unmerged and uncommissioned. No production migration, bucket, worker, poller, timer, recovery executor, or autonomy activation was performed.
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** `darkfinmo-production` is live on that exact SHA in deployment `dep-dckru6s9v7es739ju7n0`. Main DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) and CircleCI passed.
 
+The governing plan is [Backend-First Entity Core Master Execution Plan](docs/DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md); this is a later architecture evolution, not permission to interrupt the existing roadmap. Finance remains the first proving domain, not the product boundary. Final owner verification remains the last implementation phase.
+
+### Exact-head application and scheduler work
+
+- #798 publisher isolation `4129541e57b3b38a7d114922858dcbad8d3ef17c`: push/PR DarkFinMo CI and CircleCI passed; PR validation is read-only and publishing is main-push-only.
+- #799 search relevance/source retrieval `7cb378d435871445b65085916725f43b33b32c60` and #800 model cancellation `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`: exact-head push/PR CI and CircleCI passed.
+- #809 Free Web Research stop `daefc6d2e6322ece591061ce28a5ada1f4a9d0a6`: browser acceptance remains blocked. Run [51054696105](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51054696105) found the active UI still showed “Searching free public sources…” after Stop was clicked. New native-click/React-handler diagnostics are running on this exact head; no success claim is made.
+- #801 PostgreSQL scheduler `95719f1d41b242f3f49d4056516a94782db95681`: exact push/PR CI, browser, PostgreSQL conformance and CircleCI passed. Resolve the actual database login / SET ROLE mismatch and rehearse on an isolated Neon branch before any production migration.
+- #803 storage `1a23c37df7a2c3278f8305a04b29c49e81450bec`: PR CI, PostgreSQL conformance and CircleCI passed; private-bucket policy attestation and canonical evidence-row transaction binding remain open.
+- #805 Risk provenance `e92181644d82a045035b31b6221e1f61435a38ac`: exact push/PR, PostgreSQL 18, browser and CircleCI checks passed; caller-supplied worker labels are not authenticated reviewer principals.
+- #806 read-only recovery assessment `e62812e128502aac92de715e7493ac8fe9bf161d`: push/PR CI, PostgreSQL conformance, browser and CircleCI passed; it does not enable recovery execution.
+- #807 draft Linux sandbox `07997cc61be4b588bf28909f0332b23a430f6237`: exact push/PR Linux qualification, application CI, browser, PostgreSQL and CircleCI passed. Production-host qualification, independent security review and commissioning remain outstanding. It supersedes #780 after review.
+- #810 artifact size guard `f3f3f7d2864f4f21ef75369bd958f6ef8d0688bd`: push/PR CI and CircleCI passed; parent storage and production gates remain open.
+
+All feature PRs remain unmerged, stacked as noted above, and undeployed. Independent review and owner acceptance are not replaced by green CI. No production DB migration, bucket, worker, poller, timer, recovery executor, model host, trading or L3/L4 autonomy is activated. Older roadmap status blocks are historical and must not override this snapshot or live source evidence.
 ---
 
 ## Authoritative integrated plan update — 22 December 2026
