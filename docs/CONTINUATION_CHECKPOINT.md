@@ -1,4 +1,37 @@
-## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
+## Verified continuation update — 22 December 2026 (latest live state; supersedes older snapshots)
+
+**Repository:** `mixmasti12-create/darkfinmo`  
+**Verified GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
+**Verified Render production:** `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA; deployment `dep-dckru6s9v7es739ju7n0`. The service remains on the existing Free Singapore, single-instance, `main` auto-deploy configuration.  
+**Main checks:** DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab backup mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050), and CircleCI `ci/circleci: verify` passed for the observed mainline state. GitHub reports `main` as unprotected; no repository rulesets or enforced required-check/review gate were found.
+
+### Current open pull requests and exact-head state
+
+All PRs below were open and unmerged at this verification. The latest review queries returned no independent review submissions for them. Passing automation does not authorize a merge.
+
+- **#789 — bounded public research-page fanout**, head `bbda295d811daa3a35f6b1c60d7032c5f3f08f92`: exact-head DarkFinMo CI, browser/workspace/account smoke, signed-in owner-review acceptance, and real-source/Evolution qualification passed. It bounds parallel public source-page reads and preserves result ordering/cancellation. It remains unreviewed and unmerged.
+- **#784 — PostgreSQL durable scheduler adapter**, head `1d808d97efdb771a35d4177f814e41c7682020a4`: exact-head push and PR DarkFinMo CI, PostgreSQL 18 disposable conformance, browser/workspace/account smoke, Android Companion, and CircleCI passed. This continuation added a prohibition on Risk Auditor reviewing its own assigned task in the shared envelope validator, persisted completion check, migration constraint, and regression test. The caller-supplied Risk receipt is still not authenticated against a persisted canonical Risk verification record. The isolated PostgreSQL conformance and older Neon branch rehearsal do not establish current-production Neon compatibility. No production migration or scheduler activation is authorized.
+- **#786 — Neon Object Storage artifact adapter**, head `ebe4f3aaa2b48fdf8c33f67d776f1d46d8fa61a2`: the adapter now checks read-back MIME type as well as length/bytes/hash/metadata, and abort now cancels a stalled async-iterator or Web Stream body read; regression tests cover both cases. Exact-head push/PR DarkFinMo CI, browser smoke and Android Companion were still running at the latest query. Do not reuse the earlier head's green results as validation of this head. The code remains a storage adapter proposal: PostgreSQL transaction binding, actual private-bucket policy attestation, credentials, and production commissioning remain separate gates.
+- **#787 — main-only Agent OS artifact publisher + checkpoint reconciliation**, head `96a4ddeaaa4cc8ee686ebe0f9bcdd44e86076de6`: exact-head push and PR DarkFinMo CI passed. Pull-request bundle validation is read-only; publication is isolated to a successful push to `main`. This is the preferred single publisher-fix candidate because it also reconciles checkpoints. Independent review and merge are still outstanding.
+- **#785 — duplicate main-only publisher fix**, head `8aa6dff5508bd5c5989dc696f3f14cdbbd1cd186`: duplicates the workflow correction in #787. Merge only one copy; prefer #787 after independent review.
+- **#788 — execution-plan documentation reconciliation**, head `d073d53cf15643edb2b32c0195ca64f23a4bb347`: documentation-only and overlaps the checkpoint updates in #787. Reconcile content rather than introducing competing “current” snapshots.
+- **#769 — S4 recovery/observability primitives**, head `6b8a363f7a9b8fc09d75e1f2938462f81116069f`: exact-head DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. The work remains read-only assessment/projection; it does not persist operational telemetry or execute recovery.
+- **#780 — Linux scheduler OS sandbox**, head `386c86bed3dcacd4960db29e7ef48df371d28b6e`: exact-head Linux qualification, DarkFinMo CI, browser smoke, Android Companion and CircleCI passed. It remains draft and uncommissioned. GitHub-runner cgroup/Bubblewrap/seccomp tests do not qualify the Render production host; seccomp is a denylist hardening layer, not a complete syscall allowlist or VM boundary.
+
+### Current acceptance and production boundaries
+
+1. **Publisher dependency:** the main branch still has the older PR-triggered publisher workflow. Until the reviewed #787 correction lands, PR workflows based on the old main workflow can still write synthetic merge artifacts to the shared Agent OS artifact branch. That is an artifact-branch mutation, not a Render deploy. Do not merge #785 and #787 together; revalidate dependent PRs after the selected fix reaches main.
+2. **S2 durable scheduling:** #784 is a disposable-PostgreSQL-tested adapter proposal, not production Neon acceptance. Risk receipt provenance must be tied to a trusted, persisted independent verification before database binding or execution commissioning.
+3. **S3 isolation and artifacts:** #780 is not production-host qualified. #786 needs transactional ledger binding and verified private-bucket configuration; the adapter alone does not provision or attest a bucket.
+4. **S4 recovery:** current recovery/observability work is read-only. Durable telemetry and adapter-backed recovery execution are not enabled.
+5. **Governance and autonomy:** no independent PR review is recorded; branch protection is not enforced. No production migration, worker registration, queue poller, recurring timer/schedule, or autonomous background execution was activated. Owner authority and the final sign-in/commissioning gate remain unchanged. Evolution remains advisory and owner-triggered.
+6. **Trading boundary:** no real-money execution, broker routing, or paper-trading capability is being commissioned.
+
+**No Render production setting, production Neon schema, credential, worker, schedule, or owner-authority setting was changed in this continuation.**
+
+---
+
+## Earlier 22 December 2026 checkpoint (superseded by the verified continuation update above)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
 
