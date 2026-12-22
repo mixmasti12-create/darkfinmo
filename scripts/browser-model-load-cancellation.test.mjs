@@ -184,7 +184,7 @@ test("cancelling an inference request queued behind another task does not stop t
           inferenceCalls += 1;
           return new Promise((resolve) => {
             finishActiveInference = () => resolve({
-              choices: [{ message: { content: "{\\"answer\\":\\"active result\\"}" } }],
+              choices: [{ message: { content: JSON.stringify({ answer: "active result" }) } }],
             });
           });
         },
@@ -227,7 +227,7 @@ test("cancelling an inference request queued behind another task does not stop t
     const activeResult = await active;
     await assert.rejects(queued, (error) => error?.name === "AbortError");
 
-    assert.equal(activeResult.content, "{\\"answer\\":\\"active result\\"}");
+    assert.equal(activeResult.content, JSON.stringify({ answer: "active result" }));
     assert.equal(inferenceCalls, 1, "a cancelled queued task must never reach the model worker");
     assert.equal(workerTerminated, false, "cancelling a queued task must not terminate the active task's worker");
     assert.equal(kernel.getStatus().loaded, true, "the active task must leave the shared model loaded");
