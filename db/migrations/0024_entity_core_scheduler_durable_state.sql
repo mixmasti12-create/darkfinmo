@@ -9,6 +9,7 @@ DECLARE
   v_service_role_is_superuser boolean;
   v_service_role_is_replication boolean;
   v_neondb_owner oid;
+  v_neon_superuser oid;
 BEGIN
   -- PostgreSQL role attributes such as CREATEROLE are not
   -- inherited from memberships. Neon project owners must SET ROLE to the
@@ -36,11 +37,23 @@ BEGIN
   IF v_service_role_is_replication THEN
     RAISE EXCEPTION 'The existing Entity Core scheduler service role has REPLICATION. Managed project roles cannot safely downgrade this role; replace it before applying migration 0024.';
   END IF;
+  SELECT oid INTO v_neondb_owner
+    FROM pg_roles
+   WHERE rolname = 'neondb_owner';
+  SELECT oid INTO v_neon_superuser
+    FROM pg_roles
+   WHERE rolname = 'neon_superuser';
+
   IF EXISTS (
     SELECT 1 FROM pg_auth_members
      WHERE member = v_service_role
+  ) OR EXISTS (
+    SELECT 1 FROM pg_auth_members
+     WHERE roleid = v_service_role
+       AND member <> COALESCE(v_neondb_owner, 0::oid)
+       AND member <> COALESCE(v_neon_superuser, 0::oid)
   ) THEN
-    RAISE EXCEPTION 'The existing Entity Core scheduler service role is a member of another role. Remove its elevated role memberships before applying migration 0024.';
+    RAISE EXCEPTION 'The existing Entity Core scheduler service role has unexpected role membership. Remove its elevated parent memberships or unauthorized members before applying migration 0024.';
   END IF;
 
   -- Do not specify NOSUPERUSER here: PostgreSQL reserves changing the
@@ -49,9 +62,6 @@ BEGIN
   ALTER ROLE darkfinmo_entity_core_scheduler_service
     NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT PASSWORD NULL;
 
-  SELECT oid INTO v_neondb_owner
-    FROM pg_roles
-   WHERE rolname = 'neondb_owner';
   IF v_neondb_owner IS NOT NULL THEN
     GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner;
   END IF;
