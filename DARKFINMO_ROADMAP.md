@@ -10,16 +10,15 @@ The primary website model path is being redesigned so the backend Model Centre o
 
 This does **not** place model weights or large inference inside the existing Render Free web process. Render remains the website/control plane; the model runtime must run on a separately resource-qualified private host with authenticated, least-privilege connectivity. Existing Node Agent OS Ollama/llama.cpp loopback support is the starting point, not proof of remote-private connectivity or production commissioning. Browser WebLLM remains an optional transition provider until backend parity and real-host acceptance pass; do not remove it prematurely. No silent cloud/paid fallback.
 
-### Revised immediate execution order — current work first
+### Revised immediate execution order — finish the existing roadmap first
 
-1. Finish the existing in-flight release and user-visible work: independent review/integration of clean CI base #798, then current chat/search relevance and retrieval #799, and browser model load/inference cancellation #800. Verify the useful result in the same Entity Core conversation.
-2. Finish the active scheduler and execution-safety chain: PostgreSQL durable scheduler #801; then Neon object storage #803 and persisted independent Risk provenance #805; then read-only recovery assessment #806 and the clean sandbox successor #807. Rebase and rerun exact-head checks as parents merge. Keep production migrations and autonomy commissioning separately gated.
-3. Resolve legacy branches without duplicating work: #807 is the clean successor to draft #780; #803/#805/#806 are clean successors to older storage/Risk/S4 branches. Keep #476 branding outside this critical path and do not merge it unchanged if it regresses artwork.
-4. Verify post-merge tests and exact live Render SHA for the resulting current-work release. Do not start backend Model Centre implementation until the above in-flight work has been completed, reviewed and deployed/verified.
-5. Then resume the backend Model Centre plan: central model registry/artifact lifecycle, private qualified model host, shared inference queues, resource controls, attestation and provider migration. Browser WebLLM remains the current provider until the replacement passes acceptance.
-6. Continue all remaining workforce, dynamic specialist, free-source quality, Evolution, recovery, security/governance and final owner acceptance work in the master plan's dependency order.
+1. Finish the current in-flight release and user-visible work: independent review/integration of clean CI base #798, then chat/search relevance and retrieval #799, current browser model load/inference cancellation #800, PostgreSQL scheduler #801, storage #803 and Risk provenance #805, recovery assessment #806, and clean sandbox successor #807. Rebase children after parent merges and rerun every exact-head check.
+2. Continue the **entire pre-existing DarkFinMo roadmap** before the new model-host redesign: complete provider-independent public research; Entity Core planning/orchestration and Business Capability Layer; bounded dynamic specialists; real operational acceptance for all six employees; current local-first/browser model and deterministic capability reliability; governed Evolution and measured outcomes; durable persistence, security, backups and recovery; finance and non-finance proving missions; and the existing final owner-operated acceptance.
+3. Complete independent reviews, exact-head GitHub Actions/CircleCI, post-merge tests and exact Render live-SHA verification for each release. Resolve legacy PRs without duplicate changes: #807 supersedes #780, #803 supersedes #786, #805 supersedes #796 and #806 supersedes the older S4 proposal. Keep #476 branding separate and do not merge it if it regresses current artwork.
+4. **Only after all existing roadmap acceptance phases P0–P10 are complete** begin the new backend-first Model Centre implementation: backend model registry/artifact lifecycle, private qualified host, inference queue/resource controls, attestation and provider integration.
+5. Only after backend host/security/multi-role acceptance passes, perform the separately gated provider cutover and repeat the owner-operated end-to-end acceptance on backend inference.
 
-The backend-first Model Centre is an approved **later** architecture direction, not the current immediate priority.
+The backend-first Model Centre is an approved later architecture evolution, not an immediate priority and not a reason to interrupt the running roadmap.
 
 ### Current dependency-aware PR queue
 
