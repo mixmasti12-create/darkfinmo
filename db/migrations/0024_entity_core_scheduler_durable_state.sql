@@ -169,8 +169,10 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_task_state (
   CONSTRAINT entity_core_scheduler_task_state_attempts_check
     CHECK (max_attempts BETWEEN 1 AND 5 AND attempts BETWEEN 0 AND max_attempts),
   CONSTRAINT entity_core_scheduler_task_state_revision_check
-    CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0 AND cancellation_epoch >= 0
-      AND fencing_token >= 0 AND control_epoch >= 0),
+    CHECK (envelope_task_version >= 1 AND plan_revision >= 1 AND checkpoint_version >= 0
+      AND cancellation_epoch BETWEEN 0 AND 9007199254740991
+      AND fencing_token BETWEEN 0 AND 9007199254740991
+      AND control_epoch BETWEEN 0 AND 9007199254740991),
   CONSTRAINT entity_core_scheduler_task_state_priority_check CHECK (priority BETWEEN 1 AND 5),
   CONSTRAINT entity_core_scheduler_task_state_payload_digest_check
     CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
@@ -222,7 +224,8 @@ CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
 
 CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
   user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
-  control_epoch bigint NOT NULL DEFAULT 0 CHECK (control_epoch >= 0),
+  control_epoch bigint NOT NULL DEFAULT 0
+    CHECK (control_epoch BETWEEN 0 AND 9007199254740991),
   paused boolean NOT NULL DEFAULT false,
   stopped boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -242,6 +245,8 @@ CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_control_events (
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT entity_core_scheduler_control_events_pkey PRIMARY KEY (event_id),
   CONSTRAINT entity_core_scheduler_control_events_epoch_unique UNIQUE (user_id, control_epoch),
+  CONSTRAINT entity_core_scheduler_control_events_epoch_safe_check
+    CHECK (control_epoch BETWEEN 1 AND 9007199254740991),
   CONSTRAINT entity_core_scheduler_control_events_idempotency_unique UNIQUE (user_id, idempotency_key),
   CONSTRAINT entity_core_scheduler_control_events_type_check CHECK (event_type IN ('scheduler_paused','scheduler_resumed','scheduler_stopped')),
   CONSTRAINT entity_core_scheduler_control_events_digest_check CHECK (payload_digest ~ '^sha256:[a-f0-9]{64}$'),
