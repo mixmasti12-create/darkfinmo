@@ -327,8 +327,12 @@ test("manual runner derives the persisted worker ID from the verified principal"
   const result = await runOneEntityCoreScheduledWorkItem(baseInput(fixture));
   assert.equal(result.status, "completed");
   assert.equal(result.record.lease, null);
-  assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, undefined);
-  assert.equal(fixture.record.riskReviewReceipt.reviewerWorkerId, undefined);
+  assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, "independent-risk-auditor-worker");
+  const started = fixture.events.find(event => event.eventType === "task_started");
+  const completed = fixture.events.find(event => event.eventType === "task_completed");
+  assert.equal(started.workerKeyId, "test-key.manual-runner-test");
+  assert.equal(started.workerCredentialId, completed.workerCredentialId);
+  assert.equal(completed.workerKeyId, started.workerKeyId);
 });
 
 test("manual invocation processes at most one task and requires the owner-scoped permission and payload checks", async () => {
