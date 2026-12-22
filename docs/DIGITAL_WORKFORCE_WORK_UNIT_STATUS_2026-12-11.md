@@ -39,7 +39,7 @@ No PR in this table is production-enabled. S2 migrations, production storage bin
 - S2 independent reviewer provenance: proposed in #805; caller-provided worker labels still require a server-owned authenticated principal and spoof/replay review.
 - Artifact object storage: proposed in #803; private bucket policy and atomic binding/reconciliation remain required.
 - S4 recovery: #806 is assessment-only and read-only; it does not claim, requeue or execute recovery.
-- S3 isolation: #780 remains draft; test-runner success is not production-host qualification.
+- S3 isolation: #807 is the clean S2-S4 sandbox successor to draft #780. Its current exact-head GitHub Actions and CircleCI checks passed; independent security review and actual production-host qualification remain open. CI-host success is not production-host qualification.
 - S5 security/governance and S6 owner commissioning: not accepted.
 
 This current update supersedes conflicting dated status snapshots below. Historical tests remain evidence for their recorded SHAs only.
