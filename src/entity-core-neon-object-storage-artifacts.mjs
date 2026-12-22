@@ -319,8 +319,8 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
           task: taskId,
           name: hashHex(artifact.name),
         });
-        await putAndVerify(key, artifact.bytes, artifact.mediaType, metadata, signal);
         storedKeys.push(key);
+        await putAndVerify(key, artifact.bytes, artifact.mediaType, metadata, signal);
         receipts.push(Object.freeze({
           name: artifact.name,
           ref: objectRef(config.bucket, key),
