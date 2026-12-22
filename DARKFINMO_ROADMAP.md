@@ -28,8 +28,9 @@ The backend-first Model Centre is an approved **later** architecture direction, 
 - #801 PostgreSQL durable scheduler adapter — depends on #798.
 - #803 Neon object storage and #805 persisted independent Risk provenance — depend on #801.
 - #806 read-only S4 recovery assessment — follows #803.
+- #807 clean S2-S4 Linux scheduler sandbox successor — follows the clean scheduler/storage/S4 chain; exact-head checks and independent review remain required.
 - #795/#796 and #786 are legacy branches with clean successors; reconcile/rebase or close as superseded only after successor validation.
-- #780 remains a draft sandbox proposal on an older base and needs current-base integration and full security/host qualification.
+- #780 is the older draft sandbox predecessor to #807; do not duplicate implementation. Close as superseded only after #807 is verified and reviewed.
 - #476 is stale branding work; do not merge unchanged if it can roll back current artwork.
 
 All feature PRs remain separate from the live production deployment until properly reviewed, merged and redeployed. No production database migration, model-host activation, worker, poller, recurring schedule or autonomy commissioning is authorized by this documentation update.
