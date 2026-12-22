@@ -1,0 +1,64 @@
+name: Entity Core PostgreSQL scheduler conformance
+
+on:
+  pull_request:
+    paths:
+      - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
+      - "src/entity-core-scheduler-postgres-adapter.mjs"
+      - "src/entity-core-scheduler-postgres-adapter.d.mts"
+      - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"
+      - "scripts/fixtures/entity-core-scheduler-postgres-base.sql"
+      - "package.json"
+      - ".github/workflows/entity-core-scheduler-postgres.yml"
+  push:
+    branches:
+      - main
+      - "feat/entity-core-scheduler-postgres-adapter-s2-20261222"
+    paths:
+      - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
+      - "src/entity-core-scheduler-postgres-adapter.mjs"
+      - "src/entity-core-scheduler-postgres-adapter.d.mts"
+      - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"
+      - "scripts/fixtures/entity-core-scheduler-postgres-base.sql"
+      - "package.json"
+      - ".github/workflows/entity-core-scheduler-postgres.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-conformance:
+    name: PostgreSQL 18 migration, isolation and fencing conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: darkfinmo_scheduler_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d darkfinmo_scheduler_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DARKFINMO_SCHEDULER_TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/darkfinmo_scheduler_test
+      DARKFINMO_SCHEDULER_TEST_DATABASE_URL: postgresql://neondb_owner:scheduler-test-owner-only@127.0.0.1:5432/darkfinmo_scheduler_test
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Typecheck repository
+        run: npm run typecheck
+      - name: Execute disposable PostgreSQL 18 conformance suite
+        run: node --test scripts/entity-core-scheduler-postgres-adapter.test.mjs
