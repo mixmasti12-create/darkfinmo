@@ -339,6 +339,21 @@ test("queued, blocked, paused and terminal tasks never bypass their normal contr
   assert.equal(byStatus.completed, "terminal_unchanged");
 });
 
+test("a queued task before its not-before time is held rather than advertised as claimable", () => {
+  const deferred = candidate({
+    taskId: "22222222-2222-4222-8222-000000000006",
+    status: "queued",
+    lease: null,
+    notBeforeAt: "2026-12-21T13:00:01.000Z",
+  });
+  const plan = buildEntityCoreSchedulerRecoveryPlan(recoveryInput([deferred]));
+  assert.equal(plan.items[0].action, "held_not_before");
+  assert.equal(plan.items[0].reasonCode, "held_not_before");
+  assert.equal(plan.items[0].mustIncrementFencingToken, false);
+  assert.equal(plan.items[0].requiresFreshPermissionCheck, false);
+  assert.equal(plan.counts.held_not_before, 1);
+});
+
 test("a queued restored record at its attempt ceiling is not advertised as claimable", () => {
   const exhausted = candidate({
     taskId: "22222222-2222-4222-8222-000000000005",
