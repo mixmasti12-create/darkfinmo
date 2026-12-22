@@ -1,3 +1,9 @@
+> **Plan supersession notice — 22 December 2026:** Use [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) as the current governing priority, architecture and dependency plan. This 14 December plan remains a detailed historical requirements record for P0–P9, parallel workstreams and definition-of-done rules; it is not discarded. Where its earlier P5 wording makes browser-local inference the preferred primary path, the new master plan supersedes that choice: backend-managed local/open inference becomes the target primary route, Browser WebLLM remains optional during migration, and the existing Render Free website remains the control plane rather than a model host. All original product, employee, evidence, privacy, approval, free-first, no-trading and final-owner-verification requirements remain in force.
+
+**Verified source baseline at this plan revision:** GitHub `main` `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render is live on the exact SHA via `dep-dckru6s9v7es739ju7n0`. Recheck this baseline at every continuation.
+
+---
+
 # Entity Core Intelligence Platform — Execution Plan
 
 ## Verified continuation update — 21 December 2026 (post-PR #778)
