@@ -115,6 +115,28 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
            LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
       );
       await ownerClient.query("RESET ROLE");
+
+      // An existing membership that would let an unrelated principal switch
+      // into the scheduler service role must fail closed before normalization.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        "GRANT darkfinmo_entity_core_scheduler_service TO authenticated",
+      );
+      await ownerClient.query("RESET ROLE");
+      await assert.rejects(
+        ownerClient.query(migration),
+        /unexpected role membership/i,
+        "migration must reject unauthorized principals already attached to the service role",
+      );
+      await ownerClient.query("ROLLBACK");
+
+      // Remove the test-only unauthorized membership and apply the migration.
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        "REVOKE darkfinmo_entity_core_scheduler_service FROM authenticated",
+      );
+      await ownerClient.query("RESET ROLE");
+
       // The migration itself temporarily switches into neon_superuser only
       // for role DDL, then must restore the original project-owner identity.
       await ownerClient.query(migration);
