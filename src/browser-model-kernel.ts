@@ -86,6 +86,12 @@ const MODEL_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const MODEL_CLEANUP_TIMEOUT_MS = 15_000;
 const MODEL_INFERENCE_TIMEOUT_MS = 120_000;
 const MODEL_INFERENCE_TIMEOUT_MESSAGE = "Browser model inference timed out after 120 seconds. The generation was interrupted; retry with a smaller task or the compact model.";
+
+function createModelAbortError(): Error {
+  const error = new Error("Browser model inference was cancelled with its owning Entity Core task.");
+  error.name = "AbortError";
+  return error;
+}
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
 
 function initialStatus(): BrowserModelKernelStatus {
@@ -286,33 +292,40 @@ export class BrowserModelKernel {
     });
   }
 
-  private interruptInference(engine: SharedEngine): void {
+  private interruptInference(engine: SharedEngine): void;
+  private interruptInference(engine: SharedEngine, reason: Error): void;
+  private interruptInference(engine: SharedEngine, reason = new Error(MODEL_INFERENCE_TIMEOUT_MESSAGE)): void {
     if (this.engine !== engine) return;
     try { engine.interruptGenerate(); } catch {
       // Worker termination below is the hard stop if the interrupt message cannot be delivered.
     }
-    engine.dispose?.(new Error(MODEL_INFERENCE_TIMEOUT_MESSAGE));
+    engine.dispose?.(reason);
     const worker = this.worker;
     this.worker = null;
     this.engine = null;
     worker?.terminate();
+    const cancelled = reason.name === "AbortError";
     this.publish({
       loaded: false,
       loading: false,
       modelAttestation: null,
       progress: null,
-      message: "Browser model worker stopped after an inference timeout. Reload it in Model Centre before retrying.",
-      lastError: MODEL_INFERENCE_TIMEOUT_MESSAGE,
+      message: cancelled
+        ? "Browser model worker stopped after task cancellation. Reload it in Model Centre before retrying."
+        : "Browser model worker stopped after an inference timeout. Reload it in Model Centre before retrying.",
+      lastError: reason.message,
     });
   }
 
   async generateStreaming(
     messages: ChatMessage[],
-    options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    options: { temperature: number; maxTokens: number; system: BrowserModelSystem; signal?: AbortSignal },
     onPartialText: (text: string) => void,
     authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
+      const signal = options.signal;
+      if (signal?.aborted) throw createModelAbortError();
       const engine = this.engine;
       if (!engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
@@ -321,9 +334,17 @@ export class BrowserModelKernel {
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
+      const abortInference = () => this.interruptInference(engine, createModelAbortError());
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
+        if (signal?.aborted) throw createModelAbortError();
+        if (signal?.aborted) throw createModelAbortError();
+        signal?.addEventListener("abort", abortInference, { once: true });
+        if (signal?.aborted) {
+          abortInference();
+          throw createModelAbortError();
+        }
         let timedOut = false;
         const { rawContent, promptTokens, generatedTokens } = await runWithTimeout(async () => {
           const response = await engine.chat.completions.create({
@@ -383,18 +404,28 @@ export class BrowserModelKernel {
         return { content: rawContent, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
-        this.publish({ lastError: message, message: "The shared model streaming request failed." });
+        const cancelled = error instanceof Error && error.name === "AbortError";
+        this.publish({
+          lastError: message,
+          message: cancelled
+            ? "Browser model worker stopped after task cancellation. Reload it in Model Centre before retrying."
+            : "The shared model streaming request failed.",
+        });
         throw error instanceof Error ? error : new Error(message);
+      } finally {
+        signal?.removeEventListener("abort", abortInference);
       }
     });
   }
 
   async generate(
     messages: ChatMessage[],
-    options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    options: { temperature: number; maxTokens: number; system: BrowserModelSystem; signal?: AbortSignal },
     authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
+      const signal = options.signal;
+      if (signal?.aborted) throw createModelAbortError();
       const engine = this.engine;
       if (!engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
@@ -403,9 +434,17 @@ export class BrowserModelKernel {
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
+      const abortInference = () => this.interruptInference(engine, createModelAbortError());
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
+        if (signal?.aborted) throw createModelAbortError();
+        if (signal?.aborted) throw createModelAbortError();
+        signal?.addEventListener("abort", abortInference, { once: true });
+        if (signal?.aborted) {
+          abortInference();
+          throw createModelAbortError();
+        }
         const response = await runWithTimeout(
           () => engine.chat.completions.create({
             messages,
@@ -441,8 +480,16 @@ export class BrowserModelKernel {
         return { content, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser inference failed.";
-        this.publish({ lastError: message, message: "The shared model request failed." });
+        const cancelled = error instanceof Error && error.name === "AbortError";
+        this.publish({
+          lastError: message,
+          message: cancelled
+            ? "Browser model worker stopped after task cancellation. Reload it in Model Centre before retrying."
+            : "The shared browser model request failed.",
+        });
         throw error instanceof Error ? error : new Error(message);
+      } finally {
+        signal?.removeEventListener("abort", abortInference);
       }
     });
   }
