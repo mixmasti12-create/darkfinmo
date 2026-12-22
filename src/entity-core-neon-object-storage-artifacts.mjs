@@ -172,15 +172,6 @@ async function bodyToBuffer(body, maxBytes, signal) {
   fail("storage_read_failed", "Object storage returned an unsupported response body.");
 }
 
-function responseMetadataMatches(response, artifact, ownerHash, taskId) {
-  const metadata = response?.Metadata ?? {};
-  return response?.ContentLength === artifact.byteLength
-    && metadata.sha256 === artifact.sha256.slice("sha256:".length)
-    && metadata.owner === ownerHash
-    && metadata.task === taskId
-    && metadata.name === hashHex(artifact.name);
-}
-
 function readText(bytes) {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
