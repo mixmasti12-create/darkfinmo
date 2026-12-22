@@ -122,11 +122,9 @@ try {
   await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
   await researchPanel.getByRole("button", { name: "Stop public web search" }).click();
-  await page.waitForFunction(() => {
-    const status = document.querySelector(".page.active .free-web-research .free-web-search-form + .free-web-status");
-    return status?.textContent?.trim() === "Search stopped. No partial results were added.";
-  });
-  const searchNoticeAfterStop = await researchPanel.locator(".free-web-search-form + .free-web-status").innerText();
+  await researchPanel.getByRole("button", { name: "Search free web", exact: true }).waitFor({ state: "visible" });
+  const searchNoticeAfterStop = await researchPanel.locator(".free-web-status").first().innerText();
+  console.log("Free Web Research search stop status:", JSON.stringify(searchNoticeAfterStop));
   assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.",
     "the stop handler must update the visible Free Web Research status");
 
