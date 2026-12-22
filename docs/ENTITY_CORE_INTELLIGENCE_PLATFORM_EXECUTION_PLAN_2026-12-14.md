@@ -6,7 +6,7 @@
 
 ### Priority and implementation status
 
-- **P0/P1 — chat answer/result path and public research:** answer-first chat retrieval and bounded source handling are in main. #792's lexical relevance guard and #789's bounded public-page fan-out passed exact-head checks; search leads remain discovery evidence, not verified facts.
+- **P0/P1 — chat answer/result path and public research:** answer-first chat retrieval and bounded source handling are in main. #797's rebased lexical relevance guard and #789's bounded public-page fan-out passed exact-head checks; search leads remain discovery evidence, not verified facts.
 - **P2/P3 — governed runtime and dynamic specialists:** Entity Core, Universal Agent Runtime, Business Capability Layer and bounded specialist workflows remain within the single DarkFinMo website, with role-bound workspaces, permissions and evidence.
 - **P4 — six employees:** role identities and selected workflows have automated acceptance; all six are not yet accepted as independently operational on real owner tasks.
 - **P5 — local-first models:** browser-local WebGPU loading and artifact attestation exist. #790 passed exact-head task-driven inference cancellation checks. #794's owner-visible model-load stop action passed push/PR CI, full tests and browser regression; owner acceptance and independent review remain outstanding. The shared WebLLM worker means stopping the load affects Entity Core and Browser Agent OS in the same browser session.
@@ -19,7 +19,7 @@
 
 PR #787's prior head `f74fced3de527fc887281a94895e46a261e19b26` passed exact-head push `50989424391` and PR `50989431786`. PR bundle validation was read-only and the publisher was skipped. The latest checkpoint refresh advances #787 again, so its new exact head must pass fresh push and PR checks before merge. The old main workflow remains unchanged until #787 is independently reviewed and merged.
 
-Eleven active implementation PRs are #787, #796, #795, #794, #784, #790, #792, #780, #789, #788 and #786. #769 was superseded by #795; #791 by #796; #793 was an exact duplicate of #795. All three closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing CI is not approval.
+Eleven active implementation PRs are #787, #796, #795, #794, #784, #790, #797, #780, #789, #788 and #786. #769 was superseded by #795; #791 by #796; #793 was an exact duplicate of #795; #792 was superseded by #797. All four closed without merge. Focal PRs #787, #794, #795 and #796 have no submitted reviews. Passing CI is not approval.
 
 The repository rulesets query returned no rulesets, but the connected integration was denied access to the classic branch-protection endpoint (HTTP 403). Classic branch protection and required-check/review enforcement remain unverified.
 
