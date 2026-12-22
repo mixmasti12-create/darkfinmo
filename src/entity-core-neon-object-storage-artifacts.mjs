@@ -242,7 +242,7 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       fail("storage_read_failed", "Object storage readback returned an unexpected byte length.");
     }
     const readback = await bodyToBuffer(response.Body, bytes.length, signal);
-    if (!readback.equals(bytes) || digestBytes(readback) !== metadata.sha256) {
+    if (!readback.equals(bytes) || digestBytes(readback).slice("sha256:".length) !== metadata.sha256) {
       fail("storage_integrity_failed", "Object storage readback failed exact byte or SHA-256 verification.");
     }
     for (const [keyName, expected] of Object.entries(metadata)) {
