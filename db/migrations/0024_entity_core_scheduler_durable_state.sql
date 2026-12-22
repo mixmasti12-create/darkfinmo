@@ -224,11 +224,12 @@ CREATE INDEX IF NOT EXISTS entity_core_scheduler_task_deadline_idx
 
 CREATE TABLE IF NOT EXISTS public.entity_core_scheduler_controls (
   user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
-  control_epoch bigint NOT NULL DEFAULT 0
-    CHECK (control_epoch BETWEEN 0 AND 9007199254740991),
+  control_epoch bigint NOT NULL DEFAULT 0,
   paused boolean NOT NULL DEFAULT false,
   stopped boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT entity_core_scheduler_controls_epoch_safe_check
+    CHECK (control_epoch BETWEEN 0 AND 9007199254740991),
   CONSTRAINT entity_core_scheduler_controls_stopped_check CHECK (NOT stopped OR paused)
 );
 
