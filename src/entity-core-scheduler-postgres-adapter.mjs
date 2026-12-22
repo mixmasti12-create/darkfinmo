@@ -905,6 +905,11 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         }
         const evidenceRefs = [...new Set(command.evidenceRefs.map((value) => text(value, "evidence reference", 180)))];
         if (evidenceRefs.length !== command.evidenceRefs.length) throw fail("duplicate_evidence", "Completion evidence references must be unique.");
+        const existingEvidence = parseJson(row.evidence_refs, []);
+        const combinedEvidence = [...new Set([...existingEvidence, ...evidenceRefs])];
+        if (combinedEvidence.length > 40 || Buffer.byteLength(json(combinedEvidence), "utf8") > 4096) {
+          throw fail("evidence_limit", "The canonical Entity Core task evidence count or byte limit was exceeded.");
+        }
         let receipt = null;
         if (row.agent_id === "risk-auditor") {
           if (row.requires_risk_review !== false || row.reviewer_agent_id !== null
