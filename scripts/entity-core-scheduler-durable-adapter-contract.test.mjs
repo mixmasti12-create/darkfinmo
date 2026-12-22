@@ -150,6 +150,9 @@ test("durable invariants require owner isolation, fencing, append-only events an
     "risk_review_task_must_bind_exact_target_task_and_deliverable_digest",
     "risk_review_task_payload_hash_must_bind_exact_source_evidence_references",
     "risk_review_task_must_have_distinct_persisted_worker_execution",
+    "worker_claims_require_a_valid_short_lived_single_use_signed_identity",
+    "worker_task_claims_are_limited_to_registry_authorized_employee_roles",
+    "worker_execution_events_bind_the_verified_key_and_one_use_credential",
     "terminal_states_are_immutable",
   ]) assert.ok(ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_INVARIANTS.includes(invariant));
 });
