@@ -1,3 +1,14 @@
+## Exact-head continuation and scheduler review — 22 December 2026
+
+- **PR #800 — browser model cancellation:** current head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9` passed DarkFinMo CI on push and pull request plus CircleCI. This includes the queued-inference cancellation regression. It remains unmerged pending independent review.
+- **PR #809 — Free Web Research stop controls:** current code head `85bb04727adb72c4b1d8bb10c38e8bb30479dac6` includes stop controls, unmount cleanup, request identity tracking, and success-path guards that reject late successful search/page responses after cancellation or supersession. Earlier exact heads exposed the stale-success race in browser CI and are superseded. Fresh push/PR CI and browser smoke are running; the current head is not yet accepted. #809 remains stacked on #799 and must be rebased after #799 integrates.
+- **PR #801 — S2 durable scheduler:** focused review confirms each adapter call group is executed on one pooled PostgreSQL client within an explicit `SERIALIZABLE` BEGIN/COMMIT or ROLLBACK. An integration mismatch remains: migration 0024 creates a `NOLOGIN` service role and grants SET-only membership to `neondb_owner`, while the TypeScript pool contract describes a restricted login granted that role. The actual production connection principal and authorized membership must be reconciled and rehearsed on an isolated Neon branch; no production migration is permitted.
+- **PR #803 — S3 artifact storage:** object write/readback integrity is bounded, but `bucketAccessLevel: "private"` is only a caller attestation, not proof of actual bucket privacy. Object Storage and PostgreSQL do not share a transaction; only the later canonical evidence-row commit can authorize refs. Branch-scoped storage credentials remain server-only. No production bucket/object/write path is enabled.
+- **PR #805 — Risk provenance:** caller-supplied worker labels are distinct strings, not authenticated independent worker principals. Trusted runtime identity binding plus spoof/replay testing and independent review remain mandatory.
+- All scheduler work remains unmerged and uncommissioned. No production migration, bucket, worker, poller, timer, recovery executor, or autonomy activation was performed.
+
+---
+
 ## Authoritative continuation checkpoint — 22 December 2026
 
 **Current GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
