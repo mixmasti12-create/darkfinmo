@@ -125,6 +125,9 @@ test("writes deterministic owner/task-scoped objects, readback-verifies bytes an
   assert.equal(result.artifactReceipts.length, 2);
   assert.match(result.manifestRef, /^neon-s3:\/\/darkfinmo-artifacts\/entity-core\/v1\/owners\//);
   assert.match(result.manifestSha256, /^sha256:[a-f0-9]{64}$/);
+  assert.ok(result.manifestRef.endsWith(
+    "/manifests/" + result.manifestSha256.slice("sha256:".length) + ".json",
+  ), "manifest key is content-addressed by the exact manifest bytes");
   assert.equal(h.objects.size, 3, "two artifacts and one final manifest are stored");
   assert.equal(h.calls.filter(call => call.command instanceof h.PutObjectCommand).length, 3);
   assert.equal(h.calls.filter(call => call.command instanceof h.GetObjectCommand).length, 3);
@@ -135,6 +138,9 @@ test("writes deterministic owner/task-scoped objects, readback-verifies bytes an
     assert.equal(receipt.bytes, artifacts[index].bytes);
     assert.equal(receipt.sha256, artifacts[index].sha256);
     assert.match(receipt.ref, /^neon-s3:\/\/darkfinmo-artifacts\//);
+    assert.ok(receipt.ref.includes(
+      "/artifacts/" + receipt.sha256.slice("sha256:".length) + "/" + receipt.name,
+    ), "artifact key is content-addressed by the exact artifact bytes");
     assert.ok(!receipt.ref.includes(OWNER_A), "raw owner ID must not appear in object references");
     const read = await h.store.readArtifact({
       ownerId: OWNER_A,
