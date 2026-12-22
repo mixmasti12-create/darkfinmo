@@ -517,6 +517,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
             delete value.status; delete value.attempts; delete value.fencingToken;
             delete value.lease; delete value.checkpointRef; delete value.checkpointDigest;
             delete value.checkpointVersion; delete value.cancellationEpoch;
+            delete value.riskReviewReceipt;
             delete value.queuedAt; delete value.updatedAt; delete value.terminalAt;
             delete value.schedulerVersion; delete value.eventSequence; delete value.evidenceRefs;
             delete value.deliverableDigest; delete value.cancelReason;
