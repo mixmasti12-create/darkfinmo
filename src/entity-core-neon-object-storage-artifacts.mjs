@@ -176,6 +176,41 @@ function objectRef(bucket, key) {
   return "neon-s3://" + bucket + "/" + key;
 }
 
+function createStorageAbortError(signal) {
+  const error = new EntityCoreNeonObjectStorageError("aborted", "Artifact storage operation was cancelled.");
+  error.cause = signal?.reason;
+  return error;
+}
+
+function abortableBodyRead(read, signal, cancel) {
+  if (!signal) return Promise.resolve(read);
+  if (signal.aborted) {
+    try { cancel?.(); } catch {}
+    return Promise.reject(createStorageAbortError(signal));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      callback(value);
+    };
+    const onAbort = () => {
+      try { cancel?.(); } catch {}
+      finish(reject, createStorageAbortError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve(read).then(
+      value => {
+        if (signal.aborted) finish(reject, createStorageAbortError(signal));
+        else finish(resolve, value);
+      },
+      error => finish(reject, error),
+    );
+  });
+}
+
 async function bodyToBuffer(body, maxBytes, signal) {
   assertNotAborted(signal);
   if (Buffer.isBuffer(body) || body instanceof Uint8Array) {
@@ -183,39 +218,67 @@ async function bodyToBuffer(body, maxBytes, signal) {
     if (bytes.length > maxBytes) fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
     return bytes;
   }
-  if (body && typeof body[Symbol.asyncIterator] === "function") {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of body) {
-      assertNotAborted(signal);
-      const bytes = Buffer.from(chunk);
-      total += bytes.length;
-      if (total > maxBytes) {
-        fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
-      }
-      chunks.push(bytes);
-    }
-    return Buffer.concat(chunks, total);
-  }
   if (body && typeof body.getReader === "function") {
     const reader = body.getReader();
     const chunks = [];
     let total = 0;
+    let cancelStarted = false;
+    const cancel = (reason = signal?.reason) => {
+      if (cancelStarted) return;
+      cancelStarted = true;
+      try {
+        const pending = reader.cancel(reason);
+        if (pending && typeof pending.catch === "function") pending.catch(() => {});
+      } catch {}
+    };
     try {
       while (true) {
         assertNotAborted(signal);
-        const { done, value } = await reader.read();
+        const { done, value } = await abortableBodyRead(reader.read(), signal, cancel);
         if (done) break;
         const bytes = Buffer.from(value);
         total += bytes.length;
         if (total > maxBytes) {
-          try { await reader.cancel("Stored artifact exceeded its declared size limit."); } catch {}
+          cancel("Stored artifact exceeded its declared size limit.");
           fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
         }
         chunks.push(bytes);
       }
     } finally {
+      if (signal?.aborted) cancel();
       try { reader.releaseLock(); } catch {}
+    }
+    return Buffer.concat(chunks, total);
+  }
+  if (body && typeof body[Symbol.asyncIterator] === "function") {
+    const iterator = body[Symbol.asyncIterator]();
+    const chunks = [];
+    let total = 0;
+    let cancelStarted = false;
+    const cancel = () => {
+      if (cancelStarted) return;
+      cancelStarted = true;
+      try {
+        const closing = iterator.return?.();
+        if (closing && typeof closing.catch === "function") closing.catch(() => {});
+      } catch {}
+      try { body.destroy?.(signal?.reason); } catch {}
+    };
+    try {
+      while (true) {
+        assertNotAborted(signal);
+        const { done, value } = await abortableBodyRead(iterator.next(), signal, cancel);
+        if (done) break;
+        const bytes = Buffer.from(value);
+        total += bytes.length;
+        if (total > maxBytes) {
+          cancel();
+          fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+        }
+        chunks.push(bytes);
+      }
+    } finally {
+      if (signal?.aborted) cancel();
     }
     return Buffer.concat(chunks, total);
   }
