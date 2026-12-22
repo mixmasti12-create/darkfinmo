@@ -277,6 +277,19 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       };
       await assertReviewReceiptRequired(taskA.taskId);
       await assertReviewReceiptRequired(riskAuditorEnvelope.taskId);
+      // Force this constraint-only fixture out of the claim queue. The row is
+      // deliberately not part of the concurrency or completion scenarios.
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_task_state
+            SET not_before_at=$3::timestamptz
+          WHERE user_id=$1 AND task_id=$2`,
+        [OWNER, riskAuditorEnvelope.taskId, "2026-12-22T00:30:00.000Z"],
+      );
+      const deferred = await admin.query(
+        "SELECT not_before_at FROM public.entity_core_scheduler_task_state WHERE user_id=$1 AND task_id=$2",
+        [OWNER, riskAuditorEnvelope.taskId],
+      );
+      assert.equal(deferred.rows[0].not_before_at.toISOString(), "2026-12-22T00:30:00.000Z");
     });
 
     await t.test("an interrupted enqueue rolls back canonical task, sidecar and event together", async () => {
