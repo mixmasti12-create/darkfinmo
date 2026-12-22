@@ -6,7 +6,7 @@ This update supersedes older PR-head and deployment snapshots further below. The
 
 - GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
 - Render `darkfinmo-production`: deployment `dep-dckru6s9v7es739ju7n0` is **live** on that exact main SHA. The service tracks `main`, with auto-deploy after checks pass.
-- Main DarkFinMo CI run [510?](https://github.com/mixmasti12-create/darkfinmo/actions) and GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) passed; CircleCI `ci/circleci: verify` passed. The current-main DarkFinMo CI run is [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024).
+- Main DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050), and CircleCI `ci/circleci: verify` passed.
 - No feature PR below is deployed. No production Neon migration, object-storage bucket/write path, scheduler worker, queue poller, recurring timer, recovery executor or autonomy-level change was activated.
 
 ### Exact-head PR snapshot
