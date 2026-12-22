@@ -68,6 +68,20 @@ function makeHarness(options = {}) {
           ContentType: stored.ContentType,
           Metadata: { ...stored.Metadata },
         };
+        if (options.oversizedStreamAt === getCount) {
+          result.Body = {
+            async *[Symbol.asyncIterator]() {
+              streamMetrics.chunksRead += 1;
+              yield Buffer.alloc(value.ContentLength + 1, 0x61);
+              streamMetrics.chunksRead += 1;
+              yield Buffer.from("this second chunk must not be consumed");
+            },
+            async transformToByteArray() {
+              streamMetrics.transformCalls += 1;
+              return Buffer.alloc(value.ContentLength + 1, 0x61);
+            },
+          };
+        }
         if (options.corruptGetAt === getCount) result.Body[0] ^= 0x01;
         return result;
       }
@@ -245,6 +259,22 @@ test("fails closed on readback corruption and leaves any unreferenced object for
   );
   assert.equal(h.objects.size, 1);
   assert.equal(h.calls.some(call => call.command.constructor.name === "DeleteObjectCommand"), false);
+});
+
+test("bounds streaming readback before consuming additional chunks or using whole-body transforms", async () => {
+  const h = makeHarness({ oversizedStreamAt: 1 });
+  await assert.rejects(
+    () => h.store.writeArtifacts({
+      ownerId: OWNER_A,
+      taskId: TASK,
+      deliverableDigest: DIGEST,
+      artifacts: [sampleArtifacts()[0]],
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_read_failed",
+  );
+  assert.equal(h.streamMetrics.chunksRead, 1, "the reader stops at the first chunk that exceeds the limit");
+  assert.equal(h.streamMetrics.transformCalls, 0, "the unbounded whole-body transform helper is never used");
+  assert.equal(h.objects.size, 1, "the uncommitted object remains for ledger-based reconciliation");
 });
 
 test("a failed retry never deletes objects referenced by an earlier successful write", async () => {
