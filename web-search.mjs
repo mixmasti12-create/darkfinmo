@@ -683,8 +683,18 @@ export function createFreeWebSearchService(options = {}) {
         relevance: measureSearchResultRelevance(query, result),
       }));
     const relevantResults = rankedResults.filter(({ relevance }) => meetsSearchRelevanceThreshold(relevance));
-    const withheldLowRelevanceCount = rankedResults.length - relevantResults.length;
-    const timestampedResults = relevantResults
+    // Only suppress weak outliers when at least one candidate clearly matches
+    // the query. If every provider result is weak/ambiguous, preserve the
+    // existing result set and warn rather than turning a search into a false
+    // "no results" response.
+    const hasRelevantCandidate = relevantResults.length > 0;
+    const withheldResults = hasRelevantCandidate
+      ? rankedResults.filter(({ relevance }) => !meetsSearchRelevanceThreshold(relevance))
+      : [];
+    const retainedResults = hasRelevantCandidate ? relevantResults : rankedResults;
+    const withheldLowRelevanceCount = withheldResults.length;
+    const retainedLowRelevanceCount = hasRelevantCandidate ? 0 : retainedResults.length;
+    const timestampedResults = retainedResults
       .sort((left, right) =>
         right.relevance.score - left.relevance.score
         || right.result.searchProviderCount - left.result.searchProviderCount
@@ -692,11 +702,10 @@ export function createFreeWebSearchService(options = {}) {
       .slice(0, MAX_AGGREGATED_RESULTS)
       .map(({ result }) => ({ ...result, retrievedAt }));
     const relevanceWarning = withheldLowRelevanceCount > 0
-      ? timestampedResults.length
-        ? withheldLowRelevanceCount + " low-relevance public search result(s) were withheld; fewer than half of the query's meaningful terms matched the provider title or snippet."
-        : "Public search providers returned " + withheldLowRelevanceCount
-          + " result(s), but none matched enough of the query's meaningful terms. Unrelated results were withheld rather than passed to Entity Core."
-      : null;
+      ? withheldLowRelevanceCount + " low-relevance public search result(s) were withheld because stronger query-matching candidates were available."
+      : retainedLowRelevanceCount > 0
+        ? "No public result met the relevance threshold; lower-confidence matches were retained rather than hidden. Review the original sources before relying on them."
+        : null;
     const sourceWarning = newsOnlyFallback
       ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
       : successfulSources.length < 2
@@ -717,6 +726,7 @@ export function createFreeWebSearchService(options = {}) {
       searchAttemptCount: adapters.length,
       resultCount: timestampedResults.length,
       withheldLowRelevanceCount,
+      retainedLowRelevanceCount,
       results: timestampedResults,
       apiKeyRequired: false,
       warning: [relevanceWarning, sourceWarning].filter(Boolean).join(" "),
