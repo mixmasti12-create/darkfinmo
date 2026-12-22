@@ -122,9 +122,30 @@ try {
   await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
   await researchPanel.getByRole("button", { name: "Stop public web search" }).click();
-  await researchPanel.getByRole("button", { name: "Search free web", exact: true }).waitFor({ state: "visible" });
-  const searchNoticeAfterStop = await researchPanel.locator(".free-web-status").first().innerText();
-  console.log("Free Web Research search stop status:", JSON.stringify(searchNoticeAfterStop));
+  let stoppedStatusObserved = false;
+  try {
+    await researchPanel.locator(".free-web-status").first().getByText("Search stopped. No partial results were added.", { exact: true }).waitFor({ state: "visible", timeout: 5_000 });
+    stoppedStatusObserved = true;
+  } catch {
+    // Capture the actual component state below before failing the regression.
+  }
+  const stopUiSnapshot = await researchPanel.evaluate((panel) => ({
+    activePageId: panel.closest(".page")?.id ?? null,
+    searchNotice: panel.querySelector(".free-web-status")?.textContent?.trim() ?? null,
+    buttons: Array.from(panel.querySelectorAll(".free-web-search-form button")).map((button) => ({
+      text: button.textContent?.trim() ?? "",
+      ariaLabel: button.getAttribute("aria-label"),
+      disabled: button.disabled,
+      visible: button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden",
+    })),
+  }));
+  console.log("Free Web Research search stop UI:", JSON.stringify({ stoppedStatusObserved, ...stopUiSnapshot }));
+  assert.equal(stoppedStatusObserved, true,
+    "the stop handler must publish the stopped notice in the active Free Web Research panel: " + JSON.stringify(stopUiSnapshot));
+  assert.ok(stopUiSnapshot.buttons.some((button) => button.text === "Search free web" && button.visible),
+    "the stop action must return the active search form to its idle submit control: " + JSON.stringify(stopUiSnapshot));
+  const searchNoticeAfterStop = stopUiSnapshot.searchNotice;
+  assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.");
   assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.",
     "the stop handler must update the visible Free Web Research status");
 
