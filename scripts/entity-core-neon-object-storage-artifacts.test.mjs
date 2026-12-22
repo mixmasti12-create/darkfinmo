@@ -138,9 +138,10 @@ test("writes deterministic owner/task-scoped objects, readback-verifies bytes an
     assert.equal(receipt.bytes, artifacts[index].bytes);
     assert.equal(receipt.sha256, artifacts[index].sha256);
     assert.match(receipt.ref, /^neon-s3:\/\/darkfinmo-artifacts\//);
+    const nameHash = createHash("sha256").update(receipt.name, "utf8").digest("hex");
     assert.ok(receipt.ref.includes(
-      "/artifacts/" + receipt.sha256.slice("sha256:".length) + "/" + receipt.name,
-    ), "artifact key is content-addressed by the exact artifact bytes");
+      "/artifacts/" + receipt.sha256.slice("sha256:".length) + "/" + nameHash + "/" + receipt.name,
+    ), "artifact key is content-addressed by bytes and includes the hashed safe name");
     assert.ok(!receipt.ref.includes(OWNER_A), "raw owner ID must not appear in object references");
     const read = await h.store.readArtifact({
       ownerId: OWNER_A,
