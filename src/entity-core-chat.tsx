@@ -383,6 +383,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         });
         return {
           ...result,
@@ -396,6 +397,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         }, onPartialText);
         return {
           ...result,
@@ -4195,6 +4197,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.data-scout-synthesis.input.v1",
             outputContractId: "entity-core.data-scout-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
@@ -4343,6 +4349,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.quant-strategist-synthesis.input.v1",
             outputContractId: "entity-core.quant-strategist-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
