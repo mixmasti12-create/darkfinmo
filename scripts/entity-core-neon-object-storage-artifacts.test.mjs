@@ -112,17 +112,33 @@ function makeHarness(options = {}) {
             },
           };
         }
+        if (options.oversizedWebStreamAt === getCount) {
+          result.Body = {
+            getReader() {
+              return {
+                read() {
+                  return Promise.resolve({ done: false, value: new Uint8Array(256 * 1024) });
+                },
+                cancel() {
+                  streamMetrics.webStreamCancelCalls += 1;
+                  return Promise.resolve();
+                },
+                releaseLock() { streamMetrics.webStreamReleaseCalls += 1; },
+              };
+            },
+          };
+        }
         if (options.oversizedStreamAt === getCount) {
           result.Body = {
             async *[Symbol.asyncIterator]() {
               streamMetrics.chunksRead += 1;
-              yield Buffer.alloc(stored.ContentLength + 1, 0x61);
+              yield Buffer.alloc(256 * 1024, 0x61);
               streamMetrics.chunksRead += 1;
               yield Buffer.from("this second chunk must not be consumed");
             },
             async transformToByteArray() {
               streamMetrics.transformCalls += 1;
-              return Buffer.alloc(stored.ContentLength + 1, 0x61);
+              return Buffer.alloc(256 * 1024, 0x61);
             },
           };
         }
