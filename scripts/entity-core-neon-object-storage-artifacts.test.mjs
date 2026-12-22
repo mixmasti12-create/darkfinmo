@@ -264,6 +264,20 @@ test("fails closed on readback corruption and leaves any unreferenced object for
   assert.equal(h.calls.some(call => call.command.constructor.name === "DeleteObjectCommand"), false);
 });
 
+test("fails closed when object storage changes the artifact media type on readback", async () => {
+  const h = makeHarness({ corruptContentTypeAt: 1 });
+  await assert.rejects(
+    () => h.store.writeArtifacts({
+      ownerId: OWNER_A,
+      taskId: TASK,
+      deliverableDigest: DIGEST,
+      artifacts: [sampleArtifacts()[0]],
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_integrity_failed",
+  );
+  assert.equal(h.objects.size, 1, "the uncommitted object remains for ledger-based reconciliation");
+});
+
 test("bounds streaming readback before consuming additional chunks or using whole-body transforms", async () => {
   const h = makeHarness({ oversizedStreamAt: 1 });
   await assert.rejects(
