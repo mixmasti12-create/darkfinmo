@@ -220,7 +220,7 @@ function normalizeRecord(row) {
     idempotencyKey: String(row.idempotency_key).toLowerCase(),
     payloadDigest: row.payload_digest,
     checkpointVersion: counters.checkpointVersion,
-    cancellationEpoch: Number(row.cancellation_epoch),
+    cancellationEpoch: counters.cancellationEpoch,
     priority: Number(row.priority),
     budget: parseJson(row.budget_json, {}),
     evidenceRequirementIds: parseJson(row.evidence_requirement_ids, []),
@@ -235,8 +235,8 @@ function normalizeRecord(row) {
     ...normalizedEnvelope,
     status: row.scheduler_status,
     attempts: counters.attempts,
-    fencingToken: Number(row.fencing_token),
-    controlEpoch: Number(row.control_epoch),
+    fencingToken: counters.fencingToken,
+    controlEpoch: counters.controlEpoch,
     lease,
     checkpointRef: row.checkpoint_ref,
     checkpointDigest: row.checkpoint_digest,
@@ -373,7 +373,7 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
   const startedDetails = parseJson(started?.details_json, {});
   const completionDetails = parseJson(completion.details_json, {});
   const persistedEventAttestation = completionDetails?.riskReviewAttestation;
-  const reviewerFencingToken = Number(reviewRow.fencing_token);
+  const reviewerFencingToken = safeDbInteger(reviewRow.fencing_token, "Risk review fencing token");
   const startedFencingToken = Number(startedDetails?.fencingToken);
   const completedFencingToken = Number(completionDetails?.fencingToken);
   const reviewerDeliverableDigest = validDigest(reviewRow.deliverable_digest, "Risk review task deliverable digest");
