@@ -1,11 +1,11 @@
-import { BrowserModelWorkerClient } from "./browser-model-worker-client";
-import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
-import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { BrowserModelWorkerClient } from "./browser-model-worker-client.ts";
+import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
+import type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { raceBrowserModelLoadWithAbort } from "./browser-model-load-cancellation.mjs";
-export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
-export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status.ts";
+export type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 
 export type BrowserModelSystem = "entity-core" | "agent-os";
 export interface BrowserModelUsage {
