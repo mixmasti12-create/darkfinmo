@@ -9,6 +9,9 @@ import type {
 import type {
   EntityCoreSchedulerRiskReviewPayload,
 } from "./entity-core-scheduler-risk-review-payload.mjs";
+import type {
+  EntityCoreSchedulerWorkerIdentityVerifier,
+} from "./entity-core-scheduler-worker-identity.mjs";
 
 export declare class EntityCoreSchedulerManualRunnerError extends Error {
   code: string;
@@ -52,7 +55,8 @@ export interface EntityCoreSchedulerManualRunnerAuthority {
 
 export interface EntityCoreSchedulerManualRunnerInput {
   adapter: EntityCoreSchedulerDurableAdapter;
-  workerId: string;
+  /** Signed, short-lived credential issued by the server-owned worker identity authority. */
+  workerCredential: string;
   leaseDurationMs?: number;
   now: () => string;
   monotonicNow?: () => number;
@@ -120,6 +124,11 @@ export type EntityCoreSchedulerManualRunnerResult =
       record?: Readonly<EntityCoreScheduledWorkRecord>;
     };
 
-export declare function runOneEntityCoreScheduledWorkItem(
-  input: EntityCoreSchedulerManualRunnerInput,
-): Promise<EntityCoreSchedulerManualRunnerResult>;
+export interface EntityCoreSchedulerManualRunnerOptions {
+  /** Constructed at trusted server startup from the server-owned identity registry and one-use replay store. */
+  workerIdentityVerifier: EntityCoreSchedulerWorkerIdentityVerifier;
+}
+
+export declare function createEntityCoreSchedulerManualRunner(
+  options: EntityCoreSchedulerManualRunnerOptions,
+): (input: EntityCoreSchedulerManualRunnerInput) => Promise<EntityCoreSchedulerManualRunnerResult>;
