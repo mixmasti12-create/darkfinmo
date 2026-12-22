@@ -144,5 +144,5 @@ test("a page timeout aborts its fetch and degrades to a bounded source warning",
 
   assert.equal(fetchSignal.aborted, true);
   assert.equal(result.sources[0].pageStatus, "search-snippet-only");
-  assert.match(result.warning, /timed out after 15 seconds/i);
+  assert.match(result.warning, /timed out after 5 ms/i);
 });
