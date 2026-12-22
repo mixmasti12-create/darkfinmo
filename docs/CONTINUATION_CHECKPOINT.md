@@ -10,7 +10,7 @@ The backend-first Model Centre is the approved future architecture, but its impl
 
 ### Current open implementation dependency chain
 
-#798 is the clean publisher-safety parent. #799 (search quality), #800 (browser model cancellation) and #801 (PostgreSQL S2) depend on it. #803 (Neon object storage) and #805 (persisted Risk provenance) depend on #801; #806 (read-only S4 assessment) follows #803. #795/#796 and #786 are legacy branches with clean successors. #780 remains a draft sandbox proposal on an older base and requires rebase plus residual host/security acceptance. #476 is stale artwork work and must not be merged unchanged if it regresses current assets.
+#798 is the clean publisher-safety parent. #799 (search quality), #800 (browser model cancellation) and #801 (PostgreSQL S2) depend on it. #803 (Neon object storage) and #805 (persisted Risk provenance) depend on #801; #806 (read-only S4 assessment) follows #803. #795/#796 and #786 are legacy branches with clean successors. #807 is the clean S2-S4 sandbox successor after #801/#803/#806; #780 remains its older draft predecessor and should not receive duplicate implementation. Close #780 only after #807 exact-head validation and independent review. #476 is stale artwork work and must not be merged unchanged if it regresses current assets.
 
 ### Scheduler and commissioning state
 
