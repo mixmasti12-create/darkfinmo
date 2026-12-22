@@ -384,7 +384,7 @@ test("cancels a stalled Web Stream reader immediately when the task aborts", asy
   assert.equal(h.streamMetrics.webStreamReleaseCalls, 1);
 });
 
-test("bounds streaming readback before consuming additional chunks or using whole-body transforms", async () => {
+test("bounds async-iterator chunks before copying and stops before consuming additional chunks", async () => {
   const h = makeHarness({ oversizedStreamAt: 1 });
   await assert.rejects(
     () => h.store.writeArtifacts({
@@ -395,8 +395,24 @@ test("bounds streaming readback before consuming additional chunks or using whol
     }),
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_read_failed",
   );
-  assert.equal(h.streamMetrics.chunksRead, 1, "the reader stops at the first chunk that exceeds the limit");
+  assert.equal(h.streamMetrics.chunksRead, 1, "the reader stops at the first oversized chunk");
   assert.equal(h.streamMetrics.transformCalls, 0, "the unbounded whole-body transform helper is never used");
+  assert.equal(h.objects.size, 1, "the uncommitted object remains for ledger-based reconciliation");
+});
+
+test("bounds Web Stream chunks before copying and cancels an oversized reader", async () => {
+  const h = makeHarness({ oversizedWebStreamAt: 1 });
+  await assert.rejects(
+    () => h.store.writeArtifacts({
+      ownerId: OWNER_A,
+      taskId: TASK,
+      deliverableDigest: DIGEST,
+      artifacts: [sampleArtifacts()[0]],
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_read_failed",
+  );
+  assert.equal(h.streamMetrics.webStreamCancelCalls, 1);
+  assert.equal(h.streamMetrics.webStreamReleaseCalls, 1);
   assert.equal(h.objects.size, 1, "the uncommitted object remains for ledger-based reconciliation");
 });
 
