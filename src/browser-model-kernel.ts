@@ -430,11 +430,15 @@ export class BrowserModelKernel {
     try { engine.interruptGenerate(); } catch {
       // Worker termination below is the hard stop if the interrupt message cannot be delivered.
     }
-    engine.dispose?.(reason);
+    try { engine.dispose?.(reason); } catch {
+      // Worker termination below remains the hard stop if WebLLM disposal fails.
+    }
     const worker = this.worker;
     this.worker = null;
     this.engine = null;
-    worker?.terminate();
+    try { worker?.terminate(); } catch {
+      // A broken worker handle must not prevent the kernel from clearing its loaded state.
+    }
     const cancelled = reason.name === "AbortError";
     this.publish({
       loaded: false,
