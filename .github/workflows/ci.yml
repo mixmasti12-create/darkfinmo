@@ -258,7 +258,7 @@ jobs:
           mkdir -p worker-artifacts
           cp /tmp/darkfinmo-agentos-worker/worker.zip worker-artifacts/agentosworker.zip
           sha256sum worker-artifacts/agentosworker.zip | awk '{print $1}' > worker-artifacts/agentosworker.zip.sha256
-          printf '{"sourceCommit":"%s","bundler":"esbuild@0.28.2","target":"node24"}\\n' "$SOURCE_COMMIT" > worker-artifacts/manifest.json
+          printf '{"sourceCommit":"%s","bundler":"esbuild@0.28.2","target":"node24"}\n' "$SOURCE_COMMIT" > worker-artifacts/manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B automation/agent-os-worker-build
