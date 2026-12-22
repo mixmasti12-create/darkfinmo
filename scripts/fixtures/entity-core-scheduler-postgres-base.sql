@@ -3,11 +3,11 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE anonymous NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-CREATE ROLE neondb_owner LOGIN SUPERUSER PASSWORD 'scheduler-test-owner-only';
--- Deliberately simulate a pre-existing, misconfigured service-role name.
--- Migration 0024 must downgrade it before the adapter can SET LOCAL ROLE.
-CREATE ROLE darkfinmo_entity_core_scheduler_service
-  LOGIN SUPERUSER CREATEDB CREATEROLE BYPASSRLS INHERIT;
+-- Neon gives project owner roles scoped elevated membership, not PostgreSQL
+-- SUPERUSER. Model the managed neon_superuser role and its inherited grants.
+CREATE ROLE neon_superuser NOLOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT;
+CREATE ROLE neondb_owner LOGIN INHERIT PASSWORD 'scheduler-test-owner-only';
+GRANT neon_superuser TO neondb_owner WITH ADMIN OPTION;
 
 CREATE SCHEMA neon_auth;
 CREATE TABLE neon_auth."user" (
@@ -176,3 +176,17 @@ CREATE POLICY entity_core_task_checkpoints_owner_select ON public.entity_core_ta
 INSERT INTO neon_auth."user"(id) VALUES
  ('11111111-1111-4111-8111-111111111111'),
  ('99999999-9999-4999-8999-999999999999');
+
+-- The managed project owner is the owner of the existing canonical schema
+-- objects and has CREATE access in public, as on the intended Neon project.
+GRANT CREATE, USAGE ON SCHEMA public TO neondb_owner;
+ALTER SCHEMA neon_auth OWNER TO neondb_owner;
+ALTER TABLE neon_auth."user" OWNER TO neondb_owner;
+ALTER VIEW public.auth_user_context OWNER TO neondb_owner;
+ALTER FUNCTION public.current_user_id() OWNER TO neondb_owner;
+ALTER FUNCTION public.entity_core_task_text_is_secret_free(text) OWNER TO neondb_owner;
+ALTER FUNCTION public.entity_core_task_json_is_safe(jsonb,integer) OWNER TO neondb_owner;
+ALTER FUNCTION public.entity_core_task_objective_is_safe(text) OWNER TO neondb_owner;
+ALTER TABLE public.entity_core_tasks OWNER TO neondb_owner;
+ALTER TABLE public.entity_core_task_events OWNER TO neondb_owner;
+ALTER TABLE public.entity_core_task_checkpoints OWNER TO neondb_owner;
