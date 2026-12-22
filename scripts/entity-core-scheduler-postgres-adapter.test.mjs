@@ -387,6 +387,27 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         /Free-form Risk receipts are not accepted/,
       );
 
+      const sameWorkerReview = await runRiskAuditorTask(
+        adapter, taskA, DIGEST, "postgres-test-worker",
+      );
+      const sameWorkerCompletionEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: ["evidence://source-1"],
+          requiresRiskReview: true,
+          riskReviewTaskId: sameWorkerReview.taskId,
+          event: sameWorkerCompletionEvent,
+        })),
+        /distinct from the target task executor/,
+      );
+
       const mismatchedDigestEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
         sequence: checkpoint.record.eventSequence + 1,
