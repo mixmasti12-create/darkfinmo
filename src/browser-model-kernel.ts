@@ -1,10 +1,11 @@
-import { BrowserModelWorkerClient } from "./browser-model-worker-client";
-import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
-import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { BrowserModelWorkerClient } from "./browser-model-worker-client.ts";
+import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
+import type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
-export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
-export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { raceBrowserModelLoadWithAbort } from "./browser-model-load-cancellation.mjs";
+export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status.ts";
+export type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 
 export type BrowserModelSystem = "entity-core" | "agent-os";
 export interface BrowserModelUsage {
@@ -109,6 +110,9 @@ export class BrowserModelKernel {
   private queue: Promise<unknown> = Promise.resolve();
   private listeners = new Set<Listener>();
   private loadPromise: Promise<void> | null = null;
+  private loadAbortController: AbortController | null = null;
+  private loadingWorker: Worker | null = null;
+  private loadingWorkerClient: BrowserModelWorkerClient | null = null;
 
   getStatus(): BrowserModelKernelStatus {
     return { ...this.status };
@@ -141,37 +145,73 @@ export class BrowserModelKernel {
     }
     if (this.status.loaded && this.status.modelId === modelId) return;
     if (this.loadPromise) return this.loadPromise;
-    this.loadPromise = this.serialize(async () => {
-      if (this.status.loaded && this.status.modelId === modelId) return;
-      this.publish({
-        loading: true, loaded: false, modelId, modelAttestation: null, progress: 0,
-        message: "Preparing the shared browser model…", lastError: null,
-      });
+
+    const controller = new AbortController();
+    this.loadAbortController = controller;
+    const loadOperation = this.serialize(async () => {
+      let loadStarted = false;
       let workerClient: BrowserModelWorkerClient | null = null;
+      let loadingWorker: Worker | null = null;
+      let previousWorker: Worker | null = null;
+      let previousEngineClient: SharedEngine | null = null;
+      let previousEngineUnloadStarted = false;
       try {
+        if (controller.signal.aborted) {
+          throw controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error("Browser model loading was cancelled.");
+        }
+        if (this.status.loaded && this.status.modelId === modelId) return;
+
+        loadStarted = true;
+        this.publish({
+          loading: true, loaded: false, modelId, modelAttestation: null, progress: 0,
+          message: "Preparing the shared browser model…", lastError: null,
+        });
+
         if (this.engine) {
           const previousEngine = this.engine;
-          const previousWorker = this.worker;
-          await runWithTimeout(
-            () => previousEngine.unload(),
-            {
-              timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
-              errorMessage: "Unloading the previous browser model timed out after 15 seconds. The worker was stopped; retry model loading.",
-              onTimeout: () => {
-                try { previousEngine.dispose?.(new Error("Previous browser model cleanup exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
-                if (this.engine === previousEngine) this.engine = null;
-                if (this.worker === previousWorker) this.worker = null;
-                try { previousWorker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+          previousEngineClient = previousEngine;
+          previousWorker = this.worker;
+          previousEngineUnloadStarted = true;
+          await raceBrowserModelLoadWithAbort(
+            () => runWithTimeout(
+              () => previousEngine.unload(),
+              {
+                timeoutMs: MODEL_CLEANUP_TIMEOUT_MS,
+                errorMessage: "Unloading the previous browser model timed out after 15 seconds. The worker was stopped; retry model loading.",
+                onTimeout: () => {
+                  try { previousEngine.dispose?.(new Error("Previous browser model cleanup exceeded 15 seconds.")); } catch { /* Timeout cleanup is best-effort. */ }
+                  if (this.engine === previousEngine) this.engine = null;
+                  if (this.worker === previousWorker) this.worker = null;
+                  try { previousWorker?.terminate(); } catch { /* The timed-out worker is discarded. */ }
+                },
               },
-            },
+            ),
+            controller.signal,
           );
           this.engine = null;
+          if (this.worker === previousWorker) this.worker = null;
+          try { previousWorker?.terminate(); } catch { /* A retired worker cannot block model replacement. */ }
         }
-        this.worker?.terminate();
+
+        if (controller.signal.aborted) {
+          throw controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error("Browser model loading was cancelled.");
+        }
+        if (this.worker) {
+          const staleWorker = this.worker;
+          this.worker = null;
+          try { staleWorker.terminate(); } catch { /* Retiring an idle worker is best-effort. */ }
+        }
+
         const worker = new Worker(new URL("./browser-model-inference.worker.ts", import.meta.url), {
           type: "module",
           name: "darkfinmo-shared-browser-model",
         });
+        loadingWorker = worker;
+        this.loadingWorker = worker;
         this.worker = worker;
         let rejectWorkerLoad: ((reason?: unknown) => void) | null = null;
         const workerLoadFailure = new Promise<never>((_resolve, reject) => {
@@ -209,6 +249,10 @@ export class BrowserModelKernel {
             if (this.worker !== worker) return;
             this.engine = null;
             this.worker = null;
+            if (this.loadingWorker === worker) {
+              this.loadingWorker = null;
+              this.loadingWorkerClient = null;
+            }
             worker.terminate();
             this.publish({
               loaded: false,
@@ -222,9 +266,13 @@ export class BrowserModelKernel {
           },
         );
         workerClient = engine;
+        this.loadingWorkerClient = engine;
         try {
           await runWithTimeout(
-            () => Promise.race([engine.load(modelId), workerLoadFailure]),
+            () => raceBrowserModelLoadWithAbort(
+              () => Promise.race([engine.load(modelId), workerLoadFailure]),
+              controller.signal,
+            ),
             {
               timeoutMs: MODEL_LOAD_TIMEOUT_MS,
               errorMessage: "Browser model loading timed out after 10 minutes. Check your connection, available device memory and browser support, then retry.",
@@ -239,25 +287,108 @@ export class BrowserModelKernel {
           worker.removeEventListener("messageerror", failWorkerLoad);
           rejectWorkerLoad = null;
         }
+        if (controller.signal.aborted) {
+          throw controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error("Browser model loading was cancelled.");
+        }
+
         this.engine = engine as unknown as SharedEngine;
+        if (this.loadingWorker === worker) {
+          this.loadingWorker = null;
+          this.loadingWorkerClient = null;
+        }
         this.publish({
           loaded: true, loading: false, modelId, progress: 1,
           message: "Shared browser model loaded and ready.", lastError: null,
         });
       } catch (error) {
-        workerClient?.dispose(error instanceof Error ? error : new Error("Browser model loading failed."));
-        this.engine = null;
-        this.worker?.terminate();
-        this.worker = null;
-        const message = error instanceof Error ? error.message : "Browser model loading failed.";
-        this.publish({ loaded: false, loading: false, progress: null, message: "Browser model could not be loaded.", lastError: message });
-        throw error instanceof Error ? error : new Error(message);
+        if (!loadStarted) throw error instanceof Error ? error : new Error("Browser model loading could not start.");
+        const cancelled = controller.signal.aborted;
+        const failure = cancelled
+          ? controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error("Browser model loading was cancelled.")
+          : error instanceof Error ? error : new Error("Browser model loading failed.");
+        workerClient?.dispose(failure);
+        if (loadingWorker) {
+          if (this.loadingWorker === loadingWorker) this.loadingWorker = null;
+          if (this.loadingWorkerClient === workerClient) this.loadingWorkerClient = null;
+          if (this.worker === loadingWorker) this.worker = null;
+          try { loadingWorker.terminate(); } catch { /* Cancelled or failed workers are discarded. */ }
+        }
+        if (previousEngineUnloadStarted) {
+          // Retire any unload request still pending on the previous worker so
+          // cancellation releases its client listeners and pending promise.
+          previousEngineClient?.dispose?.(failure);
+          this.engine = null;
+          if (previousWorker) {
+            if (this.worker === previousWorker) this.worker = null;
+            try { previousWorker.terminate(); } catch { /* A failed previous worker is discarded. */ }
+          }
+        } else if (loadingWorker) {
+          this.engine = null;
+        }
+        const message = failure.message.slice(0, 500);
+        const reset = initialStatus();
+        this.publish({
+          ...reset,
+          requestCount: this.status.requestCount,
+          entityCoreCalls: this.status.entityCoreCalls,
+          agentOsCalls: this.status.agentOsCalls,
+          lastInferenceAt: this.status.lastInferenceAt,
+          message: cancelled
+            ? "Browser model loading cancelled. Reload it from Model Centre when ready."
+            : "Browser model could not be loaded.",
+          lastError: message,
+        });
+        throw failure;
       }
-    }).finally(() => { this.loadPromise = null; });
-    return this.loadPromise;
+    }).finally(() => {
+      if (this.loadAbortController === controller) this.loadAbortController = null;
+      if (this.loadPromise === loadOperation) this.loadPromise = null;
+    });
+    this.loadPromise = loadOperation;
+    return loadOperation;
   }
 
+  /**
+   * Stops an in-progress shared model download/load. The single WebLLM worker
+   * is shared by Entity Core and Browser Agent OS, so cancellation affects both.
+   */
+  cancelLoad(reason = "Browser model loading was cancelled by the owner."): boolean {
+    const controller = this.loadAbortController;
+    if (!controller || controller.signal.aborted) return false;
+    const message = typeof reason === "string" && reason.trim()
+      ? reason.trim().slice(0, 500)
+      : "Browser model loading was cancelled by the owner.";
+    const error = new Error(message);
+    controller.abort(error);
+
+    const client = this.loadingWorkerClient;
+    const worker = this.loadingWorker;
+    this.loadingWorkerClient = null;
+    this.loadingWorker = null;
+    if (client) client.dispose(error);
+    if (worker) {
+      if (this.worker === worker) this.worker = null;
+      try { worker.terminate(); } catch { /* Termination is best-effort after client disposal. */ }
+    }
+    if (this.status.loading) {
+      this.publish({
+        ...initialStatus(),
+        requestCount: this.status.requestCount,
+        entityCoreCalls: this.status.entityCoreCalls,
+        agentOsCalls: this.status.agentOsCalls,
+        lastInferenceAt: this.status.lastInferenceAt,
+        message: "Browser model loading cancelled. Reload it from Model Centre when ready.",
+        lastError: message,
+      });
+    }
+    return true;
+  }
   async unload(): Promise<void> {
+    this.cancelLoad("Browser model loading was cancelled because the shared model was unloaded.");
     await this.serialize(async () => {
       const engine = this.engine;
       const worker = this.worker;
