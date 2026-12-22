@@ -170,6 +170,9 @@ export function normalizeEntityCoreScheduledWorkEnvelope(input) {
   if (requiresRiskReview && reviewerAgentId !== "risk-auditor") {
     fail("invalid_envelope", "required independent review must be assigned to Risk Auditor.");
   }
+  if (requiresRiskReview && agentId === reviewerAgentId) {
+    fail("invalid_envelope", "Risk Auditor cannot independently review its own task.");
+  }
   if (!requiresRiskReview && reviewerAgentId !== null && reviewerAgentId !== "risk-auditor") {
     fail("invalid_envelope", "reviewerAgentId must be null or Risk Auditor.");
   }
