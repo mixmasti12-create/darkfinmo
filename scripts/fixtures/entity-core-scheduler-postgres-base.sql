@@ -5,7 +5,7 @@ CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRL
 CREATE ROLE anonymous NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 -- Neon gives project owner roles scoped elevated membership, not PostgreSQL
 -- SUPERUSER. Model the managed neon_superuser role and its inherited grants.
-CREATE ROLE neon_superuser NOLOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT;
+CREATE ROLE neon_superuser NOLOGIN CREATEDB CREATEROLE BYPASSRLS REPLICATION INHERIT;
 CREATE ROLE neondb_owner LOGIN INHERIT PASSWORD 'scheduler-test-owner-only';
 GRANT neon_superuser TO neondb_owner WITH ADMIN OPTION;
 
