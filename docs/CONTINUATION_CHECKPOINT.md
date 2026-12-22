@@ -1,3 +1,25 @@
+## Authoritative continuation checkpoint — 22 December 2026
+
+**Current GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
+**Current live Render deployment:** `dep-dckru6s9v7es739ju7n0`, service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), live on that exact SHA.  
+**Governing plan:** [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
+
+### Current direction
+
+Backend-first Model Centre is now the target primary inference architecture. The existing Render Free service remains the website/control plane, not the model host. Extend Node Agent OS's existing loopback-only Ollama/llama.cpp support behind a private authenticated model-service boundary; qualify a separate model host before routing the website to it. Browser WebLLM remains optional during migration and must not be removed before backend acceptance. No silent provider fallback.
+
+### Current open implementation dependency chain
+
+#798 is the clean publisher-safety parent. #799 (search quality), #800 (browser model cancellation) and #801 (PostgreSQL S2) depend on it. #803 (Neon object storage) and #805 (persisted Risk provenance) depend on #801; #806 (read-only S4 assessment) follows #803. #795/#796 and #786 are legacy branches with clean successors. #780 remains a draft sandbox proposal on an older base and requires rebase plus residual host/security acceptance. #476 is stale artwork work and must not be merged unchanged if it regresses current assets.
+
+### Scheduler and commissioning state
+
+S0/S1 simulator and S2 transaction contracts exist in main. The PostgreSQL durable adapter, object storage, persisted independent Risk provenance and S4 recovery assessment are proposals in open PRs; no production migration or durable scheduler binding is claimed. S3 host isolation, S5 independent security/governance review and S6 separate owner commissioning remain open. No production scheduler worker, poller, recurring timer or recovery executor is enabled.
+
+All older checkpoint entries below this update are historical and must not override live GitHub, exact-head Actions/reviews or Render deployment evidence.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
