@@ -8,7 +8,7 @@ The existing Render Free website service remains the web/control plane; it must 
 
 Browser WebLLM is retained as an explicitly selected optional transition provider until the backend path passes real-host, privacy, resource, cancellation, multi-role, browser and owner acceptance. Do not remove the browser implementation prematurely. The optional phone-local provider remains an edge option, not a requirement for the website. No silent provider switching, paid/cloud fallback, surprise spend or transfer of private employee memory to the model host is permitted.
 
-The [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) is the governing execution and acceptance order. This addendum changes model hosting priority only; it does not weaken any role separation, kindness/equal-dignity principle, owner approval, Risk independence, free-first, no-trading, least-privilege or staged commissioning requirement.
+The [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) is the governing execution and acceptance order. Backend Model Centre implementation is a later P11 initiative; the entire pre-existing roadmap P0–P10 must be accepted first. This addendum records the future model architecture without displacing current work. This addendum changes model hosting priority only; it does not weaken any role separation, kindness/equal-dignity principle, owner approval, Risk independence, free-first, no-trading, least-privilege or staged commissioning requirement.
 
 ---
 
