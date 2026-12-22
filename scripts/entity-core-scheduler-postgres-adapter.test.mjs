@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import test from "node:test";
+import { createEntityCoreSchedulerPostgresAdapter } from "../src/entity-core-scheduler-postgres-adapter.mjs";
+
+const OWNER = "11111111-1111-4111-8111-111111111111";
+const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
+const DIGEST = "sha256:" + "a".repeat(64);
+const NOW = "2026-12-22T00:00:00.000Z";
+const ADMIN_URL = process.env.DARKFINMO_SCHEDULER_TEST_ADMIN_DATABASE_URL;
+const SERVICE_URL = process.env.DARKFINMO_SCHEDULER_TEST_DATABASE_URL;
+
+function isDisposableLocalUrl(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return ["localhost", "127.0.0.1", "postgres"].includes(url.hostname)
+      && url.pathname === "/darkfinmo_scheduler_test";
+  } catch {
+    return false;
+  }
+}
+
+function envelope(overrides = {}) {
+  const taskId = randomUUID();
+  return {
+    schema: "entity-core.scheduler-work-envelope.v1",
+    schemaVersion: 1,
+    taskId,
+    ownerId: OWNER,
+    rootTaskId: taskId,
+    parentTaskId: null,
+    conversationId: "scheduler-postgres-test",
+    traceId: "trace-" + taskId,
+    taskVersion: 1,
+    planRevision: 1,
+    agentId: "data-scout",
+    supervisorAgentId: "commander",
+    reviewerAgentId: "risk-auditor",
+    requiresRiskReview: true,
+    capabilityIds: ["general.public-web-research"],
+    permissionCeiling: ["public.search.read"],
+    toolAllowlist: ["public-search"],
+    executionSurface: "entity_core_web",
+    privacyClass: "owner_private",
+    modelProfileId: null,
+    createdAt: NOW,
+    notBeforeAt: NOW,
+    deadlineAt: "2026-12-22T01:00:00.000Z",
+    maxAttempts: 3,
+    idempotencyKey: randomUUID(),
+    payloadDigest: DIGEST,
+    checkpointVersion: 0,
+    cancellationEpoch: 0,
+    priority: 2,
+    budget: {
+      wallTimeMs: 60_000,
+      maxToolInvocations: 4,
+      maxNetworkBytes: 1_000_000,
+      maxInputBytes: 16_000,
+      maxOutputBytes: 32_000,
+      maxModelTokens: 2_000,
+    },
+    evidenceRequirementIds: ["source-capture"],
+    ...overrides,
+  };
+}
+
+function enqueueCommand(value) {
+  return {
+    envelope: value,
+    now: NOW,
+    initialEvent: {
+      eventId: randomUUID(),
+      ownerId: value.ownerId,
+      taskId: value.taskId,
+      sequence: 1,
+      taskVersion: 1,
+      eventType: "task_enqueued",
+      occurredAt: NOW,
+      payloadDigest: value.payloadDigest,
+    },
+  };
+}
+
+async function tx(adapter, operation) {
+  return adapter.transaction(operation, { isolationLevel: "serializable", readOnly: false });
+}
+
+test("PostgreSQL scheduler adapter passes durable conformance against a disposable PostgreSQL 18 database", {
+  skip: !isDisposableLocalUrl(ADMIN_URL) || !isDisposableLocalUrl(SERVICE_URL)
+    ? "Set both scheduler test database URLs to the disposable localhost test database."
+    : false,
+}, async (t) => {
+  const admin = new Pool({ connectionString: ADMIN_URL, max: 2 });
+  const pool = new Pool({ connectionString: SERVICE_URL, max: 8 });
+  let adapter;
+  try {
+    const fixture = await readFile(new URL("./fixtures/entity-core-scheduler-postgres-base.sql", import.meta.url), "utf8");
+    const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
+    await admin.query(fixture);
+    await admin.query(migration);
+    adapter = createEntityCoreSchedulerPostgresAdapter({
+      pool,
+      getOwnerId: async () => OWNER,
+      now: () => new Date(NOW),
+    });
+
+    let taskA;
+    let taskB;
+    let claimed;
+
+    await t.test("enqueue atomically writes the canonical task, scheduler envelope and initial event", async () => {
+      const command = enqueueCommand(envelope());
+      taskA = command.envelope;
+      const result = await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
+      assert.equal(result.outcome, "applied");
+      assert.equal(result.duplicate, false);
+      assert.equal(result.record.taskId, taskA.taskId);
+      assert.equal(result.record.ownerId, OWNER);
+      assert.equal(result.record.status, "queued");
+      assert.equal(result.record.schedulerVersion, 1);
+      assert.equal(result.record.eventSequence, 1);
+
+      const duplicate = await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
+      assert.equal(duplicate.outcome, "applied");
+      assert.equal(duplicate.duplicate, true);
+      assert.equal(duplicate.record.taskId, taskA.taskId);
+
+      const events = await tx(adapter, (transaction) => transaction.readTaskEvents({ ownerId: OWNER, taskId: taskA.taskId }));
+      assert.equal(events.length, 1);
+      assert.equal(events[0].eventType, "task_enqueued");
+      assert.equal(events[0].payloadDigest, DIGEST);
+
+      const stored = await admin.query(
+        "SELECT objective,plan_json FROM public.entity_core_tasks WHERE task_id=$1",
+        [taskA.taskId],
+      );
+      assert.equal(stored.rows[0].objective, "Execute bounded capability general.public-web-research.");
+      assert.equal(stored.rows[0].plan_json, null);
+    });
+
+    await t.test("owner isolation prevents another account from reading the first owner's task", async () => {
+      const otherAdapter = createEntityCoreSchedulerPostgresAdapter({
+        pool,
+        getOwnerId: async () => OTHER_OWNER,
+        now: () => new Date(NOW),
+      });
+      const hidden = await tx(otherAdapter, (transaction) =>
+        transaction.readTask({ ownerId: OTHER_OWNER, taskId: taskA.taskId }));
+      assert.equal(hidden, null);
+      await assert.rejects(
+        tx(otherAdapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskA.taskId })),
+        /authenticated scheduler transaction owner|owner scope/i,
+      );
+    });
+
+    await t.test("two concurrent claim transactions cannot receive the same task lease", async () => {
+      const claim = () => tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+        workerId: "postgres-test-worker",
+        now: NOW,
+        leaseDurationMs: 60_000,
+        expectedControlEpoch: 0,
+      }));
+      const results = await Promise.allSettled([claim(), claim()]);
+      const successful = results.filter((item) => item.status === "fulfilled" && item.value !== null);
+      assert.equal(successful.length, 1);
+      claimed = successful[0].value;
+      assert.equal(claimed.record.taskId, taskA.taskId);
+      assert.equal(claimed.record.status, "leased");
+      assert.equal(claimed.lease.fencingToken, 1);
+      assert.ok(results.some((item) => item.status === "fulfilled" && item.value === null)
+        || results.some((item) => item.status === "rejected" && item.reason?.code === "serialization_conflict"));
+    });
+
+    await t.test("fenced state updates, checkpoints and Risk-reviewed completion commit atomically", async () => {
+      const startEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: claimed.record.eventSequence + 1,
+        taskVersion: claimed.record.schedulerVersion + 1,
+        eventType: "task_started", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      const started = await tx(adapter, (transaction) => transaction.compareAndSetTaskAndAppendEvent({
+        fence: {
+          ownerId: OWNER, taskId: taskA.taskId,
+          expectedTaskVersion: claimed.record.schedulerVersion,
+          expectedState: "leased",
+          leaseId: claimed.lease.leaseId,
+          fencingToken: claimed.lease.fencingToken,
+          cancellationEpoch: claimed.lease.cancellationEpoch,
+          controlEpoch: claimed.lease.controlEpoch,
+          deadlineAt: claimed.record.deadlineAt,
+        },
+        nextState: "running",
+        patch: { startedAt: NOW, lease: claimed.lease },
+        event: startEvent,
+      }));
+      assert.equal(started.outcome, "applied");
+      assert.equal(started.record.status, "running");
+      assert.equal(started.record.schedulerVersion, claimed.record.schedulerVersion + 1);
+
+      const checkpointEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: started.record.eventSequence + 1,
+        taskVersion: started.record.schedulerVersion + 1,
+        eventType: "task_checkpointed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      const checkpoint = await tx(adapter, (transaction) => transaction.appendCheckpointAndTransition({
+        fence: {
+          ownerId: OWNER, taskId: taskA.taskId,
+          expectedTaskVersion: started.record.schedulerVersion,
+          expectedState: "running",
+          leaseId: claimed.lease.leaseId,
+          fencingToken: claimed.lease.fencingToken,
+          cancellationEpoch: claimed.lease.cancellationEpoch,
+          controlEpoch: claimed.lease.controlEpoch,
+          deadlineAt: started.record.deadlineAt,
+        },
+        checkpointRef: "checkpoint://scheduler-test/1",
+        checkpointDigest: DIGEST,
+        checkpointVersion: 1,
+        event: checkpointEvent,
+      }));
+      assert.equal(checkpoint.outcome, "applied");
+      assert.equal(checkpoint.record.status, "checkpointed");
+      assert.equal(checkpoint.record.checkpointVersion, 1);
+      assert.equal(checkpoint.record.checkpointDigest, DIGEST);
+
+      const completionEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      const completed = await tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+        fence: {
+          ownerId: OWNER, taskId: taskA.taskId,
+          expectedTaskVersion: checkpoint.record.schedulerVersion,
+          expectedState: "checkpointed",
+          leaseId: claimed.lease.leaseId,
+          fencingToken: claimed.lease.fencingToken,
+          cancellationEpoch: claimed.lease.cancellationEpoch,
+          controlEpoch: claimed.lease.controlEpoch,
+          deadlineAt: checkpoint.record.deadlineAt,
+        },
+        deliverableDigest: DIGEST,
+        evidenceRefs: ["evidence://source-1", "evidence://risk-review-1"],
+        requiresRiskReview: true,
+        riskReviewReceipt: {
+          status: "passed", reviewerAgentId: "risk-auditor",
+          taskId: taskA.taskId, deliverableDigest: DIGEST, reviewId: "review-1",
+        },
+        event: completionEvent,
+      }));
+      assert.equal(completed.outcome, "applied");
+      assert.equal(completed.record.status, "completed");
+      assert.equal(completed.record.lease, null);
+      assert.deepEqual(completed.record.evidenceRefs, ["evidence://source-1", "evidence://risk-review-1"]);
+
+      const canonical = await admin.query(
+        "SELECT status,version,event_sequence,checkpoint_sequence,evidence_refs,completed_at FROM public.entity_core_tasks WHERE task_id=$1",
+        [taskA.taskId],
+      );
+      assert.equal(canonical.rows[0].status, "completed");
+      assert.equal(Number(canonical.rows[0].checkpoint_sequence), 1);
+      assert.equal(canonical.rows[0].completed_at.toISOString(), NOW);
+      assert.deepEqual(canonical.rows[0].evidence_refs, ["evidence://source-1", "evidence://risk-review-1"]);
+    });
+
+    await t.test("owner cancellation fences and terminates a separate queued task", async () => {
+      const command = enqueueCommand(envelope());
+      taskB = command.envelope;
+      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
+      const before = await tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
+      const cancelled = await tx(adapter, (transaction) => transaction.cancelOwnerTaskAndAppendEvent({
+        ownerId: OWNER,
+        taskId: taskB.taskId,
+        reason: "owner_cancelled",
+        now: NOW,
+        event: {
+          eventId: randomUUID(), ownerId: OWNER, taskId: taskB.taskId,
+          sequence: before.eventSequence + 1,
+          taskVersion: before.schedulerVersion + 1,
+          eventType: "task_cancelled", occurredAt: NOW, payloadDigest: DIGEST,
+        },
+      }));
+      assert.equal(cancelled.outcome, "applied");
+      assert.equal(cancelled.record.status, "cancelled");
+      assert.equal(cancelled.record.cancellationEpoch, 1);
+      assert.equal(cancelled.record.fencingToken, 1);
+      const repeated = await tx(adapter, (transaction) => transaction.cancelOwnerTaskAndAppendEvent({
+        ownerId: OWNER, taskId: taskB.taskId, reason: "owner_cancelled", now: NOW,
+        event: { eventId: randomUUID(), ownerId: OWNER, taskId: taskB.taskId,
+          sequence: before.eventSequence + 1, taskVersion: before.schedulerVersion + 1,
+          eventType: "task_cancelled", occurredAt: NOW, payloadDigest: DIGEST },
+      }));
+      assert.equal(repeated.outcome, "already_terminal");
+    });
+
+    await t.test("pause and stop control changes increment a monotonic owner control epoch", async () => {
+      const paused = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
+        expectedControlEpoch: 0,
+        nextState: { paused: true, stopped: false },
+        event: {
+          eventId: randomUUID(), sequence: 1, taskVersion: 1,
+          eventType: "scheduler_paused", occurredAt: NOW, payloadDigest: DIGEST,
+        },
+      }));
+      assert.deepEqual(paused, { controlEpoch: 1, paused: true, stopped: false });
+      const deniedClaim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+        workerId: "paused-worker", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 1,
+      }));
+      assert.equal(deniedClaim, null);
+      const stopped = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
+        expectedControlEpoch: 1,
+        nextState: { paused: true, stopped: true },
+        event: {
+          eventId: randomUUID(), sequence: 2, taskVersion: 2,
+          eventType: "scheduler_stopped", occurredAt: NOW, payloadDigest: DIGEST,
+        },
+      }));
+      assert.deepEqual(stopped, { controlEpoch: 2, paused: true, stopped: true });
+      assert.equal(await tx(adapter, (transaction) => transaction.readControlState()).then((value) => value.stopped), true);
+    });
+
+    await t.test("recovery reads are owner-scoped and exclude terminal task records", async () => {
+      const records = await tx(adapter, (transaction) =>
+        transaction.listRecoverableTasks({ ownerId: OWNER, now: NOW, limit: 100 }));
+      assert.ok(records.every((record) => record.ownerId === OWNER));
+      assert.ok(records.every((record) => !["completed","failed","cancelled","expired"].includes(record.status)));
+    });
+  } finally {
+    await pool.end();
+    await admin.end();
+  }
+});
