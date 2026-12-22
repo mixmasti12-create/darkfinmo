@@ -13,7 +13,7 @@ BEGIN
   -- inherited from memberships. Neon project owners must SET ROLE to the
   -- managed neon_superuser group to perform this narrowly scoped role DDL.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
-     AND pg_has_role(current_user, 'neon_superuser', 'MEMBER') THEN
+     AND pg_has_role(current_user, 'neon_superuser', 'SET') THEN
     EXECUTE 'SET LOCAL ROLE neon_superuser';
   END IF;
 
