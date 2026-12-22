@@ -72,6 +72,58 @@ test("shared Model Centre exposes the browser provider without loading it or con
   assert.equal(calls.generate, 1);
 });
 
+test("Model Centre forwards task cancellation and blocks pre-cancelled local inference", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const provider = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId: "compact-local", cloudFallbackEnabled: false }),
+    generate: async (_messages, options) => {
+      calls.push(options.signal);
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("cancelled by owner");
+          error.name = "AbortError";
+          reject(error);
+        }, { once: true });
+      });
+    },
+    generateStreaming: async () => ({ content: "unused" }),
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [provider],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+  });
+  const pending = centre.generate(messages, { agentId: "data-scout", signal: controller.signal });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], controller.signal);
+  controller.abort();
+  await assert.rejects(pending, /cancelled by owner/);
+
+  const preCancelled = new AbortController();
+  preCancelled.abort();
+  await assert.rejects(
+    centre.generate(messages, { agentId: "data-scout", signal: preCancelled.signal }),
+    { name: "AbortError" },
+  );
+  assert.equal(calls.length, 1, "a pre-cancelled request must not reach the provider");
+});
+
+test("browser-model kernel interrupts its dedicated worker on owning-task cancellation", async () => {
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.match(kernel, /signal\?\.addEventListener\("abort", abortInference, \{ once: true \}\)/);
+  assert.match(kernel, /signal\?\.removeEventListener\("abort", abortInference\)/);
+  assert.match(kernel, /this\.interruptInference\(engine, createModelAbortError\(\)\)/);
+  assert.match(kernel, /Browser model worker stopped after task cancellation/);
+});
+
+test("Entity Core binds Data Scout and Quant Strategist model synthesis to task cancellation and identity", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.ok((chat.match(/signal: input\.signal/g) ?? []).length >= 2);
+  assert.ok((chat.match(/sourceTaskId: input\.task\.taskId/g) ?? []).length >= 2);
+  assert.ok((chat.match(/sourceStepId: input\.step\.stepId/g) ?? []).length >= 2);
+  assert.ok((chat.match(/sourceExecutionRunId: input\.task\.executionRunId/g) ?? []).length >= 2);
+});
+
 test("browser-local Model Centre persists only invocation hashes and bounded metadata", async () => {
   const records = [];
   const browser = createBrowserWebLLMProvider({
