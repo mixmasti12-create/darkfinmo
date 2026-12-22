@@ -320,6 +320,54 @@ test("fails closed when object storage changes the artifact media type on readba
   assert.equal(h.objects.size, 1, "the uncommitted object remains for ledger-based reconciliation");
 });
 
+test("cancels a stalled async-iterator body read immediately when the task aborts", async () => {
+  const h = makeHarness({ stalledAsyncIteratorAt: 1 });
+  const controller = new AbortController();
+  const operation = h.store.writeArtifacts({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [sampleArtifacts()[0]],
+    signal: controller.signal,
+  });
+
+  for (let attempt = 0; attempt < 10 && !h.streamMetrics.stalledReadStarted; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(h.streamMetrics.stalledReadStarted, true, "the body read is pending before cancellation");
+  controller.abort(new Error("owner cancelled task"));
+  await assert.rejects(
+    operation,
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "aborted",
+  );
+  assert.equal(h.streamMetrics.asyncIteratorReturnCalls, 1);
+  assert.equal(h.streamMetrics.asyncIteratorDestroyCalls, 1);
+});
+
+test("cancels a stalled Web Stream reader immediately when the task aborts", async () => {
+  const h = makeHarness({ stalledWebStreamAt: 1 });
+  const controller = new AbortController();
+  const operation = h.store.writeArtifacts({
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [sampleArtifacts()[0]],
+    signal: controller.signal,
+  });
+
+  for (let attempt = 0; attempt < 10 && !h.streamMetrics.stalledReadStarted; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(h.streamMetrics.stalledReadStarted, true, "the reader read is pending before cancellation");
+  controller.abort(new Error("owner cancelled task"));
+  await assert.rejects(
+    operation,
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "aborted",
+  );
+  assert.equal(h.streamMetrics.webStreamCancelCalls, 1);
+  assert.equal(h.streamMetrics.webStreamReleaseCalls, 1);
+});
+
 test("bounds streaming readback before consuming additional chunks or using whole-body transforms", async () => {
   const h = makeHarness({ oversizedStreamAt: 1 });
   await assert.rejects(
