@@ -411,34 +411,50 @@ function normalizedSearchPhrase(value) {
  * Provider agreement remains a secondary ordering signal, not proof of
  * publisher independence or factual corroboration.
  */
-function scoreSearchResultRelevance(query, result) {
+function measureSearchResultRelevance(query, result) {
   const allTerms = searchTerms(query);
   const meaningfulTerms = allTerms.filter((term) => !SEARCH_RELEVANCE_STOP_WORDS.has(term));
   const terms = meaningfulTerms.length ? meaningfulTerms : allTerms;
-  if (!terms.length) return 0;
-
   const title = normalizedSearchPhrase(result.title);
   const snippet = normalizedSearchPhrase(result.snippet);
   const titleTerms = new Set(searchTerms(result.title));
   const snippetTerms = new Set(searchTerms(result.snippet));
-  let matchedTerms = 0;
+  let matchedTermCount = 0;
   let score = 0;
 
   for (const term of terms) {
     if (titleTerms.has(term)) {
       score += 5;
-      matchedTerms += 1;
+      matchedTermCount += 1;
     } else if (snippetTerms.has(term)) {
       score += 2;
-      matchedTerms += 1;
+      matchedTermCount += 1;
     }
   }
 
-  score += (matchedTerms / terms.length) * 1.5;
   const phrase = normalizedSearchPhrase(query);
+  const exactPhraseMatch = Boolean(phrase && (title.includes(phrase) || snippet.includes(phrase)));
+  score += terms.length ? (matchedTermCount / terms.length) * 1.5 : 0;
   if (phrase && title.includes(phrase)) score += 8;
   else if (phrase && snippet.includes(phrase)) score += 3;
-  return score;
+
+  return Object.freeze({
+    score,
+    matchedTermCount,
+    queryTermCount: terms.length,
+    exactPhraseMatch,
+  });
+}
+
+/**
+ * Require at least half of the query's meaningful terms to appear in the
+ * provider title/snippet. This is a conservative lexical gate, not semantic
+ * verification; it prevents obviously unrelated leads being passed to chat.
+ */
+function meetsSearchRelevanceThreshold(relevance) {
+  if (relevance.queryTermCount < 1) return false;
+  const minimumMatches = Math.max(1, Math.ceil(relevance.queryTermCount * 0.5));
+  return relevance.exactPhraseMatch || relevance.matchedTermCount >= minimumMatches;
 }
 
 function initialAdapterHealth() {
@@ -660,18 +676,32 @@ export function createFreeWebSearchService(options = {}) {
     const successfulSources = searchSources.filter((item) => item.status === "ok");
     const searchNode = successfulSources.map((item) => item.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
-    const timestampedResults = [...mergedByUrl.values()]
+    const rankedResults = [...mergedByUrl.values()]
       .map((result, index) => ({
         result,
         index,
-        relevanceScore: scoreSearchResultRelevance(query, result),
-      }))
+        relevance: measureSearchResultRelevance(query, result),
+      }));
+    const relevantResults = rankedResults.filter(({ relevance }) => meetsSearchRelevanceThreshold(relevance));
+    const withheldLowRelevanceCount = rankedResults.length - relevantResults.length;
+    const timestampedResults = relevantResults
       .sort((left, right) =>
-        right.relevanceScore - left.relevanceScore
+        right.relevance.score - left.relevance.score
         || right.result.searchProviderCount - left.result.searchProviderCount
         || left.index - right.index)
       .slice(0, MAX_AGGREGATED_RESULTS)
       .map(({ result }) => ({ ...result, retrievedAt }));
+    const relevanceWarning = withheldLowRelevanceCount > 0
+      ? timestampedResults.length
+        ? withheldLowRelevanceCount + " low-relevance public search result(s) were withheld; fewer than half of the query's meaningful terms matched the provider title or snippet."
+        : "Public search providers returned " + withheldLowRelevanceCount
+          + " result(s), but none matched enough of the query's meaningful terms. Unrelated results were withheld rather than passed to Entity Core."
+      : null;
+    const sourceWarning = newsOnlyFallback
+      ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
+      : successfulSources.length < 2
+        ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
+        : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.";
     const value = {
       query, status: "ok", provider, searchNode,
       searchStrategy: "parallel_multi_source_aggregation",
@@ -686,13 +716,10 @@ export function createFreeWebSearchService(options = {}) {
       searchSourceCount: successfulSources.length,
       searchAttemptCount: adapters.length,
       resultCount: timestampedResults.length,
+      withheldLowRelevanceCount,
       results: timestampedResults,
       apiKeyRequired: false,
-      warning: newsOnlyFallback
-        ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
-        : successfulSources.length < 2
-          ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
-          : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.",
+      warning: [relevanceWarning, sourceWarning].filter(Boolean).join(" "),
       cache: { hit: false, ageSeconds: 0 },
     };
     cache.set(key, { cachedAt: now(), value });
