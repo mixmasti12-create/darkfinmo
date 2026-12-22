@@ -106,6 +106,7 @@ test("durable invariants require owner isolation, fencing, append-only events an
     "absolute_deadline_is_enforced_inside_the_transaction",
     "risk_review_requires_a_separate_persisted_risk_auditor_task",
     "risk_review_task_must_bind_exact_target_task_and_deliverable_digest",
+    "risk_review_task_payload_hash_must_bind_exact_source_evidence_references",
     "risk_review_task_must_have_distinct_persisted_worker_execution",
     "terminal_states_are_immutable",
   ]) assert.ok(ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_INVARIANTS.includes(invariant));
