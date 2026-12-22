@@ -64,6 +64,7 @@ function createRecord(overrides = {}) {
       maxModelTokens: 2_000,
     },
     evidenceRequirementIds: ["source-capture", "risk-review"],
+    evidenceRefs: [],
     riskReviewReceipt: null,
     status: "queued",
     attempts: 0,
