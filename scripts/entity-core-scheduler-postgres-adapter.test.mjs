@@ -649,6 +649,21 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     });
 
     await t.test("durable bigint counters outside JavaScript safe integer range fail closed", async () => {
+      const overflowCommand = enqueueCommand(envelope());
+      const overflowTask = overflowCommand.envelope;
+      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(overflowCommand));
+      await admin.query(
+        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3 WHERE user_id=$1 AND task_id=$2",
+        [OWNER, overflowTask.taskId, "9007199254740991"],
+      );
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+          workerId: "scheduler-overflow-test", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 2,
+        })),
+        (error) => error?.code === "counter_exhausted",
+        "the adapter must not issue a lease with a fencing token that cannot be incremented exactly",
+      );
+
       const taskCorruption = await admin.query(
         "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3 WHERE user_id=$1 AND task_id=$2",
         [OWNER, taskB.taskId, "9007199254740992"],
