@@ -326,7 +326,6 @@ function getEntityChatExecutionSessionId(): string {
 
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
-const MAX_RESEARCH_PAGE_FETCHES = 2;
 
 const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
@@ -600,7 +599,6 @@ async function retrievePublicResearchPages(
 ): Promise<ResearchResponse> {
   return retrieveEntityCorePublicResearchPages(sources, parentSignal, {
     safePublicUrl,
-    maxPageFetches: MAX_RESEARCH_PAGE_FETCHES,
   });
 }
 async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
