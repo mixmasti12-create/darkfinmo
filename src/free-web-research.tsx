@@ -158,26 +158,24 @@ export function FreeWebResearch() {
     const request = searchRequestRef.current;
     if (request) {
       request.cancelledByOwner = true;
-      searchRequestRef.current = null;
-      if (!request.controller.signal.aborted) request.controller.abort();
     }
-    // The visible Stop action must always leave the loading state, even if the
-    // request already aborted or its ref was retired by a concurrent cleanup.
+    // Update the UI before aborting. Keep the request reference until its own
+    // catch/finally path settles so cleanup can retire the matching request.
     setSearchError("");
     setSearchNotice("Search stopped. No partial results were added.");
     setSearchLoading(false);
+    if (request && !request.controller.signal.aborted) request.controller.abort();
   }
 
   function stopPageRecovery() {
     const request = importRequestRef.current;
     if (request) {
       request.cancelledByOwner = true;
-      importRequestRef.current = null;
-      if (!request.controller.signal.aborted) request.controller.abort();
     }
     setImportError("");
     setImportNotice("Page recovery stopped. No page content was saved.");
     setImportingUrl("");
+    if (request && !request.controller.signal.aborted) request.controller.abort();
   }
 
   async function runSearch(event: FormEvent<HTMLFormElement>) {
@@ -258,7 +256,9 @@ export function FreeWebResearch() {
   }
 
   async function importPage(item: FreeSearchResult) {
-    if (importRequestRef.current) return;
+    const previousRequest = importRequestRef.current;
+    if (previousRequest && !previousRequest.cancelledByOwner) return;
+    if (previousRequest && !previousRequest.controller.signal.aborted) previousRequest.controller.abort();
     setImportingUrl(item.url);
     setImportError("");
     setImportNotice("Opening the selected public page and extracting readable text…");

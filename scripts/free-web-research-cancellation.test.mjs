@@ -10,8 +10,13 @@ test("Free Web Research exposes stop controls for active search and page recover
   assert.match(source, /aria-label="Stop public web search"/);
   assert.match(source, /aria-label="Stop public page recovery"/);
   assert.match(source, /request\.cancelledByOwner = true/);
-  assert.doesNotMatch(source, /if \(!request \|\| request\.controller\.signal\.aborted\) return/,
-    "a visible stop action must clear loading state even when cancellation already happened");
+  assert.match(source, /setSearchLoading\(false\);[\s\S]*?request\.controller\.abort\(\)/,
+    "the search UI returns to idle before the request abort is dispatched");
+  assert.match(source, /setImportingUrl\(""\);[\s\S]*?request\.controller\.abort\(\)/,
+    "page recovery UI returns to idle before the request abort is dispatched");
+  assert.doesNotMatch(source.slice(source.indexOf("function stopSearch()"), source.indexOf("async function runSearch")),
+    /searchRequestRef\.current = null/,
+    "the request's own finally handler retires the cancelled search reference");
 });
 
 test("search and page recovery pass their owned AbortSignals to same-origin fetches", () => {
