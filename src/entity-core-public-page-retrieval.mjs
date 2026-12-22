@@ -115,12 +115,17 @@ export async function retrieveEntityCorePublicResearchPages(sources, parentSigna
   )).filter((warning) => typeof warning === "string");
 
   const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
+  const warningParts = pageWarnings.slice(0, 2);
+  const unattemptedCount = Math.max(0, sources.length - MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES);
+  if (unattemptedCount > 0) {
+    warningParts.push(unattemptedCount + " additional public source result(s) were not opened; their content remains search snippets only.");
+  }
   return {
     sources,
-    warning: pageWarnings.length
+    warning: warningParts.length
       ? "Retrieved " + retrievedCount + " of up to "
         + Math.min(sources.length, MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES)
-        + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
+        + " public page(s). Remaining results are search snippets only. " + warningParts.join(" ")
       : null,
     analysis: null,
   };
