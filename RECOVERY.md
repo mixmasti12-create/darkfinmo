@@ -3,7 +3,7 @@
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Verified GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
 **Verified Render production:** `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA; deployment `dep-dckru6s9v7es739ju7n0`. The service remains on the existing Free Singapore, single-instance, `main` auto-deploy configuration.  
-**Main checks:** DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab backup mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050), and CircleCI `ci/circleci: verify` passed for the observed mainline state. GitHub reports `main` as unprotected; no repository rulesets or enforced required-check/review gate were found.
+**Main checks:** DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab backup mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050), and CircleCI `ci/circleci: verify` passed for the observed mainline state. The repository rulesets query returned no rulesets; the connected GitHub integration was denied access to the branch-protection endpoint (HTTP 403), so classic branch protection and required-check/review enforcement remain unverified.
 
 ### Current open pull requests and exact-head state
 
@@ -37,7 +37,7 @@ All PRs below were open and unmerged at this verification. The latest review que
 2. **S2 durable scheduling:** #784 is a disposable-PostgreSQL-tested adapter proposal, not production Neon acceptance. Risk receipt provenance must be tied to a trusted, persisted independent verification before database binding or execution commissioning.
 3. **S3 isolation and artifacts:** #780 is not production-host qualified. #786 needs transactional ledger binding and verified private-bucket configuration; the adapter alone does not provision or attest a bucket.
 4. **S4 recovery:** current recovery/observability work is read-only. Durable telemetry and adapter-backed recovery execution are not enabled.
-5. **Governance and autonomy:** no independent PR review is recorded; branch protection is not enforced. No production migration, worker registration, queue poller, recurring timer/schedule, or autonomous background execution was activated. Owner authority and the final sign-in/commissioning gate remain unchanged. Evolution remains advisory and owner-triggered.
+5. **Governance and autonomy:** no independent PR review is recorded; branch-protection and required-check enforcement could not be verified. No production migration, worker registration, queue poller, recurring timer/schedule, or autonomous background execution was activated. Owner authority and the final sign-in/commissioning gate remain unchanged. Evolution remains advisory and owner-triggered.
 6. **Trading boundary:** no real-money execution, broker routing, or paper-trading capability is being commissioned.
 
 **No Render production setting, production Neon schema, credential, worker, schedule, or owner-authority setting was changed in this continuation.**
@@ -234,7 +234,7 @@ Neon Object Storage is enabled for the production branch in `ap-southeast-1`, bu
 
 This audit supersedes the artifact-manifest "latest" claim above; the earlier manifest SHAs remain chronological evidence, not the present artifact state.
 
-- GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. The branch API reports `protected=false` and protection disabled; the repository rulesets endpoint returns an empty list. Required checks/reviews are therefore not enforced by a branch rule at this time. The exact-main DarkFinMo CI run `50931125024` and CircleCI `ci/circleci: verify` are successful, but their success is not a merge gate.
+- GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. The connected integration could not access the branch-protection endpoint (HTTP 403); the repository rulesets endpoint returned an empty list. This does not establish whether classic branch protection or required checks/reviews are configured; those settings remain unverified. The exact-main DarkFinMo CI run `50931125024` and CircleCI `ci/circleci: verify` are successful, but their success is not a merge gate.
 - Render production `darkfinmo-production` remains live on that exact main SHA, deployment `dep-dckru6s9v7es739ju7n0`. No production deployment or configuration change occurred during this follow-up.
 - The current `main` workflow still contains the legacy PR-triggered worker publisher with `contents: write`; the isolation correction is not yet on `main`.
 - After the checkpoint above was drafted, PR #789's old-workflow publisher run `50967855767` wrote synthetic merge source `5c48b47e3a8d6a89efa8750f55806dac5e2ad527`. PR #784's publisher run `50968141445` then overwrote the shared artifact manifest; the presently fetched `worker-artifacts/manifest.json` records source `e4c18f17eb4d824937bdc1034fafba8cdf69b9db`, a synthetic merge commit of PR #784 head `689f89e7b08bc1a4cd602f4fa0ac2464a11c122a` into main. These were shared build-artifact branch writes only, not Render deployment, Neon mutation or worker activation.
@@ -268,7 +268,7 @@ The build-artifact branch still contains the manifest source `e4c18f17eb4d824937
 
 ### Merge and commissioning gates remain closed
 
-- Main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`, unprotected, with required checks disabled and no repository rulesets returned.
+- Main remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. The repository rulesets endpoint returned an empty list, but branch-protection inspection was denied (HTTP 403); main protection and required-check enforcement remain unverified.
 - No independent GitHub reviews are recorded for the active PRs.
 - No safe PR merge is claimed or performed here. Review/merge #787 as the single publisher correction only after independent review; retire duplicate #785 after the selected correction is landed.
 - Rebase/revalidate dependent code PRs after the publisher fix reaches main. Preserve the Risk-receipt provenance gate and isolated current-schema Neon rehearsal requirement.
