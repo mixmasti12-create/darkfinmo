@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("all user-facing research search forms use deadlines and abort stalled requests", async () => {
-  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics, entityTools] = await Promise.all([
+  const [freeWeb, markets, scholarly, social, stockPicker, entityChat, diagnostics, entityTools, pageRetrieval] = await Promise.all([
     read("src/free-web-research.tsx"),
     read("src/market-history-panel.tsx"),
     read("src/research-desk.tsx"),
@@ -14,6 +14,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
     read("src/entity-core-chat.tsx"),
     read("src/entity-core-diagnostics.tsx"),
     read("src/autonomous-entity-console.tsx"),
+    read("src/entity-core-public-page-retrieval.mjs"),
   ]);
   assert.match(freeWeb, /runWithTimeout\(/);
   assert.match(freeWeb, /timeoutMs:\s*25_000/);

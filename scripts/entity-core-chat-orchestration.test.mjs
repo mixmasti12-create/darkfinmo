@@ -138,7 +138,10 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
 });
 
 test("Entity Core forwards task cancellation through public, finance and technical research", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const [chat, pageRetrieval] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
+  ]);
   const publicStart = chat.indexOf("const executePublicResearchCapability = async");
   const publicEnd = chat.indexOf("const executePublicResearchRiskAuditCapability = async", publicStart);
   const financeStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
@@ -905,11 +908,12 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
 });
 
 test("Entity Core Quant source sensitivity is bound to captured page hashes and both Risk receipts", async () => {
-  const [chat, core, chatStore, candidateModule] = await Promise.all([
+  const [chat, core, chatStore, candidateModule, pageRetrieval] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-chat-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-quant-source-candidates.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chatStore, /pageExcerptSha256\?: string \| null/);
   assert.match(chat, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
