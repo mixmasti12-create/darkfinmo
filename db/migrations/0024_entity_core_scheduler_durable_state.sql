@@ -6,9 +6,12 @@ BEGIN;
 DO $role$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'darkfinmo_entity_core_scheduler_service') THEN
-    CREATE ROLE darkfinmo_entity_core_scheduler_service
-      NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+    CREATE ROLE darkfinmo_entity_core_scheduler_service;
   END IF;
+  -- Reconcile existing installations too: a pre-created role with this name
+  -- must never retain LOGIN, elevated privileges, or RLS bypass capability.
+  ALTER ROLE darkfinmo_entity_core_scheduler_service
+    NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
 END;
 $role$;
 
