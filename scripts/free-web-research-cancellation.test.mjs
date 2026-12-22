@@ -29,3 +29,8 @@ test("cleanup aborts abandoned requests and late handlers cannot overwrite newer
   assert.match(source, /searchRequest\?\.controller\.abort\(\)/);
   assert.match(source, /importRequest\?\.controller\.abort\(\)/);
 });
+
+test("late successful search and page responses cannot publish after stop or supersession", () => {
+  assert.match(source, /if \(searchRequestRef\.current !== request \|\| request\.cancelledByOwner\) return;/);
+  assert.match(source, /if \(importRequestRef\.current !== request \|\| request\.cancelledByOwner\) return;/);
+});
