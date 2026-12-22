@@ -6,6 +6,9 @@ import type {
   EntityCoreSchedulerRiskReviewTaskAttestation,
   EntityCoreSchedulerRiskReviewTaskReference,
 } from "./entity-core-scheduler-durable-adapter-contract.mjs";
+import type {
+  EntityCoreSchedulerRiskReviewPayload,
+} from "./entity-core-scheduler-risk-review-payload.mjs";
 
 export declare class EntityCoreSchedulerManualRunnerError extends Error {
   code: string;
@@ -92,6 +95,8 @@ export interface EntityCoreSchedulerManualRunnerInput {
     reviewerAgentId: "risk-auditor";
     deliverableDigest: string;
     evidenceRefs: readonly string[];
+    reviewPayload: Readonly<EntityCoreSchedulerRiskReviewPayload>;
+    reviewPayloadDigest: string;
     signal: AbortSignal;
   }) => Promise<EntityCoreSchedulerRiskReviewTaskReference>;
 }
