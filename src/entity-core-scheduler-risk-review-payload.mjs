@@ -10,6 +10,13 @@ function normalizeReviewPayloadInput(value) {
     || Object.getPrototypeOf(value) !== Object.prototype) {
     throw new TypeError("Risk review payload input must be a plain object.");
   }
+  const allowedKeys = new Set([
+    "schema", "reviewedTaskId", "reviewedDeliverableDigest", "evidenceRefs",
+  ]);
+  if (Object.keys(value).some((key) => !allowedKeys.has(key))
+    || (value.schema !== undefined && value.schema !== "entity-core.scheduler-risk-review-payload.v1")) {
+    throw new TypeError("Risk review payload contains unsupported fields or schema.");
+  }
   if (typeof value.reviewedTaskId !== "string" || !UUID.test(value.reviewedTaskId)) {
     throw new TypeError("Risk review payload requires a canonical reviewed task UUID.");
   }
