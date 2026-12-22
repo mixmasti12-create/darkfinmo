@@ -296,6 +296,7 @@ async function resolvePersistedRiskReview(client, ownerId, targetRow, reviewTask
     || reviewParentId !== expectedParentId
     || reviewRow.conversation_id !== targetRow.conversation_id
     || reviewRow.execution_surface !== targetRow.execution_surface
+    || reviewRow.privacy_class !== targetRow.privacy_class
     || reviewRow.trace_id === targetRow.trace_id
     || !Array.isArray(targetCapabilities) || targetCapabilities.length < 1
     || !Array.isArray(reviewCapabilities) || !reviewCapabilities.includes(targetCapabilities[0])) {
