@@ -114,6 +114,30 @@ function validDigest(value, field) {
   if (typeof value !== "string" || !DIGEST.test(value)) throw fail("invalid_input", field + " must be a SHA-256 digest.");
   return value;
 }
+function safeDbInteger(value, field) {
+  const parsed = typeof value === "string" && /^[0-9]+$/.test(value)
+    ? Number(value)
+    : value;
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw fail("corrupt_record", "The durable scheduler " + field + " is outside the safe integer range.");
+  }
+  return parsed;
+}
+function safeInputInteger(value, field) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw fail("invalid_input", field + " must be a non-negative safe integer.");
+  }
+  return value;
+}
+function validateSchedulerCounters(row) {
+  return Object.freeze({
+    attempts: safeDbInteger(row.attempts, "attempt count"),
+    fencingToken: safeDbInteger(row.fencing_token, "fencing token"),
+    cancellationEpoch: safeDbInteger(row.cancellation_epoch, "cancellation epoch"),
+    controlEpoch: safeDbInteger(row.control_epoch, "control epoch"),
+    checkpointVersion: safeDbInteger(row.checkpoint_version, "checkpoint version"),
+  });
+}
 function safeReason(value, fallback) {
   if (typeof value !== "string" || !/^[a-z0-9_:-]{1,80}$/.test(value)) return fallback;
   return value;
@@ -155,17 +179,18 @@ function timestampFromRow(value) {
 }
 function normalizeRecord(row) {
   if (!row) return null;
+  const counters = validateSchedulerCounters(row);
   const taskId = String(row.task_id).toLowerCase();
   const ownerId = String(row.user_id).toLowerCase();
   const lease = row.lease_id ? Object.freeze({
     taskId,
     workerId: row.lease_worker_id,
     leaseId: String(row.lease_id).toLowerCase(),
-    fencingToken: Number(row.fencing_token),
-    cancellationEpoch: Number(row.cancellation_epoch),
+    fencingToken: counters.fencingToken,
+    cancellationEpoch: counters.cancellationEpoch,
     issuedAtMs: millis(row.lease_issued_at),
     expiresAtMs: millis(row.lease_expires_at),
-    controlEpoch: Number(row.control_epoch),
+    controlEpoch: counters.controlEpoch,
   }) : null;
   const envelope = {
     schema: "entity-core.scheduler-work-envelope.v1",
@@ -194,7 +219,7 @@ function normalizeRecord(row) {
     maxAttempts: Number(row.max_attempts),
     idempotencyKey: String(row.idempotency_key).toLowerCase(),
     payloadDigest: row.payload_digest,
-    checkpointVersion: Number(row.checkpoint_version),
+    checkpointVersion: counters.checkpointVersion,
     cancellationEpoch: Number(row.cancellation_epoch),
     priority: Number(row.priority),
     budget: parseJson(row.budget_json, {}),
@@ -209,7 +234,7 @@ function normalizeRecord(row) {
   const record = {
     ...normalizedEnvelope,
     status: row.scheduler_status,
-    attempts: Number(row.attempts),
+    attempts: counters.attempts,
     fencingToken: Number(row.fencing_token),
     controlEpoch: Number(row.control_epoch),
     lease,
@@ -396,7 +421,7 @@ async function readControl(client, ownerId, lock = false) {
   );
   const row = result.rows[0];
   return Object.freeze({
-    controlEpoch: row ? Number(row.control_epoch) : 0,
+    controlEpoch: row ? safeDbInteger(row.control_epoch, "control epoch") : 0,
     paused: row ? row.paused : false,
     stopped: row ? row.stopped : false,
   });
@@ -414,9 +439,9 @@ function eventDetails(event, state, version, sidecar, extra = {}) {
     schedulerPayloadDigest: event.payloadDigest,
     schedulerState: state,
     schedulerVersion: version,
-    fencingToken: Number(sidecar.fencing_token),
-    cancellationEpoch: Number(sidecar.cancellation_epoch),
-    controlEpoch: Number(sidecar.control_epoch),
+    fencingToken: safeDbInteger(sidecar.fencing_token, "fencing token"),
+    cancellationEpoch: safeDbInteger(sidecar.cancellation_epoch, "cancellation epoch"),
+    controlEpoch: safeDbInteger(sidecar.control_epoch, "control epoch"),
     ...extra,
   };
 }
@@ -473,18 +498,24 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
 }
 async function currentTaskAndSidecar(client, ownerId, taskId) {
   const result = await selectTask(client, ownerId, taskId, true);
-  return result.rows[0] ?? null;
+  const row = result.rows[0] ?? null;
+  if (row) validateSchedulerCounters(row);
+  return row;
 }
 function fenceMatches(row, fence, control, now) {
+  const expectedVersion = safeInputInteger(fence.expectedTaskVersion, "fence.expectedTaskVersion");
+  const expectedFence = safeInputInteger(fence.fencingToken, "fence.fencingToken");
+  const expectedCancellationEpoch = safeInputInteger(fence.cancellationEpoch, "fence.cancellationEpoch");
+  const expectedControlEpoch = safeInputInteger(fence.controlEpoch, "fence.controlEpoch");
   return Boolean(row)
     && uuid(fence.ownerId, "fence.ownerId") === String(row.user_id).toLowerCase()
     && uuid(fence.taskId, "fence.taskId") === String(row.task_id).toLowerCase()
     && row.scheduler_status === fence.expectedState
-    && Number(row.canonical_version) === fence.expectedTaskVersion
-    && Number(row.fencing_token) === fence.fencingToken
-    && Number(row.cancellation_epoch) === fence.cancellationEpoch
-    && Number(row.control_epoch) === fence.controlEpoch
-    && control.controlEpoch === fence.controlEpoch
+    && safeDbInteger(row.canonical_version, "canonical task version") === expectedVersion
+    && safeDbInteger(row.fencing_token, "fencing token") === expectedFence
+    && safeDbInteger(row.cancellation_epoch, "cancellation epoch") === expectedCancellationEpoch
+    && safeDbInteger(row.control_epoch, "control epoch") === expectedControlEpoch
+    && control.controlEpoch === expectedControlEpoch
     && String(row.lease_id ?? "").toLowerCase() === String(fence.leaseId).toLowerCase()
     && timestampFromRow(row.deadline_at) === fence.deadlineAt
     && millis(row.lease_expires_at) > now
@@ -747,7 +778,8 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_lease_duration", "Scheduler leases must be between one second and five minutes.");
         }
         const control = await ensureControl(client, ownerId);
-        if (control.paused || control.stopped || control.controlEpoch !== command.expectedControlEpoch) return null;
+        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
+        if (control.paused || control.stopped || control.controlEpoch !== expectedControlEpoch) return null;
 
         const selected = await client.query(
           `SELECT s.task_id
@@ -775,7 +807,11 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const expiresAt = Math.min(nowMs + command.leaseDurationMs, millis(row.deadline_at));
         if (expiresAt <= nowMs) return null;
         const leaseId = randomUUID();
-        const fencingToken = Number(row.fencing_token) + 1;
+        const currentFence = safeDbInteger(row.fencing_token, "fencing token");
+        if (currentFence >= Number.MAX_SAFE_INTEGER) {
+          throw fail("counter_exhausted", "The scheduler fencing token reached the safe integer ceiling.");
+        }
+        const fencingToken = currentFence + 1;
         await client.query(
           `UPDATE public.entity_core_scheduler_task_state
               SET scheduler_status='leased', attempts=attempts+1, fencing_token=$3,
@@ -987,8 +1023,13 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         if (validDigest(event.payloadDigest, "cancellation event payload digest") !== row.payload_digest) {
           throw fail("event_digest_mismatch", "The cancellation event must remain bound to the original task payload digest.");
         }
-        const newCancelEpoch = Number(row.cancellation_epoch) + 1;
-        const newFence = Number(row.fencing_token) + 1;
+        const currentCancelEpoch = safeDbInteger(row.cancellation_epoch, "cancellation epoch");
+        const currentFence = safeDbInteger(row.fencing_token, "fencing token");
+        if (currentCancelEpoch >= Number.MAX_SAFE_INTEGER || currentFence >= Number.MAX_SAFE_INTEGER) {
+          throw fail("counter_exhausted", "The scheduler cancellation or fencing counter reached the safe integer ceiling.");
+        }
+        const newCancelEpoch = currentCancelEpoch + 1;
+        const newFence = currentFence + 1;
         const control = await ensureControl(client, ownerId);
         const details = { cancellationEpoch: newCancelEpoch, fencingToken: newFence, reasonCode: safeReason(reason, "owner_cancelled"), controlEpoch: control.controlEpoch };
         const mutation = await appendCanonicalEvent(client, ownerId, row, row, event, "cancelled", details, { actorType: "user", actorId: ownerId });
@@ -1019,7 +1060,11 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           throw fail("invalid_control_state", "Stopped scheduler control must also be paused.");
         }
         const current = await ensureControl(client, ownerId);
-        if (current.controlEpoch !== command.expectedControlEpoch) return null;
+        const expectedControlEpoch = safeInputInteger(command.expectedControlEpoch, "expectedControlEpoch");
+        if (current.controlEpoch !== expectedControlEpoch) return null;
+        if (current.controlEpoch >= Number.MAX_SAFE_INTEGER) {
+          throw fail("counter_exhausted", "The scheduler control epoch reached the safe integer ceiling.");
+        }
         const event = plainObject(command.event, "control event");
         const nextEpoch = current.controlEpoch + 1;
         const eventId = uuid(event.eventId, "control event ID");

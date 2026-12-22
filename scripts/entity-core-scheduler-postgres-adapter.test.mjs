@@ -812,6 +812,76 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(repeated.outcome, "already_terminal");
     });
 
+    await t.test("adapter refuses task counter exhaustion before mutating leases or cancellation state", async () => {
+      const cancellationCommand = enqueueCommand(envelope());
+      const cancellationTask = cancellationCommand.envelope;
+      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(cancellationCommand));
+      const cancellationClaim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+        workerId: "scheduler-counter-cancel-test",
+        now: NOW,
+        leaseDurationMs: 60_000,
+        expectedControlEpoch: 0,
+      }));
+      assert.equal(cancellationClaim.record.taskId, cancellationTask.taskId);
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_task_state
+            SET cancellation_epoch=$3::bigint
+          WHERE user_id=$1 AND task_id=$2`,
+        [OWNER, cancellationTask.taskId, String(Number.MAX_SAFE_INTEGER)],
+      );
+      const beforeCancel = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: cancellationTask.taskId }));
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.cancelOwnerTaskAndAppendEvent({
+          ownerId: OWNER,
+          taskId: cancellationTask.taskId,
+          reason: "owner_cancelled",
+          now: NOW,
+          event: {
+            eventId: randomUUID(),
+            ownerId: OWNER,
+            taskId: cancellationTask.taskId,
+            sequence: beforeCancel.eventSequence + 1,
+            taskVersion: beforeCancel.schedulerVersion + 1,
+            eventType: "task_cancelled",
+            occurredAt: NOW,
+            payloadDigest: DIGEST,
+          },
+        })),
+        (error) => error?.code === "counter_exhausted",
+      );
+      const afterCancel = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: cancellationTask.taskId }));
+      assert.equal(afterCancel.status, "leased");
+      assert.equal(afterCancel.cancellationEpoch, Number.MAX_SAFE_INTEGER);
+      assert.equal(afterCancel.fencingToken, cancellationClaim.lease.fencingToken,
+        "a refused cancellation must not increment the fencing token");
+
+      const fencingCommand = enqueueCommand(envelope());
+      const fencingTask = fencingCommand.envelope;
+      await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(fencingCommand));
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_task_state
+            SET fencing_token=$3::bigint
+          WHERE user_id=$1 AND task_id=$2`,
+        [OWNER, fencingTask.taskId, String(Number.MAX_SAFE_INTEGER)],
+      );
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.claimNextEligibleTask({
+          workerId: "scheduler-counter-fence-test",
+          now: NOW,
+          leaseDurationMs: 60_000,
+          expectedControlEpoch: 0,
+        })),
+        (error) => error?.code === "counter_exhausted",
+      );
+      const afterClaim = await tx(adapter, (transaction) =>
+        transaction.readTask({ ownerId: OWNER, taskId: fencingTask.taskId }));
+      assert.equal(afterClaim.status, "queued");
+      assert.equal(afterClaim.fencingToken, Number.MAX_SAFE_INTEGER,
+        "a refused claim must not wrap or round the fencing counter");
+    });
+
     await t.test("pause and stop control changes increment a monotonic owner control epoch", async () => {
       const paused = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
         expectedControlEpoch: 0,
@@ -836,6 +906,33 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       }));
       assert.deepEqual(stopped, { controlEpoch: 2, paused: true, stopped: true });
       assert.equal(await tx(adapter, (transaction) => transaction.readControlState()).then((value) => value.stopped), true);
+    });
+
+    await t.test("adapter refuses to advance the owner control epoch at the safe-integer ceiling", async () => {
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_controls
+            SET control_epoch=$2::bigint
+          WHERE user_id=$1`,
+        [OWNER, String(Number.MAX_SAFE_INTEGER)],
+      );
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.compareAndSetControlState({
+          expectedControlEpoch: Number.MAX_SAFE_INTEGER,
+          nextState: { paused: true, stopped: true },
+          event: {
+            eventId: randomUUID(),
+            sequence: Number.MAX_SAFE_INTEGER + 1,
+            taskVersion: Number.MAX_SAFE_INTEGER + 1,
+            eventType: "scheduler_stopped",
+            occurredAt: NOW,
+            payloadDigest: DIGEST,
+          },
+        })),
+        (error) => error?.code === "counter_exhausted",
+      );
+      const control = await tx(adapter, (transaction) => transaction.readControlState());
+      assert.equal(control.controlEpoch, Number.MAX_SAFE_INTEGER,
+        "a refused control update must preserve the maximum safe epoch");
     });
 
     await t.test("database constraints reject bigint counters above the JavaScript safe integer range", async () => {
@@ -883,8 +980,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId }));
       assert.equal(stillReadable.fencingToken, 2,
         "rejected oversized counter writes must leave the original durable fencing token intact");
-      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch, 2,
-        "rejected oversized control writes must leave the original owner control epoch intact");
+      assert.equal((await tx(adapter, (transaction) => transaction.readControlState())).controlEpoch, Number.MAX_SAFE_INTEGER,
+        "rejected oversized control writes must leave the maximum safe owner control epoch intact");
     });
 
     await t.test("recovery reads are owner-scoped and exclude terminal task records", async () => {
