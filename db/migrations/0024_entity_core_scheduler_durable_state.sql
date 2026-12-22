@@ -10,11 +10,11 @@ DECLARE
   v_service_role_is_replication boolean;
   v_neondb_owner oid;
 BEGIN
-  -- PostgreSQL role attributes such as CREATEROLE and BYPASSRLS are not
+  -- PostgreSQL role attributes such as CREATEROLE are not
   -- inherited from memberships. Neon project owners must SET ROLE to the
   -- managed neon_superuser group to perform this narrowly scoped role DDL.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
-     AND pg_has_role(current_user, 'neon_superuser', 'SET') THEN
+     AND pg_has_role(current_user, 'neon_superuser', 'MEMBER') THEN
     EXECUTE 'SET LOCAL ROLE neon_superuser';
   END IF;
 
