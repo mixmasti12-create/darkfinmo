@@ -121,6 +121,14 @@ try {
   await query.fill("Free Web Research cancellation regression");
   await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
+  await researchPanel.evaluate((panel) => {
+    const stopButton = panel.querySelector(".free-web-search-form button[aria-label='Stop public web search']");
+    if (!(stopButton instanceof HTMLButtonElement)) throw new Error("Stop button was not mounted in the active research panel.");
+    stopButton.dataset.darkfinmoNativeClickCount = "0";
+    stopButton.addEventListener("click", () => {
+      stopButton.dataset.darkfinmoNativeClickCount = String(Number(stopButton.dataset.darkfinmoNativeClickCount) + 1);
+    }, { capture: true });
+  });
   await researchPanel.getByRole("button", { name: "Stop public web search" }).click();
   let stoppedStatusObserved = false;
   try {
@@ -132,12 +140,19 @@ try {
   const stopUiSnapshot = await researchPanel.evaluate((panel) => ({
     activePageId: panel.closest(".page")?.id ?? null,
     searchNotice: panel.querySelector(".free-web-status")?.textContent?.trim() ?? null,
-    buttons: Array.from(panel.querySelectorAll(".free-web-search-form button")).map((button) => ({
-      text: button.textContent?.trim() ?? "",
-      ariaLabel: button.getAttribute("aria-label"),
-      disabled: button.disabled,
-      visible: button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden",
-    })),
+    buttons: Array.from(panel.querySelectorAll(".free-web-search-form button")).map((button) => {
+      const reactPropsKey = Object.keys(button).find((key) => key.startsWith("__reactProps$"));
+      const reactProps = reactPropsKey ? button[reactPropsKey] : null;
+      return {
+        text: button.textContent?.trim() ?? "",
+        ariaLabel: button.getAttribute("aria-label"),
+        disabled: button.disabled,
+        visible: button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden",
+        nativeClickCount: Number(button.dataset.darkfinmoNativeClickCount ?? 0),
+        reactOnClickType: typeof reactProps?.onClick,
+        reactOnClickSource: typeof reactProps?.onClick === "function" ? String(reactProps.onClick).slice(0, 500) : null,
+      };
+    }),
   }));
   console.log("Free Web Research search stop UI:", JSON.stringify({ stoppedStatusObserved, ...stopUiSnapshot }));
   assert.equal(stoppedStatusObserved, true,
