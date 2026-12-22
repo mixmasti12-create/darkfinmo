@@ -677,6 +677,9 @@ export function createEntityCoreSchedulerManualRunner() {
         fail("untrusted_worker_identity", "Worker identity and role fields must come only from the signed credential verified by the database adapter.");
       }
     }
+    if (typeof input.workerCredential !== "string" || !input.workerCredential) {
+      fail("worker_credential_required", "A signed one-use worker credential is required.");
+    }
     return runOneEntityCoreScheduledWorkItem(input);
   };
 }
