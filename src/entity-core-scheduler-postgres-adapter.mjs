@@ -936,11 +936,6 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
             throw fail("risk_review_mismatch", "Completion review requirement does not match the canonical task.");
           }
         }
-        const existingEvidence = parseJson(row.evidence_refs, []);
-        const combinedEvidence = [...new Set([...existingEvidence, ...evidenceRefs])];
-        if (combinedEvidence.length > 40 || Buffer.byteLength(json(combinedEvidence), "utf8") > 4096) {
-          throw fail("evidence_limit", "The canonical Entity Core task evidence count or byte limit was exceeded.");
-        }
         const completionDetails = {
           deliverableDigest: digest,
           evidenceCount: combinedEvidence.length,
