@@ -9,6 +9,7 @@ export type EntityCoreSchedulerRecoveryAction =
   | "deadline_expired"
   | "held_scheduler_stopped"
   | "held_scheduler_paused"
+  | "held_not_before"
   | "ready_for_normal_claim"
   | "held_task_paused"
   | "held_blocked"
