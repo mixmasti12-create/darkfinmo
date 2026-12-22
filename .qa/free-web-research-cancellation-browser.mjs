@@ -108,15 +108,16 @@ try {
   // On compact screens the workspace links live inside the inert mobile drawer.
   await page.locator("#menuBtn").click();
   await page.getByRole("button", { name: "Finance & News", exact: true }).click();
-  await page.locator(".free-web-research").waitFor({ state: "visible" });
+  const researchPanel = page.locator(".page.active .free-web-research");
+  await researchPanel.waitFor({ state: "visible" });
 
-  const query = page.getByRole("textbox", { name: "Search the public web" });
+  const query = researchPanel.getByRole("textbox", { name: "Search the public web" });
   await query.fill("Free Web Research cancellation regression");
-  await page.getByRole("button", { name: "Search free web", exact: true }).click();
+  await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
   await firstSearchStarted;
-  await page.getByRole("button", { name: "Stop public web search" }).click();
-  await page.locator(".free-web-search-form button[type='submit']").waitFor({ state: "visible" });
-  const searchNoticeAfterStop = await page.locator(".free-web-research .free-web-status").first().innerText();
+  await researchPanel.getByRole("button", { name: "Stop public web search" }).click();
+  await researchPanel.locator(".free-web-search-form button[type='submit']").waitFor({ state: "visible" });
+  const searchNoticeAfterStop = await researchPanel.locator(".free-web-search-form + .free-web-status").innerText();
   assert.equal(searchNoticeAfterStop, "Search stopped. No partial results were added.",
     "the stop handler must update the visible Free Web Research status");
 
@@ -125,28 +126,28 @@ try {
   await firstSearchResponseSettled;
   await page.waitForTimeout(100);
   assert.equal(searchCalls, 1, "the first search should issue one request");
-  assert.equal(await page.locator(".free-web-results").count(), 0,
+  assert.equal(await researchPanel.locator(".free-web-results").count(), 0,
     "a late search response must not create results after the owner stops the search");
-  assert.equal(await page.locator(".free-web-error").count(), 0,
+  assert.equal(await researchPanel.locator(".free-web-error").count(), 0,
     "an owner cancellation must not be surfaced as a search error");
 
   // Run a second search to obtain a result, then stop the page import itself.
-  await page.getByRole("button", { name: "Search free web", exact: true }).click();
-  await page.locator(".free-web-result").waitFor({ state: "visible" });
+  await researchPanel.getByRole("button", { name: "Search free web", exact: true }).click();
+  await researchPanel.locator(".free-web-result").waitFor({ state: "visible" });
   assert.equal(searchCalls, 2, "a later search must work normally after cancellation");
 
-  await page.getByRole("button", { name: "Bring into analysis", exact: true }).click();
+  await researchPanel.getByRole("button", { name: "Bring into analysis", exact: true }).click();
   await pageRecoveryStarted;
-  await page.getByRole("button", { name: "Stop public page recovery" }).click();
-  await page.getByText("Page recovery stopped. No page content was saved.", { exact: true }).waitFor({ state: "visible" });
+  await researchPanel.getByRole("button", { name: "Stop public page recovery" }).click();
+  await researchPanel.locator(".free-web-import-status .free-web-status").getByText("Page recovery stopped. No page content was saved.", { exact: true }).waitFor({ state: "visible" });
 
   releasePageRecoveryResponse();
   await pageResponseSettled;
   await page.waitForTimeout(100);
   assert.equal(pageCalls, 1, "the page recovery should issue one request");
-  assert.equal(await page.locator(".free-web-recovered").count(), 0,
+  assert.equal(await researchPanel.locator(".free-web-recovered").count(), 0,
     "a late page response must not become recovered content after the owner stops recovery");
-  assert.equal(await page.locator(".free-web-error").count(), 0,
+  assert.equal(await researchPanel.locator(".free-web-error").count(), 0,
     "an owner cancellation must not be surfaced as a page-recovery error");
 
   console.log("Free Web Research stop-search and stop-recovery browser regressions passed.");
