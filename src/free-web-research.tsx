@@ -183,11 +183,15 @@ export function FreeWebResearch() {
       setSearchNode(body.searchNode || body.provider || "Free HTML search");
       setSearchedAt(body.retrievedAt);
       setSearchCacheHit(body.cache?.hit === true);
-      setSearchNotice(body.newsOnlyFallback
+      const resultNotice = body.newsOnlyFallback
         ? "The general HTML search sources were unavailable. These are news-only Google News RSS results, not general web pages or market prices."
         : body.results.length
           ? "Found " + body.results.length + " result(s). Choose a public page to bring its readable text into DarkFinMo."
-          : "No results were returned. Try a different query or open a search engine directly below.");
+          : "No results were returned. Try a different query or open a search engine directly below.";
+      const providerWarning = typeof body.warning === "string" ? body.warning.trim() : "";
+      setSearchNotice(body.newsOnlyFallback
+        ? providerWarning || resultNotice
+        : [resultNotice, providerWarning].filter(Boolean).join(" "));
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : "Free search could not be completed.");
       setSearchNotice("Search could not complete. No result was invented.");
