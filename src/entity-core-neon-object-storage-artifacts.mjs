@@ -250,12 +250,14 @@ async function bodyToBuffer(body, maxBytes, signal) {
         assertNotAborted(signal);
         const { done, value } = await abortableBodyRead(reader.read(), signal, cancel);
         if (done) break;
-        const bytes = Buffer.from(value);
-        total += bytes.length;
-        if (total > maxBytes) {
+        let bytes;
+        try {
+          bytes = boundedBodyChunk(value, maxBytes - total);
+        } catch (error) {
           cancel("Stored artifact exceeded its declared size limit.");
-          fail("storage_read_failed", "Stored artifact exceeded its declared size limit.");
+          throw error;
         }
+        total += bytes.length;
         chunks.push(bytes);
       }
     } finally {
