@@ -705,7 +705,9 @@ export function createFreeWebSearchService(options = {}) {
           + " low-relevance result(s) were withheld. No search lead was passed to Entity Core. Try a more specific query or different wording."
       : null;
     const sourceWarning = newsOnlyFallback
-      ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
+      ? timestampedResults.length > 0
+        ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
+        : "No usable general web pages or news-only Google News RSS stories were returned. Try a more specific query or use a direct search engine."
       : successfulSources.length < 2
         ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
         : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.";
