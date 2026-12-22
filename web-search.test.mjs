@@ -291,6 +291,30 @@ test("falls back to Google News RSS after all public HTML search pages fail", as
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
   assert.match(result.warning, /News-only fallback/);
 });
+test("reports an empty news-only fallback when no usable web pages or RSS stories exist", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (url) => {
+      if (url.includes("offline.example.test") || url.includes("html.duckduckgo.com")) {
+        throw new Error("HTML search source unavailable");
+      }
+      assert.equal(new URL(url).hostname, "news.google.com");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => '<?xml version="1.0" encoding="UTF-8"?><rss><channel></channel></rss>',
+      };
+    },
+  });
+
+  const result = await service.search("RBI monetary policy");
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, []);
+  assert.match(result.warning, /no usable general web pages or news-only Google News RSS stories/i);
+});
+
 test("advertises the public RSS fallback and its news-only limitation", () => {
   const service = createFreeWebSearchService({ instances: [], fetchImpl: async () => { throw new Error("offline"); } });
   const status = service.status();
