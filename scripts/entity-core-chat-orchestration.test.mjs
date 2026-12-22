@@ -96,6 +96,17 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(dispatch, /stepId: "publish-public-research-report"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-public-research-report"\]/);
 
   assert.match(chat, /const executePublicResearchCapability = async/);
+  const publicResearchStart = chat.indexOf("async function runPublicResearch(");
+  const stockResearchStart = chat.indexOf("async function runStockIntelligenceResearch(", publicResearchStart);
+  assert.ok(publicResearchStart >= 0 && stockResearchStart > publicResearchStart,
+    "general and finance research must keep separate search adapters");
+  const publicResearchAdapter = chat.slice(publicResearchStart, stockResearchStart);
+  assert.match(publicResearchAdapter, /warning: \[result\.warning, typeof data\.warning === "string"/,
+    "the public-search relevance warning must reach Entity Core's ResearchResponse");
+  assert.match(chat, /if \(!sources\.length\) \{[\s\S]*?status: "no_sources"/,
+    "empty or fully withheld search results must not trigger local-model synthesis");
+  assert.match(chat, /textValueForResearch\(research\.warning, 220\)/,
+    "finance/stock search warnings must also be preserved before the Data Scout handoff");
   assert.match(chat, /"entity-core-public-research": \(input\) =>/);
   assert.match(chat, /"entity-core-public-research-risk-audit": \(input\) =>/);
   assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
