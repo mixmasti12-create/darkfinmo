@@ -647,6 +647,30 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.ok(records.every((record) => record.ownerId === OWNER));
       assert.ok(records.every((record) => !["completed","failed","cancelled","expired"].includes(record.status)));
     });
+
+    await t.test("durable bigint counters outside JavaScript safe integer range fail closed", async () => {
+      const taskCorruption = await admin.query(
+        "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3 WHERE user_id=$1 AND task_id=$2",
+        [OWNER, taskB.taskId, "9007199254740992"],
+      );
+      assert.equal(taskCorruption.rowCount, 1);
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.readTask({ ownerId: OWNER, taskId: taskB.taskId })),
+        (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
+        "a bigint fencing token must never be rounded into a different JavaScript Number",
+      );
+
+      const controlCorruption = await admin.query(
+        "UPDATE public.entity_core_scheduler_controls SET control_epoch=$2 WHERE user_id=$1",
+        [OWNER, "9007199254740992"],
+      );
+      assert.equal(controlCorruption.rowCount, 1);
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.readControlState()),
+        (error) => error?.code === "corrupt_record" && /safe integer range/i.test(error.message),
+        "a bigint control epoch outside the safe range must not be used for compare-and-set",
+      );
+    });
   } finally {
     await pool.end();
     await admin.end();
