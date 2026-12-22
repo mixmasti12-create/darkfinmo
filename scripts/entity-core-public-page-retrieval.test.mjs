@@ -100,7 +100,8 @@ test("public research page retrieval overlaps two reads, caps fan-out, and prese
   pending.get(sources[0].url)(pageResponse("First page"));
   const result = await operation;
 
-  assert.equal(result.warning, null);
+  assert.match(result.warning, /1 additional public source result\(s\) were not opened/i);
+  assert.match(result.warning, /content remains search snippets only/i);
   assert.deepEqual(result.sources.map((source) => source.title), ["Source 1", "Source 2", "Source 3"]);
   assert.equal(result.sources[0].pageTitle, "First page");
   assert.equal(result.sources[1].pageTitle, "Second page");
