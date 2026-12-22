@@ -55,12 +55,8 @@ export interface EntityCoreNeonObjectStorageReadResult extends EntityCoreNeonObj
 }
 
 export interface EntityCoreNeonObjectStorageS3Client {
-  send(command: unknown, options?: { abortSignal?: AbortSignal }): Promise<{
-    Body?: unknown;
-    ContentLength?: number;
-    ContentType?: string;
-    Metadata?: Record<string, string>;
-  }>;
+  /** Structural adapter for an AWS SDK v3 S3Client. */
+  send(command: any, options?: any): Promise<any>;
 }
 
 export interface EntityCoreNeonObjectStorageCommandConstructor {
