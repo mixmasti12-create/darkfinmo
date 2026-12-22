@@ -63,7 +63,11 @@ BEGIN
     NOLOGIN NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT PASSWORD NULL;
 
   IF v_neondb_owner IS NOT NULL THEN
-    GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner;
+    -- Only an explicit SET ROLE path may activate the service permissions.
+    -- Do not inherit them by default and never let the application owner
+    -- delegate this role to another principal.
+    GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner
+      WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
   END IF;
 
   -- Restore the original migration identity before touching owned application
