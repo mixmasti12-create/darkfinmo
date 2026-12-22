@@ -8,7 +8,7 @@ page.setDefaultTimeout(15_000);
 
 let searchCalls = 0;
 let pageCalls = 0;
-let searchResponsesSettled = 0;
+let settledSearchResponseCount = 0;
 let expectedSearchResponses = 0;
 let holdMatchingSearchResponses = true;
 let resolveFirstSearchStarted;
@@ -21,7 +21,7 @@ const firstSearchStarted = new Promise((resolve) => { resolveFirstSearchStarted 
 const pageRecoveryStarted = new Promise((resolve) => { resolvePageRecoveryStarted = resolve; });
 const firstSearchResponseGate = new Promise((resolve) => { releaseFirstSearchResponse = resolve; });
 const pageRecoveryResponseGate = new Promise((resolve) => { releasePageRecoveryResponse = resolve; });
-const searchResponsesSettled = new Promise((resolve) => { resolveSearchResponsesSettled = resolve; });
+const allSearchResponsesSettled = new Promise((resolve) => { resolveSearchResponsesSettled = resolve; });
 const pageResponseSettled = new Promise((resolve) => { resolvePageResponseSettled = resolve; });
 
 const searchResult = {
@@ -69,8 +69,8 @@ await page.route("**/api/v1/research/search**", async (route) => {
   } catch {
     // Fetch cancellation may close the intercepted request before this fixture settles.
   } finally {
-    searchResponsesSettled += 1;
-    if (expectedSearchResponses > 0 && searchResponsesSettled >= expectedSearchResponses) {
+    settledSearchResponseCount += 1;
+    if (expectedSearchResponses > 0 && settledSearchResponseCount >= expectedSearchResponses) {
       resolveSearchResponsesSettled();
     }
   }
@@ -132,7 +132,7 @@ try {
   assert.ok(expectedSearchResponses >= 1, "the search request must reach the intercepted public endpoint");
   holdMatchingSearchResponses = false;
   releaseFirstSearchResponse();
-  await searchResponsesSettled;
+  await allSearchResponsesSettled;
   await page.waitForTimeout(100);
   const cancelledSearchCallCount = searchCalls;
   assert.equal(await researchPanel.locator(".free-web-results").count(), 0,
