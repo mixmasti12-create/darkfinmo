@@ -116,6 +116,25 @@ function artifactBytes(artifact, index) {
   if (typeof artifact.content !== "string") {
     fail("invalid_request", "Artifact content must be UTF-8 text.");
   }
+  for (let index = 0; index < artifact.content.length; index += 1) {
+    const code = artifact.content.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = artifact.content.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        fail("invalid_request", "Artifact content contains an unpaired UTF-16 surrogate.");
+      }
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      fail("invalid_request", "Artifact content contains an unpaired UTF-16 surrogate.");
+    }
+  }
+  if (artifact.mediaType === "application/json") {
+    try {
+      JSON.parse(artifact.content);
+    } catch {
+      fail("invalid_request", "JSON artifacts must contain valid JSON text.");
+    }
+  }
   const bytes = Buffer.from(artifact.content, "utf8");
   if (bytes.length > MAX_ARTIFACT_BYTES || artifact.bytes !== bytes.length) {
     fail("invalid_request", "Artifact byte length is invalid or exceeds 128 KiB.");
@@ -132,12 +151,12 @@ function artifactBytes(artifact, index) {
   });
 }
 
-function objectKeys({ prefix, ownerHash, taskId, digestHex, name }) {
+function objectKeys({ prefix, ownerHash, taskId, digestHex, name, artifactSha256, manifestSha256 }) {
   const root = prefix + "/owners/" + ownerHash + "/tasks/" + taskId + "/" + digestHex;
   return Object.freeze({
     root,
-    artifact: root + "/artifacts/" + name,
-    manifest: root + "/manifest.json",
+    artifact: root + "/artifacts/" + artifactSha256 + "/" + hashHex(name) + "/" + name,
+    manifest: root + "/manifests/" + manifestSha256 + ".json",
   });
 }
 
@@ -185,7 +204,7 @@ function validateOptions(options) {
   if (!options.client || typeof options.client.send !== "function") {
     fail("invalid_configuration", "An AWS SDK v3-compatible S3 client is required.");
   }
-  for (const key of ["PutObjectCommand", "GetObjectCommand", "DeleteObjectCommand"]) {
+  for (const key of ["PutObjectCommand", "GetObjectCommand"]) {
     if (typeof options[key] !== "function") {
       fail("invalid_configuration", key + " constructor is required.");
     }
@@ -202,7 +221,6 @@ function validateOptions(options) {
     prefix: normalizePrefix(options.prefix),
     PutObjectCommand: options.PutObjectCommand,
     GetObjectCommand: options.GetObjectCommand,
-    DeleteObjectCommand: options.DeleteObjectCommand,
   });
 }
 
@@ -252,13 +270,6 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
     }
   }
 
-  async function cleanup(keys) {
-    const results = await Promise.allSettled(keys.map(key => config.client.send(
-      new config.DeleteObjectCommand({ Bucket: config.bucket, Key: key })
-    )));
-    return results.every(result => result.status === "fulfilled");
-  }
-
   async function writeArtifacts(request) {
     requirePlainObject(request, "Artifact write request");
     const ownerId = requireUuid(request.ownerId, "ownerId");
@@ -292,14 +303,7 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
 
     const ownerHash = hashHex(ownerId);
     const digestHex = deliverableDigest.slice("sha256:".length);
-    const storedKeys = [];
     const receipts = [];
-    const manifestKey = objectKeys({
-      prefix: config.prefix,
-      ownerHash,
-      taskId,
-      digestHex,
-    }).manifest;
 
     try {
       for (const artifact of artifacts) {
@@ -310,6 +314,7 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
           taskId,
           digestHex,
           name: artifact.name,
+          artifactSha256: artifact.sha256.slice("sha256:".length),
         }).artifact;
         const metadata = Object.freeze({
           sha256: artifact.sha256.slice("sha256:".length),
@@ -317,7 +322,6 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
           task: taskId,
           name: hashHex(artifact.name),
         });
-        storedKeys.push(key);
         await putAndVerify(key, artifact.bytes, artifact.mediaType, metadata, signal);
         receipts.push(Object.freeze({
           name: artifact.name,
@@ -336,7 +340,13 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       });
       const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8");
       const manifestSha256 = digestBytes(manifestBytes);
-      storedKeys.push(manifestKey);
+      const manifestKey = objectKeys({
+        prefix: config.prefix,
+        ownerHash,
+        taskId,
+        digestHex,
+        manifestSha256: manifestSha256.slice("sha256:".length),
+      }).manifest;
       await putAndVerify(manifestKey, manifestBytes, "application/json", Object.freeze({
         sha256: manifestSha256.slice("sha256:".length),
         owner: ownerHash,
@@ -350,19 +360,10 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
         artifactReceipts: Object.freeze(receipts),
       });
     } catch (error) {
-      const cleaned = await cleanup(storedKeys);
-      if (!cleaned) {
-        const wrapped = new EntityCoreNeonObjectStorageError(
-          "storage_cleanup_incomplete",
-          "Neon Object Storage failed and cleanup of staged objects was incomplete.",
-        );
-        wrapped.cause = error;
-        throw wrapped;
-      }
       if (error instanceof EntityCoreNeonObjectStorageError) throw error;
       const wrapped = new EntityCoreNeonObjectStorageError(
         "storage_write_failed",
-        "Neon Object Storage write or readback failed.",
+        "Neon Object Storage write or readback failed; any partial objects remain unreferenced for ledger-based reconciliation.",
       );
       wrapped.cause = error;
       throw wrapped;
@@ -390,6 +391,7 @@ export function createEntityCoreNeonObjectStorageArtifactStore(options) {
       taskId,
       digestHex: deliverableDigest.slice("sha256:".length),
       name,
+      artifactSha256: expectedSha256.slice("sha256:".length),
     }).artifact;
     try {
       const response = await send(new config.GetObjectCommand({
