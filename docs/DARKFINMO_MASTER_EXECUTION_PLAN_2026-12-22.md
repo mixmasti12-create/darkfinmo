@@ -1,3 +1,39 @@
+## Latest repository and parallel-work verification — 22 December 2026
+
+This update supersedes older PR-head and deployment snapshots further below. The GitHub main branch and production deployment were re-read before this update.
+
+### Main and production
+
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Render `darkfinmo-production`: deployment `dep-dckru6s9v7es739ju7n0` is **live** on that exact main SHA. The service tracks `main`, with auto-deploy after checks pass.
+- Main DarkFinMo CI run [510?](https://github.com/mixmasti12-create/darkfinmo/actions) and GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) passed; CircleCI `ci/circleci: verify` passed. The current-main DarkFinMo CI run is [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024).
+- No feature PR below is deployed. No production Neon migration, object-storage bucket/write path, scheduler worker, queue poller, recurring timer, recovery executor or autonomy-level change was activated.
+
+### Exact-head PR snapshot
+
+| PR | Current head and dependency | Exact-head checks / state |
+|---|---|---|
+| [#798 — isolate Agent OS publisher](https://github.com/mixmasti12-create/darkfinmo/pull/798) | `4129541e57b3b38a7d114922858dcbad8d3ef17c`, based on current main | Push and PR DarkFinMo CI plus CircleCI passed. The PR validation job is read-only; the write-capable publisher is restricted to pushes to main. No independent review is recorded. |
+| [#799 — search relevance and bounded source retrieval](https://github.com/mixmasti12-create/darkfinmo/pull/799) | `7cb378d435871445b65085916725f43b33b32c60`, stacked on #798 | Push and PR DarkFinMo CI plus CircleCI passed. Relevance filtering is lexical screening, not semantic/factual verification. |
+| [#800 — browser-model load and inference cancellation](https://github.com/mixmasti12-create/darkfinmo/pull/800) | `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`, stacked on #798 | Push and PR DarkFinMo CI plus CircleCI passed, including queued-inference cancellation coverage. No independent review is recorded. |
+| [#801 — PostgreSQL durable scheduler adapter](https://github.com/mixmasti12-create/darkfinmo/pull/801) | `95719f1d41b242f3f49d4056516a94782db95681`, stacked on #798 | Parent of #803 and #805. Isolated database conformance does not establish production Neon acceptance. Migration-role and actual connection-principal alignment must be rehearsed on an isolated branch; no production migration is permitted. |
+| [#803 — Neon object-storage adapter](https://github.com/mixmasti12-create/darkfinmo/pull/803) | `1a23c37df7a2c3278f8305a04b29c49e81450bec`, stacked on #801 | Parent of #806 and #810. Caller-supplied `private` metadata is not proof of actual bucket privacy; the canonical database evidence receipt must authorize object references. No production bucket or writes are active. |
+| [#805 — Risk Auditor task provenance](https://github.com/mixmasti12-create/darkfinmo/pull/805) | `e92181644d82a045035b31b6221e1f61435a38ac`, stacked on #801 | Push and PR DarkFinMo CI, PostgreSQL 18 conformance, browser smoke and CircleCI passed. Caller-selected worker labels do not prove distinct authenticated runtime principals; spoof/replay controls and independent review remain mandatory. No review submission is recorded. |
+| [#810 — reject oversized artifact text before allocation](https://github.com/mixmasti12-create/darkfinmo/pull/810) | `f3f3f7d2864f4f21ef75369bd958f6ef8d0688bd`, stacked on #803 | Push and PR DarkFinMo CI plus CircleCI passed. No review submission is recorded. Its parent storage integration and production commissioning gates remain open. |
+| [#806 — read-only S4 recovery assessment](https://github.com/mixmasti12-create/darkfinmo/pull/806) | `e62812e128502aac92de715e7493ac8fe9bf161d`, stacked on #803 | Parent of #807. Treat it as unmerged; its S4 path is read-only until database-backed recovery, telemetry, fault injection and review are accepted. |
+| [#807 — Linux scheduler OS sandbox](https://github.com/mixmasti12-create/darkfinmo/pull/807) | `07997cc61be4b588bf28909f0332b23a430f6237`, stacked on #806 | Draft. GitHub-runner qualification is not Render-host qualification; artifact/evidence-writer integration, independent security review and commissioning remain separate gates. |
+| [#808 — integrated master execution plan](https://github.com/mixmasti12-create/darkfinmo/pull/808) | `46d10ebfd5570e41332030ab3788affd92907393`, based on main | Documentation-only draft. Push and PR DarkFinMo CI plus CircleCI passed. No independent review is recorded. |
+| [#809 — Free Web Research stop controls](https://github.com/mixmasti12-create/darkfinmo/pull/809) | `1c1359b4b2611eb1ee78783579aff3a16ccf8346`, stacked on #799 | Draft. Earlier head `8c23509f0748eff4dad28d892b55b444ea8b9792` passed typecheck, unit tests, build and built-server checks but failed the full browser regression after Stop was clicked: Playwright timed out waiting for the Search button to return. The current head adds state diagnostics; fresh push/PR CI and CircleCI are queued/running and must be checked on this exact SHA. No merge or deployment is permitted until the browser regression passes. |
+
+### Review and dependency rules
+
+- The checked review lists for #798, #800, #805, #808 and #810 contain no submitted reviews. Green CI is not independent security/governance approval.
+- Merge only in dependency order, after the required independent reviews and refreshed checks on the final head. Do not merge child PRs ahead of their parent base.
+- Preserve all separate Node Agent OS, Browser Agent OS and Entity Core identities, private workspaces, stores and permission boundaries.
+- Owner sign-in and final owner-operated acceptance remain the last phase. No production activation is implied by these test results.
+
+---
+
 ## Exact-head continuation and scheduler review — 22 December 2026
 
 - **PR #800 — browser model cancellation:** current head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9` passed DarkFinMo CI on push and pull request plus CircleCI. This includes the queued-inference cancellation regression. It remains unmerged pending independent review.
