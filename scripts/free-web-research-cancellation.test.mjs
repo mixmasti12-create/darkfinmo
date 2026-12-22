@@ -10,6 +10,8 @@ test("Free Web Research exposes stop controls for active search and page recover
   assert.match(source, /aria-label="Stop public web search"/);
   assert.match(source, /aria-label="Stop public page recovery"/);
   assert.match(source, /request\.cancelledByOwner = true/);
+  assert.doesNotMatch(source, /if \(!request \|\| request\.controller\.signal\.aborted\) return/,
+    "a visible stop action must clear loading state even when cancellation already happened");
 });
 
 test("search and page recovery pass their owned AbortSignals to same-origin fetches", () => {

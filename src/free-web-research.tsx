@@ -156,10 +156,13 @@ export function FreeWebResearch() {
 
   function stopSearch() {
     const request = searchRequestRef.current;
-    if (!request || request.controller.signal.aborted) return;
-    request.cancelledByOwner = true;
-    searchRequestRef.current = null;
-    request.controller.abort();
+    if (request) {
+      request.cancelledByOwner = true;
+      searchRequestRef.current = null;
+      if (!request.controller.signal.aborted) request.controller.abort();
+    }
+    // The visible Stop action must always leave the loading state, even if the
+    // request already aborted or its ref was retired by a concurrent cleanup.
     setSearchError("");
     setSearchNotice("Search stopped. No partial results were added.");
     setSearchLoading(false);
@@ -167,10 +170,11 @@ export function FreeWebResearch() {
 
   function stopPageRecovery() {
     const request = importRequestRef.current;
-    if (!request || request.controller.signal.aborted) return;
-    request.cancelledByOwner = true;
-    importRequestRef.current = null;
-    request.controller.abort();
+    if (request) {
+      request.cancelledByOwner = true;
+      importRequestRef.current = null;
+      if (!request.controller.signal.aborted) request.controller.abort();
+    }
     setImportError("");
     setImportNotice("Page recovery stopped. No page content was saved.");
     setImportingUrl("");
