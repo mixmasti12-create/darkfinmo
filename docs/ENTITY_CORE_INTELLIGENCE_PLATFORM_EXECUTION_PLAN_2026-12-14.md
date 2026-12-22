@@ -19,7 +19,7 @@
 
 ### Publisher safety and current artifact
 
-The main workflow still contains the old pull-request-triggered publisher until #787 is independently reviewed and merged. #787 proposes read-only PR bundle validation and a distinct publisher that only runs on successful pushes to main. Its latest push/PR checks are rerunning after checkpoint edits; typecheck, tests, build and built-server checks had completed while full browser regression was still running at the last job inspection. A prior exact-head PR run demonstrated that the validation job succeeds and the publisher is skipped on a pull-request event.
+The main workflow still contains the old pull-request-triggered publisher until #787 is independently reviewed and merged. #787 proposes read-only PR bundle validation and a distinct publisher that only runs on successful pushes to main. Its current head is `2aa89743a3bdc74440294dd1526687289af29da3`; exact-head push/PR runs `50988845429` / `50988853529` are in progress after checkpoint edits. Earlier exact-head runs passed with the publisher skipped on the PR event.
 
 The current automation/agent-os-worker-build ref is 60f3746c104b3914e5c66cd8949995d4704a8aa0; worker-artifacts/manifest.json currently identifies source commit d7557d94d38cdb83fda96f6808a91577c651ee77, bundler esbuild@0.28.2, target node24. Earlier synthetic PR artifact writes were reconciled by a main-push restoration. Artifact-branch publication is not Render deployment, production migration or worker activation.
 
