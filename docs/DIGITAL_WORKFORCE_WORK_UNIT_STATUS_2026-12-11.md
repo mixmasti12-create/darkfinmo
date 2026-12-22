@@ -6,7 +6,7 @@
 
 ### Execution priority — finish current work before Model Centre migration
 
-The backend-first Model Centre is retained as the target architecture, but it is **not the next implementation priority**. Finish the existing in-flight PR chain first: #798 clean publisher-safety base; #799 search relevance/bounded source retrieval; #800 current browser-model load/inference cancellation; #801 PostgreSQL S2; #803 Neon object storage and #805 persisted independent Risk provenance after #801; #806 read-only S4 recovery after #803; and #807 clean S2-S4 Linux sandbox successor. Complete independent reviews, exact-head checks, safe merges, post-merge checks and live Render SHA verification. Only then begin backend Model Centre implementation and provider migration.
+The backend-first Model Centre is retained as a later target architecture, but its implementation is deferred until the **entire pre-existing roadmap P0–P10** is accepted. First finish the in-flight PR chain (#798 → #799/#800/#801 → #803/#805 → #806/#807), then complete the existing public research, Entity Core orchestration/BCL, dynamic specialist, six-employee real-work, current local-first model/deterministic capability, Evolution, reliability/security/recovery, finance and non-finance proving, and final owner verification milestones. Only after all those previous work units are complete, independently reviewed and verified against production may backend Model Centre implementation and provider migration begin.
 
 PR #807 is the clean successor to draft #780; do not duplicate sandbox work on both branches. #476 branding is a separate non-blocking item and must not roll back current artwork.
 
