@@ -102,7 +102,14 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     const fixture = await readFile(new URL("./fixtures/entity-core-scheduler-postgres-base.sql", import.meta.url), "utf8");
     const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
     await admin.query(fixture);
-    await admin.query(migration);
+    // Create a realistically over-privileged but non-superuser role through
+    // neondb_owner itself. PostgreSQL grants the creator ADMIN OPTION on the
+    // new role; the migration must safely downgrade it using Neon owner grants.
+    await pool.query(
+      `CREATE ROLE darkfinmo_entity_core_scheduler_service
+         LOGIN CREATEDB CREATEROLE BYPASSRLS INHERIT PASSWORD 'unsafe-scheduler-role-only'`,
+    );
+    await pool.query(migration);
 
     const serviceRole = await admin.query(
       `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolinherit
