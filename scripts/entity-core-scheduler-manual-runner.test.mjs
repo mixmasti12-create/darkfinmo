@@ -89,6 +89,7 @@ function createAdapter({ initialRecord = createRecord(), paused = false, stopped
       assert.deepEqual(options, { isolationLevel: "serializable", readOnly: false });
       const tx = {
         isolationLevel: "serializable",
+        readOnly: false,
         async readTask(scope) {
           return scope.ownerId === record.ownerId && scope.taskId === record.taskId ? clone(record) : null;
         },

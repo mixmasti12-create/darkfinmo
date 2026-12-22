@@ -60,6 +60,8 @@ export interface EntityCoreScheduledWorkRecord extends EntityCoreScheduledWorkEn
   status: EntityCoreSchedulerState;
   attempts: number;
   fencingToken: number;
+  /** Present on durable records; in-memory simulator records may omit it. */
+  controlEpoch?: number;
   lease: EntityCoreSchedulerLease | null;
   checkpointRef: string | null;
   checkpointDigest: string | null;
