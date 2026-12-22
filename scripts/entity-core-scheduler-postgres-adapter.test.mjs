@@ -116,9 +116,15 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
       await ownerClient.query("RESET ROLE");
 
-      // An existing membership that would let an unrelated principal switch
-      // into the scheduler service role must fail closed before normalization.
+      // Seed an unsafe membership: the project owner can inherit and delegate
+      // the service role. Migration 0024 must reduce this to SET-only.
       await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query(
+        `GRANT darkfinmo_entity_core_scheduler_service TO neondb_owner
+           WITH INHERIT TRUE, SET TRUE, ADMIN TRUE`,
+      );
+      // Also seed an unrelated principal; the migration must reject it rather
+      // than silently retaining an unauthorized way into the service role.
       await ownerClient.query(
         "GRANT darkfinmo_entity_core_scheduler_service TO authenticated",
       );
@@ -170,14 +176,18 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
     }, "migration 0024 must downgrade an unsafe pre-existing non-superuser role");
 
     const membership = await admin.query(
-      `SELECT 1
+      `SELECT m.admin_option, m.inherit_option, m.set_option
          FROM pg_auth_members m
          JOIN pg_roles granted ON granted.oid = m.roleid
          JOIN pg_roles member ON member.oid = m.member
         WHERE granted.rolname = 'darkfinmo_entity_core_scheduler_service'
           AND member.rolname = 'neondb_owner'`,
     );
-    assert.equal(membership.rowCount, 1, "neondb_owner must be able to switch into the constrained role");
+    assert.deepEqual(membership.rows, [{
+      admin_option: false,
+      inherit_option: false,
+      set_option: true,
+    }], "neondb_owner must use explicit SET ROLE and must not inherit or delegate the service role");
 
     adapter = createEntityCoreSchedulerPostgresAdapter({
       pool,
