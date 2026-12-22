@@ -3,8 +3,8 @@
  *
  * The module accepts an injected AWS SDK v3-compatible client and command
  * constructors. It never reads credentials from browser input, environment
- * variables, or task payloads. It writes immutable-by-address artifacts under
- * deterministic owner/task/digest keys, reads every object back, verifies the
+ * variables, or task payloads. It writes deterministic owner/task/digest-addressed artifacts, reads
+ * every object back, verifies the
  * exact UTF-8 bytes and SHA-256, then writes a manifest last.
  *
  * This module is not a database transaction. Its caller must commit the
