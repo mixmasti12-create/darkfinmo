@@ -13,7 +13,7 @@ Backend Model Centre work is a later milestone, not the immediate priority. Comp
 - Backend-first Model Centre: target architecture approved in this plan; implementation and host commissioning remain open.
 - Research/search: bounded free/public paths exist; current relevance/retrieval integration and real-world source-quality acceptance remain open.
 - Durable scheduler and storage: clean S2, object-storage, persisted Risk provenance and S4 proposals are in PRs #801, #803, #805 and #806; all remain subject to dependency ordering, exact-head checks, independent review and isolated rehearsal.
-- Secure sandbox: #780 remains a draft proposal; production-host and independent security gates remain open.
+- Secure sandbox: #807 is the clean S2-S4 successor to #780; its current exact-head automated qualification passed, but independent security review and production-host acceptance remain open.
 - Evolution, cross-device recovery, broad L2, L3/L4 and final owner verification remain unaccepted.
 
 No stage is accepted solely because a branch, UI, model identifier, synthetic test or benchmark exists. Evidence must match the exact role, task, runtime, model, host and acceptance criterion.
