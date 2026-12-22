@@ -6,26 +6,26 @@ This note defines the bounded artifact-storage adapter added by PR #786. It is a
 
 The implementation is in:
 
-- \`src/entity-core-neon-object-storage-artifacts.mjs\`
-- \`src/entity-core-neon-object-storage-artifacts.d.mts\`
-- \`scripts/entity-core-neon-object-storage-artifacts.test.mjs\`
+- `src/entity-core-neon-object-storage-artifacts.mjs`
+- `src/entity-core-neon-object-storage-artifacts.d.mts`
+- `scripts/entity-core-neon-object-storage-artifacts.test.mjs`
 
 ## Storage contract
 
-The adapter accepts an injected AWS SDK v3-compatible S3 client and the \`PutObjectCommand\`, \`GetObjectCommand\` and \`DeleteObjectCommand\` constructors. The host is responsible for configuring the client with the matching Neon branch endpoint, region, path-style addressing and server-only credential.
+The adapter accepts an injected AWS SDK v3-compatible S3 client and the `PutObjectCommand`, `GetObjectCommand` and `DeleteObjectCommand` constructors. The host is responsible for configuring the client with the matching Neon branch endpoint, region, path-style addressing and server-only credential.
 
 Each artifact is validated again at the persistence boundary:
 
 - Canonical UUID owner and task identity.
-- Canonical \`sha256:<64 lowercase hex>\` deliverable and artifact digests.
+- Canonical `sha256:<64 lowercase hex>` deliverable and artifact digests.
 - At most 10 artifacts, 128 KiB per object, 512 KiB aggregate.
-- UTF-8 text only: \`.txt\`, \`.md\`, \`.csv\`, and \`.json\`.
+- UTF-8 text only: `.txt`, `.md`, `.csv`, and `.json`.
 - Exact declared byte length and SHA-256 must match the supplied bytes.
 - Names must be simple file names; traversal, duplicate names and unsupported media types are rejected.
 
 Object keys include the versioned prefix, SHA-256 of the owner UUID, task UUID, deliverable digest and validated artifact name. Raw owner IDs are not included in object keys or returned refs. Objects are written sequentially, read back and compared byte-for-byte and by SHA-256/metadata. A JSON manifest binding the deliverable digest to the ordered artifact receipts is written and verified last.
 
-A returned reference is an opaque internal \`neon-s3://\` identifier, not a browser URL or signed URL. The application must authorize a committed Entity Core evidence reference before calling \`readArtifact\`; the adapter itself is not the authorization layer.
+A returned reference is an opaque internal `neon-s3://` identifier, not a browser URL or signed URL. The application must authorize a committed Entity Core evidence reference before calling `readArtifact` and pass the expected SHA-256 and byte length from that committed PostgreSQL receipt; the adapter itself is not the authorization layer.
 
 ## Transaction boundary and failure semantics
 
@@ -44,11 +44,11 @@ This PR does not implement step 1 or 3, an orphan reconciler, worker/scheduler w
 
 ## Credential and bucket policy
 
-Use a **private** bucket. The Neon storage credential is a branch-scoped credential with \`storage:read\` and \`storage:write\` scopes. Those scopes are broad: a holder can read, overwrite and delete objects across every bucket on that branch and its child branches. Keep it server-side only. Do not put credentials in browser bundles, owner-visible chat, task payloads, sandbox capabilities, evidence or logs. A database role password is not an S3 credential.
+Use a **private** bucket. The Neon storage credential is a branch-scoped credential with `storage:read` and `storage:write` scopes. Those scopes are broad: a holder can read, overwrite and delete objects across every bucket on that branch and its child branches. Keep it server-side only. Do not put credentials in browser bundles, owner-visible chat, task payloads, sandbox capabilities, evidence or logs. A database role password is not an S3 credential.
 
 Expected AWS SDK v3 configuration (the caller owns this configuration and dependency):
 
-\`\`\`js
+```js
 import {
   S3Client,
   PutObjectCommand,
@@ -75,7 +75,7 @@ const store = createEntityCoreNeonObjectStorageArtifactStore({
   GetObjectCommand,
   DeleteObjectCommand,
 });
-\`\`\`
+```
 
 The SDK package and server environment wiring are intentionally not added by this adapter PR; add and lock them only in the integration change that owns the deployment configuration.
 
@@ -83,7 +83,7 @@ The SDK package and server environment wiring are intentionally not added by thi
 
 Read-only inspection on 22 December 2026 found:
 
-- Neon Object Storage is enabled on production branch \`br-withered-dust-big1cizz\`, region \`ap-southeast-1\` (Singapore).
+- Neon Object Storage is enabled on production branch `br-withered-dust-big1cizz`, region `ap-southeast-1` (Singapore).
 - There are currently zero buckets on that branch.
 - The project has an existing scoped Object Storage credential with read/write scopes. No credential was created, disclosed or rotated during this work.
 - No object was uploaded, no bucket was created, and no Neon database row or schema was changed.
