@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { Pool } from "pg";
 import test from "node:test";
 import { createEntityCoreSchedulerPostgresAdapter } from "../src/entity-core-scheduler-postgres-adapter.mjs";
-import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-manual-runner.mjs";
+import { createEntityCoreSchedulerManualRunner } from "../src/entity-core-scheduler-manual-runner.mjs";
+import { ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA } from "../src/entity-core-scheduler-worker-identity.mjs";
 import {
   createEntityCoreSchedulerRiskReviewPayload,
   hashEntityCoreSchedulerRiskReviewPayload,
@@ -16,6 +17,38 @@ const DIGEST = "sha256:" + "a".repeat(64);
 const NOW = "2026-12-22T00:00:00.000Z";
 const ADMIN_URL = process.env.DARKFINMO_SCHEDULER_TEST_ADMIN_DATABASE_URL;
 const SERVICE_URL = process.env.DARKFINMO_SCHEDULER_TEST_DATABASE_URL;
+function testWorkerPrincipal(workerId, agentIds = ["data-scout"]) {
+  const digest = createHash("sha256").update(workerId).digest("hex");
+  return {
+    workerId,
+    keyId: "test-key." + workerId,
+    credentialId: "00000000-0000-4000-8000-" + digest.slice(0, 12),
+    credentialVersion: 1,
+    authorizedAgentIds: agentIds,
+    authenticatedAt: NOW,
+    expiresAt: "2026-12-22T00:05:00.000Z",
+  };
+}
+const workerIdentityVerifier = {
+  schema: ENTITY_CORE_SCHEDULER_WORKER_IDENTITY_SCHEMA,
+  async verify(credential) {
+    if (typeof credential !== "string" || !credential) throw new Error("missing test credential");
+    const roles = credential.startsWith("postgres-risk-auditor-")
+      ? ["risk-auditor"] : ["data-scout"];
+    return Object.freeze(testWorkerPrincipal(credential, roles));
+  },
+};
+const runOneEntityCoreScheduledWorkItem = createEntityCoreSchedulerManualRunner({ workerIdentityVerifier });
+
+function claimIdentity(workerId, agentIds = ["data-scout"]) {
+  return {
+    workerId,
+    authorizedAgentIds: agentIds,
+    workerKeyId: "test-key." + workerId,
+    workerCredentialId: testWorkerPrincipal(workerId, agentIds).credentialId,
+  };
+}
+
 
 function isDisposableLocalUrl(value) {
   if (!value) return false;
@@ -136,7 +169,7 @@ async function runRiskAuditorTask(
 
   const result = await runOneEntityCoreScheduledWorkItem({
     adapter,
-    workerId,
+    workerCredential: workerId,
     leaseDurationMs: 60_000,
     now: () => NOW,
     monotonicNow: (() => { let value = 0; return () => { value += 5; return value; }; })(),
@@ -442,7 +475,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
 
     await t.test("two concurrent claim transactions cannot receive the same task lease", async () => {
       const claim = () => tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "postgres-test-worker",
+        ...claimIdentity("postgres-test-worker"),
         now: NOW,
         leaseDurationMs: 60_000,
         expectedControlEpoch: 0,
@@ -473,6 +506,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
           sequence: claimed.record.eventSequence + 1,
           taskVersion: claimed.record.schedulerVersion + 1,
           eventType: "task_started", occurredAt: NOW, payloadDigest: DIGEST,
+          workerKeyId: claimIdentity("postgres-test-worker").workerKeyId,
+          workerCredentialId: claimIdentity("postgres-test-worker").workerCredentialId,
         },
       }));
       assert.equal(staleWrite.outcome, "conflict");
@@ -513,6 +548,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         sequence: started.record.eventSequence + 1,
         taskVersion: started.record.schedulerVersion + 1,
         eventType: "task_checkpointed", occurredAt: NOW, payloadDigest: DIGEST,
+        workerKeyId: claimIdentity("postgres-test-worker").workerKeyId,
+        workerCredentialId: claimIdentity("postgres-test-worker").workerCredentialId,
       };
       const checkpoint = await tx(adapter, (transaction) => transaction.appendCheckpointAndTransition({
         fence: {
@@ -559,6 +596,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         sequence: checkpoint.record.eventSequence + 1,
         taskVersion: checkpoint.record.schedulerVersion + 1,
         eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+        workerKeyId: claimIdentity("postgres-test-worker").workerKeyId,
+        workerCredentialId: claimIdentity("postgres-test-worker").workerCredentialId,
       };
       await assert.rejects(
         tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
@@ -623,6 +662,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         sequence: checkpoint.record.eventSequence + 1,
         taskVersion: checkpoint.record.schedulerVersion + 1,
         eventType: "task_completed", occurredAt: NOW, payloadDigest: RISK_REVIEW_DIGEST,
+        workerKeyId: claimIdentity("postgres-test-worker").workerKeyId,
+        workerCredentialId: claimIdentity("postgres-test-worker").workerCredentialId,
       };
       await assert.rejects(
         tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
@@ -823,7 +864,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       }));
       assert.deepEqual(paused, { controlEpoch: 1, paused: true, stopped: false });
       const deniedClaim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "paused-worker", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 1,
+        ...claimIdentity("paused-worker"), now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 1,
       }));
       assert.equal(deniedClaim, null);
       const stopped = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
