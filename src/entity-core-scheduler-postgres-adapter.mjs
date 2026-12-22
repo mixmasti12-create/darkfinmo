@@ -282,7 +282,7 @@ function eventDetails(event, state, version, sidecar, extra = {}) {
     ...extra,
   };
 }
-async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, nextState, extra = {}) {
+async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, nextState, extra = {}, actor = null) {
   const base = baseInput.canonical_version === undefined ? baseInput : {
     task_id: baseInput.task_id,
     event_sequence: baseInput.canonical_event_sequence,
@@ -299,8 +299,11 @@ async function appendCanonicalEvent(client, ownerId, baseInput, sidecar, event, 
   delete eventExtra.canonicalTaskStatus;
   const canonicalEventType = eventType(event.eventType);
   const fromStatus = base.status;
-  const actorType = sidecar.lease_worker_id ? "worker" : "system";
-  const actorId = sidecar.lease_worker_id || "entity-core-scheduler";
+  const actorType = actor?.actorType ?? (sidecar.lease_worker_id ? "worker" : "system");
+  const actorId = actor?.actorId ?? (sidecar.lease_worker_id || "entity-core-scheduler");
+  if (!["user", "worker", "system"].includes(actorType) || typeof actorId !== "string" || !actorId.trim() || actorId.length > 160) {
+    throw fail("invalid_event_actor", "The canonical scheduler event actor is invalid.");
+  }
   const details = eventDetails(event, nextState, nextVersion, sidecar, eventExtra);
   await client.query(
     `INSERT INTO public.entity_core_task_events
@@ -827,7 +830,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const newFence = Number(row.fencing_token) + 1;
         const control = await ensureControl(client, ownerId);
         const details = { cancellationEpoch: newCancelEpoch, fencingToken: newFence, reasonCode: safeReason(reason, "owner_cancelled"), controlEpoch: control.controlEpoch };
-        const mutation = await appendCanonicalEvent(client, ownerId, row, row, event, "cancelled", details);
+        const mutation = await appendCanonicalEvent(client, ownerId, row, row, event, "cancelled", details, { actorType: "user", actorId: ownerId });
         await client.query(
           `UPDATE public.entity_core_scheduler_task_state
               SET scheduler_status='cancelled', cancellation_epoch=$3, fencing_token=$4,
