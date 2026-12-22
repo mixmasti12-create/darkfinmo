@@ -76,6 +76,7 @@ function makeHarness(options = {}) {
         return result;
       }
       if (command instanceof DeleteObjectCommand) {
+        if (options.failDelete) throw new Error("synthetic cleanup failure");
         objects.delete(command.input.Key);
         return {};
       }
@@ -202,6 +203,7 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [{ ...valid, name: "../secret.md" }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [{ ...valid, bytes: valid.bytes + 1 }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [{ ...valid, sha256: DIGEST }] },
+    { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: [valid, { ...valid, content: "different", bytes: 9, sha256: sha256(Buffer.from("different")) }] },
     { ownerId: OWNER_A, taskId: TASK, deliverableDigest: DIGEST, artifacts: new Array(11).fill(valid) },
   ];
   for (const request of invalidRequests) {
@@ -240,6 +242,21 @@ test("removes already-uploaded artifacts when a later manifest write fails", asy
     error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_write_failed",
   );
   assert.equal(h.objects.size, 0);
+});
+
+
+test("reports incomplete cleanup rather than hiding residual staged objects", async () => {
+  const h = makeHarness({ corruptGetAt: 1, failDelete: true });
+  await assert.rejects(
+    () => h.store.writeArtifacts({
+      ownerId: OWNER_A,
+      taskId: TASK,
+      deliverableDigest: DIGEST,
+      artifacts: [sampleArtifacts()[0]],
+    }),
+    error => error instanceof EntityCoreNeonObjectStorageError && error.code === "storage_cleanup_incomplete",
+  );
+  assert.equal(h.objects.size, 1, "the failed cleanup remains visible as an explicit residual object");
 });
 
 test("readArtifact rejects a wrong owner instead of returning another owner's object", async () => {
