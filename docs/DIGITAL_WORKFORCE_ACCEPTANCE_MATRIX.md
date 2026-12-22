@@ -4,7 +4,7 @@ The current governing architecture and execution order is [the Backend-First Dar
 
 ### Sequencing gate
 
-Backend Model Centre work is a later milestone, not the immediate priority. First complete the existing P0 chat/search path and in-flight PR chain: #798 → #799/#800/#801 → #803/#805 → #806/#807, with documented dependency ordering, independent reviews, exact-head checks, post-merge checks and production SHA verification. #807 is the clean sandbox successor to #780. Only after that work is integrated and verified does backend Model Centre implementation begin. Until then, keep the existing browser provider intact, except for completing its already-open cancellation/reliability fixes. Do not start a premature provider cutover.
+Backend Model Centre work is a later milestone, not the immediate priority. Complete the **entire pre-existing DarkFinMo roadmap P0–P10** first: the chat/search and in-flight PR chain (#798 → #799/#800/#801 → #803/#805 → #806/#807), free/public research, Entity Core orchestration/BCL, dynamic specialists, real-work acceptance for all six employees, current local-first model/deterministic capabilities, Evolution, persistence/security/recovery, finance and non-finance proving, and final owner verification. Only after all these prior acceptance stages are complete, independently reviewed and verified against production may backend Model Centre implementation begin. Until then, keep the existing browser provider intact, except for completing its already-open cancellation/reliability fixes. Do not start a premature provider cutover.
 
 ### Updated top-level acceptance status
 
