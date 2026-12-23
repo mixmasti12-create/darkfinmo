@@ -386,6 +386,7 @@ export function createResearchPageService(options = {}) {
     const visited = new Set();
     let response;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      throwIfPageAborted(requestSignal);
       if (visited.has(currentUrl.toString())) throw makeError("page_redirect_loop", "The source page returned a redirect loop.");
       visited.add(currentUrl.toString());
       let address;
