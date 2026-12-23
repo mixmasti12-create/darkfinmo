@@ -249,7 +249,7 @@ test("Mission Control presents owner model-load cancellation as a neutral stoppe
   assert.ok(start >= 0 && end > start, "the shared model load handler must remain available");
   const handler = missionControl.slice(start, end);
   assert.match(handler, /caught instanceof Error && caught\.name === "AbortError"/);
-  assert.match(handler, /setError\("")/, "owner cancellation must clear the error banner");
+  assert.match(handler, /setError\(""\)/, "owner cancellation must clear the error banner");
   assert.match(handler, /Browser model loading stopped/);
   assert.match(handler, /setError\(errorMessage\(caught\)\)/, "non-cancellation failures must remain visible");
 });
