@@ -531,6 +531,47 @@ test('public page recovery status reports no provider key requirement', async ()
   assert.equal(result.paidProviderRequired, false);
 });
 
+test('free web search route aborts upstream work when the browser disconnects', async () => {
+  let markSearchStarted;
+  const searchStarted = new Promise((resolve) => { markSearchStarted = resolve; });
+  let receivedSignal;
+  let upstreamAborted = false;
+  const webSearch = {
+    status: () => ({ status: 'test' }),
+    search: (_query, options) => new Promise((_resolve, reject) => {
+      receivedSignal = options.signal;
+      receivedSignal.addEventListener('abort', () => {
+        upstreamAborted = true;
+        reject(receivedSignal.reason);
+      }, { once: true });
+      markSearchStarted();
+    }),
+  };
+  const isolatedServer = createDarkFinmoServer({
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    webSearch,
+  });
+  await new Promise((resolve, reject) => {
+    isolatedServer.once('error', reject);
+    isolatedServer.listen(0, '127.0.0.1', resolve);
+  });
+  const address = isolatedServer.address();
+  const controller = new AbortController();
+  try {
+    const request = fetch('http://127.0.0.1:' + address.port + '/api/v1/research/search?q=cancel%20me', {
+      signal: controller.signal,
+    }).catch((error) => error);
+    await searchStarted;
+    assert.ok(receivedSignal instanceof AbortSignal, 'the route must supply an AbortSignal to the search service');
+    controller.abort();
+    await request;
+    assert.equal(upstreamAborted, true, 'disconnecting the browser must abort the server search signal');
+    assert.equal(receivedSignal.aborted, true);
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+  }
+});
+
 test('free web search route returns linked public search results without API keys', async () => {
   const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE%20risk');
   const b = await r.json();
