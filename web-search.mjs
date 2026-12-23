@@ -156,7 +156,7 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   }
   return results;
 }
-async function fetchWithTimeout(fetchImpl, url, signal, headers = {
+async function fetchWithSignal(fetchImpl, url, signal, headers = {
   accept: "text/html,application/xhtml+xml;q=0.9",
   "user-agent": "DarkFinmoFreeHtmlSearch/1.0 (+https://darkfinmo-preview.onrender.com)",
 }) {
@@ -169,14 +169,14 @@ function normalizeTimeRange(raw) {
   }
   return raw;
 }
-async function queryInstance(fetchImpl, base, query, timeoutMs, timeRange = "", signal) {
+async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   const htmlUrl = new URL("/search", base);
   htmlUrl.searchParams.set("q", query);
   htmlUrl.searchParams.set("language", "en-US");
   htmlUrl.searchParams.set("safesearch", "1");
   if (timeRange) htmlUrl.searchParams.set("time_range", timeRange);
   let response;
-  try { response = await fetchWithTimeout(fetchImpl, htmlUrl.toString(), signal); }
+  try { response = await fetchWithSignal(fetchImpl, htmlUrl.toString(), signal); }
   catch (error) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
     throw makeError("search_node_unavailable", "A free HTML search page could not be reached.");
@@ -193,7 +193,7 @@ async function queryInstance(fetchImpl, base, query, timeoutMs, timeRange = "", 
   if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
   return results;
 }
-async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "", signal) {
+async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/html/", "https://html.duckduckgo.com");
   url.searchParams.set("q", query);
   url.searchParams.set("kl", "us-en");
@@ -203,7 +203,7 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "", 
     url.searchParams.set("df", days);
   }
   let response;
-  try { response = await fetchWithTimeout(fetchImpl, url.toString(), signal); }
+  try { response = await fetchWithSignal(fetchImpl, url.toString(), signal); }
   catch (error) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
     throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page could not be reached.");
@@ -270,7 +270,7 @@ function parseGoogleNewsRss(xml) {
   }
   return results;
 }
-async function queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange = "", signal) {
+async function queryGoogleNewsRss(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/rss/search", "https://news.google.com");
   const rangeTerm = timeRange === "day" ? " when:1d" : timeRange === "month" ? " when:1m" : timeRange === "year" ? " when:1y" : "";
   url.searchParams.set("q", query + rangeTerm);
@@ -279,7 +279,7 @@ async function queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange = "", s
   url.searchParams.set("ceid", "IN:en");
   let response;
   try {
-    response = await fetchWithTimeout(fetchImpl, url.toString(), signal, {
+    response = await fetchWithSignal(fetchImpl, url.toString(), signal, {
       accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",
       "user-agent": "DarkFinmoPublicNewsFeed/1.0 (+https://darkfinmo-preview.onrender.com)",
     });
@@ -317,7 +317,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
         type: "public_metasearch_node",
         accessMode: "anonymous_public_http",
         requiresApiKey: false,
-        run: ({ query, timeRange, signal }) => queryInstance(fetchImpl, base, query, timeoutMs, timeRange, signal),
+        run: ({ query, timeRange, signal }) => queryInstance(fetchImpl, base, query, timeRange, signal),
       };
     }),
     {
@@ -326,7 +326,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
       type: "direct_public_search_page",
       accessMode: "anonymous_public_http",
       requiresApiKey: false,
-      run: ({ query, timeRange, signal }) => queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange, signal),
+      run: ({ query, timeRange, signal }) => queryDuckDuckGoHtml(fetchImpl, query, timeRange, signal),
     },
   ];
 }
@@ -488,6 +488,7 @@ function initialAdapterHealth() {
 }
 
 async function runSourceAdapter(adapter, context, timeoutMs) {
+  throwIfSearchAborted(context.signal);
   const controller = new AbortController();
   const parentSignal = context.signal;
   const timeoutError = makeError("search_adapter_timeout", "A registered public source adapter exceeded its bounded request timeout.");
@@ -606,7 +607,8 @@ export function createFreeWebSearchService(options = {}) {
     if (typeof rawQuery !== "string") throw makeError("invalid_query", "Enter a search query.", 400);
     const requestSignal = searchOptions?.signal;
     if (requestSignal && (typeof requestSignal.addEventListener !== "function"
-      || typeof requestSignal.removeEventListener !== "function")) {
+      || typeof requestSignal.removeEventListener !== "function"
+      || typeof requestSignal.aborted !== "boolean")) {
       throw makeError("invalid_signal", "The public search cancellation signal is invalid.", 400);
     }
     throwIfSearchAborted(requestSignal);
@@ -689,7 +691,7 @@ export function createFreeWebSearchService(options = {}) {
           type: "public_rss_feed",
           accessMode: "anonymous_public_http",
           requiresApiKey: false,
-          run: ({ signal }) => queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange, signal),
+          run: ({ signal }) => queryGoogleNewsRss(fetchImpl, query, timeRange, signal),
         };
         const results = await runSourceAdapter(rssAdapter, attemptContext, timeoutMs);
         const sourceName = "Google News RSS (news-only fallback)";
