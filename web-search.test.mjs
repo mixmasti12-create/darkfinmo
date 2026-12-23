@@ -482,6 +482,29 @@ test("adapter timeout is bounded and reflected in process-local health", async (
 });
 
 
+test("public search adapter deadlines abort in-flight upstream HTTP fetches", async () => {
+  const upstreamSignals = [];
+  let upstreamAbortCount = 0;
+  const service = createFreeWebSearchService({
+    timeoutMs: 30,
+    instances: ["https://search.example.test"],
+    fetchImpl: async (_rawUrl, options) => new Promise((_resolve, reject) => {
+      const signal = options.signal;
+      upstreamSignals.push(signal);
+      signal.addEventListener("abort", () => {
+        upstreamAbortCount += 1;
+        reject(signal.reason);
+      }, { once: true });
+    }),
+  });
+
+  await assert.rejects(service.search("bounded upstream timeout"), (error) => error.code === "search_unavailable");
+  assert.equal(upstreamSignals.length, 3, "both HTML adapters and the news-only RSS fallback should be attempted");
+  assert.equal(upstreamSignals.every((signal) => signal.aborted), true);
+  assert.equal(upstreamAbortCount, 3, "every timed-out upstream fetch must receive an abort signal");
+});
+
+
 test("aborting a public search request aborts upstream HTTP fetches and skips the RSS fallback", async () => {
   const controller = new AbortController();
   const upstreamSignals = [];
