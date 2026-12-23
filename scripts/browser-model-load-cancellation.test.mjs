@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { raceBrowserModelLoadWithAbort } from "../src/browser-model-load-cancellation.mjs";
 import { BrowserModelKernel, DEFAULT_SHARED_BROWSER_MODEL_ID } from "../src/browser-model-kernel.ts";
 
@@ -123,7 +124,11 @@ test("owner cancellation disposes the real browser model kernel worker and clear
     assert.equal(kernel.getStatus().loading, true);
 
     assert.equal(kernel.cancelLoad("Browser model loading was cancelled by the owner test."), true);
-    await assert.rejects(loading, /cancelled by the owner test/);
+    await assert.rejects(loading, (error) => {
+      assert.equal(error.name, "AbortError", "owner cancellation must have a distinct non-error UI disposition");
+      assert.match(error.message, /cancelled by the owner test/);
+      return true;
+    });
 
     assert.equal(worker.terminated, true, "cancelling must terminate the actual worker, not only reject the UI wait");
     assert.equal(kernel.getStatus().loading, false);
@@ -234,4 +239,17 @@ test("cancelling an inference request queued behind another task does not stop t
   } finally {
     await kernel.unload().catch(() => undefined);
   }
+});
+
+
+test("Mission Control presents owner model-load cancellation as a neutral stopped state", async () => {
+  const missionControl = await readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8");
+  const start = missionControl.indexOf("const loadSharedBrowserModel = useCallback");
+  const end = missionControl.indexOf("const testSharedBrowserModel = useCallback", start);
+  assert.ok(start >= 0 && end > start, "the shared model load handler must remain available");
+  const handler = missionControl.slice(start, end);
+  assert.match(handler, /caught instanceof Error && caught\.name === "AbortError"/);
+  assert.match(handler, /setError\("")/, "owner cancellation must clear the error banner");
+  assert.match(handler, /Browser model loading stopped/);
+  assert.match(handler, /setError\(errorMessage\(caught\)\)/, "non-cancellation failures must remain visible");
 });
