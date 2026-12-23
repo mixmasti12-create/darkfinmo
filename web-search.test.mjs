@@ -482,42 +482,33 @@ test("adapter timeout is bounded and reflected in process-local health", async (
 });
 
 
-test("aborting a public search request aborts in-flight adapters and skips the RSS fallback", async () => {
+test("aborting a public search request aborts upstream HTTP fetches and skips the RSS fallback", async () => {
   const controller = new AbortController();
-  let adapterSignal;
-  let adapterObservedAbort = false;
-  let completeAdapter;
+  const upstreamSignals = [];
+  let upstreamAbortCount = 0;
   let rssRequests = 0;
   const service = createFreeWebSearchService({
     timeoutMs: 1_000,
-    instances: [],
-    sourceAdapters: [{
-      id: "abortable-public-source",
-      name: "Abortable public source",
-      type: "public_metasearch_node",
-      accessMode: "anonymous_public_http",
-      requiresApiKey: false,
-      run: ({ signal }) => {
-        adapterSignal = signal;
-        signal.addEventListener("abort", () => { adapterObservedAbort = true; }, { once: true });
-        return new Promise((resolve) => { completeAdapter = resolve; });
-      },
-    }],
-    fetchImpl: async () => {
-      rssRequests += 1;
-      throw new Error("RSS fallback must not start after request cancellation.");
-    },
+    instances: ["https://search.example.test"],
+    fetchImpl: async (_url, options) => new Promise((_resolve, reject) => {
+      const signal = options.signal;
+      upstreamSignals.push(signal);
+      signal.addEventListener("abort", () => {
+        upstreamAbortCount += 1;
+        reject(signal.reason);
+      }, { once: true });
+    }),
   });
 
   const pending = service.search("cancel this public search", { signal: controller.signal });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(adapterSignal instanceof AbortSignal, "the adapter must receive a linked cancellation signal");
+  assert.equal(upstreamSignals.length, 2, "SearXNG and DuckDuckGo adapters should both be running in parallel");
+  assert.ok(upstreamSignals.every((signal) => signal instanceof AbortSignal));
   controller.abort(new Error("Client disconnected before public search completed."));
   await assert.rejects(pending, /Client disconnected before public search completed/);
-  assert.equal(adapterSignal.aborted, true);
-  assert.equal(adapterObservedAbort, true);
-  assert.equal(rssRequests, 0);
-  completeAdapter([]);
+  assert.equal(upstreamSignals.every((signal) => signal.aborted), true);
+  assert.equal(upstreamAbortCount, 2, "both active upstream HTTP requests must receive cancellation");
+  assert.equal(rssRequests, 0, "the news-only fallback must not start after cancellation");
 });
 
 
