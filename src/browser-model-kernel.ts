@@ -363,6 +363,7 @@ export class BrowserModelKernel {
       ? reason.trim().slice(0, 500)
       : "Browser model loading was cancelled by the owner.";
     const error = new Error(message);
+    error.name = "AbortError";
     controller.abort(error);
 
     const client = this.loadingWorkerClient;
