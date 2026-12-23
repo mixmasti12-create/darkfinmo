@@ -1153,9 +1153,22 @@ export function createDarkFinmoServer(options = {}) {
       }
       if (req.method === 'POST' && path === '/api/v1/research/page') {
         const body = await readJson(req);
+        const pageController = new AbortController();
+        const abortPageIfDisconnected = () => {
+          if (!res.writableEnded && !pageController.signal.aborted) {
+            pageController.abort(new Error('Public page-recovery client disconnected.'));
+          }
+        };
+        req.once('aborted', abortPageIfDisconnected);
+        res.once('close', abortPageIfDisconnected);
+        if (req.aborted || res.destroyed) abortPageIfDisconnected();
         try {
-          sendJson(res, 200, await researchPage.retrieve(body.url));
+          const page = await researchPage.retrieve(body.url, { signal: pageController.signal });
+          if (!pageController.signal.aborted && !res.destroyed && !res.writableEnded) {
+            sendJson(res, 200, page);
+          }
         } catch (error) {
+          if (pageController.signal.aborted) return;
           const known = new Set([
             'invalid_page_url', 'unsafe_page_url', 'unsafe_page_destination', 'page_host_unavailable',
             'page_fetch_failed', 'page_timeout', 'page_too_large', 'page_rate_limited',
@@ -1172,6 +1185,9 @@ export function createDarkFinmoServer(options = {}) {
             return;
           }
           throw error;
+        } finally {
+          req.removeListener('aborted', abortPageIfDisconnected);
+          res.removeListener('close', abortPageIfDisconnected);
         }
         return;
       }
