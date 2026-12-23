@@ -22,6 +22,42 @@ const articleHtml = [
   "</main></body></html>"
 ].join("");
 
+test("cancelling page recovery aborts upstream fetch and does not cache partial work", async () => {
+  const controller = new AbortController();
+  let requestSignal;
+  let requestCalls = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    timeoutMs: 1_000,
+    requestImpl: async (_url, _address, options) => {
+      requestCalls += 1;
+      if (requestCalls === 1) {
+        requestSignal = options.signal;
+        return new Promise((_resolve, reject) => {
+          requestSignal.addEventListener("abort", () => reject(requestSignal.reason), { once: true });
+        });
+      }
+      return {
+        statusCode: 200,
+        contentType: "text/html",
+        headers: { "content-type": "text/html" },
+        body: articleHtml,
+      };
+    },
+  });
+
+  const pending = service.retrieve("https://publisher.example/article", { signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(requestSignal instanceof AbortSignal, "the pinned HTTPS reader must receive a request-scoped signal");
+  controller.abort(new Error("Page recovery was stopped by the owner."));
+  await assert.rejects(pending, /Page recovery was stopped by the owner/);
+  assert.equal(requestSignal.aborted, true);
+
+  const recovered = await service.retrieve("https://publisher.example/article");
+  assert.equal(requestCalls, 2, "cancelled content must not enter the page cache");
+  assert.equal(recovered.status, "extracted_unverified_public_page");
+});
+
 test("extracts page title, description, date, headings and readable text while removing page chrome", () => {
   const result = extractReadablePage(articleHtml, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
   assert.equal(result.title, "Public research article");
