@@ -490,11 +490,13 @@ test("aborting a public search request aborts upstream HTTP fetches and skips th
   const service = createFreeWebSearchService({
     timeoutMs: 1_000,
     instances: ["https://search.example.test"],
-    fetchImpl: async (_url, options) => new Promise((_resolve, reject) => {
+    fetchImpl: async (rawUrl, options) => new Promise((_resolve, reject) => {
+      const url = new URL(rawUrl);
       const signal = options.signal;
-      upstreamSignals.push(signal);
+      if (url.hostname === "news.google.com") rssRequests += 1;
+      else upstreamSignals.push(signal);
       signal.addEventListener("abort", () => {
-        upstreamAbortCount += 1;
+        if (url.hostname !== "news.google.com") upstreamAbortCount += 1;
         reject(signal.reason);
       }, { once: true });
     }),
