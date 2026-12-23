@@ -1097,6 +1097,7 @@ export function createDarkFinmoServer(options = {}) {
         };
         req.once('aborted', abortSearchIfDisconnected);
         res.once('close', abortSearchIfDisconnected);
+        if (req.aborted || res.destroyed) abortSearchIfDisconnected();
         try {
           const result = await webSearch.search(query, { timeRange, signal: searchController.signal });
           if (!searchController.signal.aborted && !res.destroyed && !res.writableEnded) {
