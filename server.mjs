@@ -1097,7 +1097,8 @@ export function createDarkFinmoServer(options = {}) {
         };
         req.once('aborted', abortSearchIfDisconnected);
         res.once('close', abortSearchIfDisconnected);
-        if (req.aborted || res.destroyed) abortSearchIfDisconnected();
+        req.socket.once('close', abortSearchIfDisconnected);
+        if (req.aborted || res.destroyed || req.socket.destroyed) abortSearchIfDisconnected();
         try {
           const result = await webSearch.search(query, { timeRange, signal: searchController.signal });
           if (!searchController.signal.aborted && !res.destroyed && !res.writableEnded) {
@@ -1119,6 +1120,7 @@ export function createDarkFinmoServer(options = {}) {
         } finally {
           req.removeListener('aborted', abortSearchIfDisconnected);
           res.removeListener('close', abortSearchIfDisconnected);
+          req.socket.removeListener('close', abortSearchIfDisconnected);
         }
         return;
       }
@@ -1161,7 +1163,8 @@ export function createDarkFinmoServer(options = {}) {
         };
         req.once('aborted', abortPageIfDisconnected);
         res.once('close', abortPageIfDisconnected);
-        if (req.aborted || res.destroyed) abortPageIfDisconnected();
+        req.socket.once('close', abortPageIfDisconnected);
+        if (req.aborted || res.destroyed || req.socket.destroyed) abortPageIfDisconnected();
         try {
           const page = await researchPage.retrieve(body.url, { signal: pageController.signal });
           if (!pageController.signal.aborted && !res.destroyed && !res.writableEnded) {
@@ -1188,6 +1191,7 @@ export function createDarkFinmoServer(options = {}) {
         } finally {
           req.removeListener('aborted', abortPageIfDisconnected);
           res.removeListener('close', abortPageIfDisconnected);
+          req.socket.removeListener('close', abortPageIfDisconnected);
         }
         return;
       }
