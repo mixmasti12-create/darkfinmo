@@ -535,13 +535,14 @@ test('free web search route aborts upstream work when the browser disconnects', 
   let markSearchStarted;
   const searchStarted = new Promise((resolve) => { markSearchStarted = resolve; });
   let receivedSignal;
-  let upstreamAborted = false;
+  let markUpstreamAborted;
+  const upstreamAbort = new Promise((resolve) => { markUpstreamAborted = resolve; });
   const webSearch = {
     status: () => ({ status: 'test' }),
     search: (_query, options) => new Promise((_resolve, reject) => {
       receivedSignal = options.signal;
       receivedSignal.addEventListener('abort', () => {
-        upstreamAborted = true;
+        markUpstreamAborted();
         reject(receivedSignal.reason);
       }, { once: true });
       markSearchStarted();
@@ -565,8 +566,11 @@ test('free web search route aborts upstream work when the browser disconnects', 
     assert.ok(receivedSignal instanceof AbortSignal, 'the route must supply an AbortSignal to the search service');
     controller.abort();
     await request;
-    assert.equal(upstreamAborted, true, 'disconnecting the browser must abort the server search signal');
-    assert.equal(receivedSignal.aborted, true);
+    await Promise.race([
+      upstreamAbort,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('server did not abort the upstream operation after client disconnect')), 1_000)),
+    ]);
+    assert.equal(receivedSignal.aborted, true, 'disconnecting the browser must abort the server search signal');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
@@ -576,13 +580,14 @@ test('public page route aborts upstream recovery when the browser disconnects', 
   let markRecoveryStarted;
   const recoveryStarted = new Promise((resolve) => { markRecoveryStarted = resolve; });
   let receivedSignal;
-  let upstreamAborted = false;
+  let markUpstreamAborted;
+  const upstreamAbort = new Promise((resolve) => { markUpstreamAborted = resolve; });
   const researchPage = {
     status: () => ({ mode: 'test' }),
     retrieve: (_url, options) => new Promise((_resolve, reject) => {
       receivedSignal = options.signal;
       receivedSignal.addEventListener('abort', () => {
-        upstreamAborted = true;
+        markUpstreamAborted();
         reject(receivedSignal.reason);
       }, { once: true });
       markRecoveryStarted();
@@ -609,8 +614,11 @@ test('public page route aborts upstream recovery when the browser disconnects', 
     assert.ok(receivedSignal instanceof AbortSignal, 'the route must forward an AbortSignal to page recovery');
     controller.abort();
     await request;
-    assert.equal(upstreamAborted, true, 'disconnecting the browser must abort page retrieval');
-    assert.equal(receivedSignal.aborted, true);
+    await Promise.race([
+      upstreamAbort,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('server did not abort page recovery after client disconnect')), 1_000)),
+    ]);
+    assert.equal(receivedSignal.aborted, true, 'disconnecting the browser must abort page retrieval');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
