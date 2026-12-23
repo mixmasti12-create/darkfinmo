@@ -16,6 +16,13 @@ function makeError(code, message, statusCode = 503) {
   error.statusCode = statusCode;
   return error;
 }
+function throwIfPageAborted(signal) {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  throw reason instanceof Error
+    ? reason
+    : makeError("page_cancelled", "The public page recovery was cancelled by the requester.");
+}
 
 function ipv4Number(address) {
   const parts = address.split(".");
@@ -219,13 +226,24 @@ export function extractReadablePage(html, sourceUrl, retrievedAt = new Date().to
 async function requestPinnedHttps(url, address, options = {}) {
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
   const maxBytes = options.maxBytes || MAX_PAGE_BYTES;
+  const signal = options.signal;
+  throwIfPageAborted(signal);
   return new Promise((resolve, reject) => {
     let settled = false;
     let request;
+    let abortListener;
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
+      if (abortListener) signal.removeEventListener("abort", abortListener);
       fn(value);
+    };
+    const abortRequest = () => {
+      const reason = signal?.reason instanceof Error
+        ? signal.reason
+        : makeError("page_cancelled", "The public page recovery was cancelled by the requester.");
+      if (request && !request.destroyed) request.destroy(reason);
+      finish(reject, reason);
     };
     try {
       request = httpsRequest(url, {
@@ -292,7 +310,12 @@ async function requestPinnedHttps(url, address, options = {}) {
         request.destroy(makeError("page_timeout", "The source page took too long to respond."));
       });
       request.on("error", (error) => finish(reject, error));
-      request.end();
+      if (signal) {
+        abortListener = abortRequest;
+        signal.addEventListener("abort", abortListener, { once: true });
+        if (signal.aborted) abortRequest();
+      }
+      if (!settled) request.end();
     } catch (error) {
       finish(reject, error);
     }
@@ -335,12 +358,20 @@ export function createResearchPageService(options = {}) {
     };
   }
 
-  async function retrieve(rawUrl) {
+  async function retrieve(rawUrl, retrieveOptions = {}) {
+    const requestSignal = retrieveOptions?.signal;
+    if (requestSignal && (typeof requestSignal.addEventListener !== "function"
+      || typeof requestSignal.removeEventListener !== "function"
+      || typeof requestSignal.aborted !== "boolean")) {
+      throw makeError("invalid_signal", "The public page-recovery cancellation signal is invalid.", 400);
+    }
+    throwIfPageAborted(requestSignal);
     let currentUrl = validatePageUrl(rawUrl);
     const cacheKey = currentUrl.toString();
     const currentMs = now();
     const cached = cache.get(cacheKey);
     if (cached && currentMs - cached.cachedAt < cacheTtlMs) {
+      throwIfPageAborted(requestSignal);
       return { ...cached.value, cache: { hit: true, ageSeconds: Math.floor((currentMs - cached.cachedAt) / 1000) } };
     }
     if (currentMs - windowStartedAt >= 60_000 || currentMs < windowStartedAt) {
@@ -357,10 +388,18 @@ export function createResearchPageService(options = {}) {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       if (visited.has(currentUrl.toString())) throw makeError("page_redirect_loop", "The source page returned a redirect loop.");
       visited.add(currentUrl.toString());
-      const address = await resolvePublicAddress(currentUrl.hostname);
+      let address;
       try {
-        response = await requestImpl(currentUrl, address, { timeoutMs, maxBytes: MAX_PAGE_BYTES });
+        address = await resolvePublicAddress(currentUrl.hostname);
       } catch (error) {
+        throwIfPageAborted(requestSignal);
+        throw error;
+      }
+      throwIfPageAborted(requestSignal);
+      try {
+        response = await requestImpl(currentUrl, address, { timeoutMs, maxBytes: MAX_PAGE_BYTES, signal: requestSignal });
+      } catch (error) {
+        throwIfPageAborted(requestSignal);
         if (error?.code === "page_too_large" || error?.code === "page_timeout") throw error;
         throw makeError("page_fetch_failed", "The public page could not be downloaded from this server.");
       }
@@ -373,6 +412,7 @@ export function createResearchPageService(options = {}) {
       }
       break;
     }
+    throwIfPageAborted(requestSignal);
     if (!response || response.statusCode !== 200) {
       if (response?.statusCode === 415) throw makeError("unsupported_page_type", "Only public HTML and plain-text pages can be imported.", 415);
       throw makeError("page_fetch_failed", "The public page returned an unavailable response. Sign-in and paywall pages are not bypassed.");
@@ -381,6 +421,7 @@ export function createResearchPageService(options = {}) {
     if (!(responseContentType.includes("text/html") || responseContentType.includes("application/xhtml+xml") || responseContentType.startsWith("text/plain"))) {
       throw makeError("unsupported_page_type", "Only public HTML and plain-text pages can be imported.", 415);
     }
+    throwIfPageAborted(requestSignal);
     const retrievedAt = new Date(now()).toISOString();
     const page = extractReadablePage(response.body, currentUrl.toString(), retrievedAt);
     page.sourceUrl = cacheKey;
@@ -388,6 +429,7 @@ export function createResearchPageService(options = {}) {
     page.canonicalUrl = page.canonicalUrl || currentUrl.toString();
     page.contentType = response.contentType || "text/html";
     const value = { ...page, cache: { hit: false, ageSeconds: 0 } };
+    throwIfPageAborted(requestSignal);
     cache.set(cacheKey, { cachedAt: now(), value });
     if (cache.size > 50) cache.delete(cache.keys().next().value);
     return value;
