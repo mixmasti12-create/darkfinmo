@@ -482,6 +482,45 @@ test("adapter timeout is bounded and reflected in process-local health", async (
 });
 
 
+test("aborting a public search request aborts in-flight adapters and skips the RSS fallback", async () => {
+  const controller = new AbortController();
+  let adapterSignal;
+  let adapterObservedAbort = false;
+  let completeAdapter;
+  let rssRequests = 0;
+  const service = createFreeWebSearchService({
+    timeoutMs: 1_000,
+    instances: [],
+    sourceAdapters: [{
+      id: "abortable-public-source",
+      name: "Abortable public source",
+      type: "public_metasearch_node",
+      accessMode: "anonymous_public_http",
+      requiresApiKey: false,
+      run: ({ signal }) => {
+        adapterSignal = signal;
+        signal.addEventListener("abort", () => { adapterObservedAbort = true; }, { once: true });
+        return new Promise((resolve) => { completeAdapter = resolve; });
+      },
+    }],
+    fetchImpl: async () => {
+      rssRequests += 1;
+      throw new Error("RSS fallback must not start after request cancellation.");
+    },
+  });
+
+  const pending = service.search("cancel this public search", { signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(adapterSignal instanceof AbortSignal, "the adapter must receive a linked cancellation signal");
+  controller.abort(new Error("Client disconnected before public search completed."));
+  await assert.rejects(pending, /Client disconnected before public search completed/);
+  assert.equal(adapterSignal.aborted, true);
+  assert.equal(adapterObservedAbort, true);
+  assert.equal(rssRequests, 0);
+  completeAdapter([]);
+});
+
+
 test("DuckDuckGo HTML fallback enforces the upstream response cap before reading oversized bodies", async () => {
   let duckDuckGoBodyRead = false;
   let duckDuckGoBodyCancelled = false;
