@@ -383,7 +383,7 @@ export class BrowserModelKernel {
         agentOsCalls: this.status.agentOsCalls,
         lastInferenceAt: this.status.lastInferenceAt,
         message: "Browser model loading cancelled. Reload it from Model Centre when ready.",
-        lastError: message,
+        lastError: null,
       });
     }
     return true;
