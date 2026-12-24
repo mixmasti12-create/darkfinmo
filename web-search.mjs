@@ -21,6 +21,13 @@ function makeError(code, message, statusCode = 503) {
   error.statusCode = statusCode;
   return error;
 }
+function throwIfSearchAborted(signal) {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  throw reason instanceof Error
+    ? reason
+    : makeError("search_cancelled", "The public web search was cancelled by the requester.");
+}
 function cleanText(value, max = 900) {
   return String(value ?? "")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -149,16 +156,11 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   }
   return results;
 }
-async function fetchWithTimeout(fetchImpl, url, timeoutMs) {
-  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
-  return fetchImpl(url, {
-    method: "GET",
-    headers: {
-      accept: "text/html,application/xhtml+xml;q=0.9",
-      "user-agent": "DarkFinmoFreeHtmlSearch/1.0 (+https://darkfinmo-preview.onrender.com)"
-    },
-    ...(signal ? { signal } : {})
-  });
+async function fetchWithSignal(fetchImpl, url, signal, headers = {
+  accept: "text/html,application/xhtml+xml;q=0.9",
+  "user-agent": "DarkFinmoFreeHtmlSearch/1.0 (+https://darkfinmo-preview.onrender.com)",
+}) {
+  return fetchImpl(url, { method: "GET", headers, signal });
 }
 function normalizeTimeRange(raw) {
   if (raw === undefined || raw === null || raw === "") return "";
@@ -167,25 +169,31 @@ function normalizeTimeRange(raw) {
   }
   return raw;
 }
-async function queryInstance(fetchImpl, base, query, timeoutMs, timeRange = "") {
+async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   const htmlUrl = new URL("/search", base);
   htmlUrl.searchParams.set("q", query);
   htmlUrl.searchParams.set("language", "en-US");
   htmlUrl.searchParams.set("safesearch", "1");
   if (timeRange) htmlUrl.searchParams.set("time_range", timeRange);
   let response;
-  try { response = await fetchWithTimeout(fetchImpl, htmlUrl.toString(), timeoutMs); }
-  catch { throw makeError("search_node_unavailable", "A free HTML search page could not be reached."); }
+  try { response = await fetchWithSignal(fetchImpl, htmlUrl.toString(), signal); }
+  catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "A free HTML search page could not be reached.");
+  }
   if (!response?.ok) throw makeError("search_node_unavailable", "A free HTML search page did not return results.");
   const contentType = response.headers?.get?.("content-type") || "";
   if (!contentType.includes("html")) throw makeError("search_node_unavailable", "The search page returned an unsupported format.");
   let html = "";
-  try { html = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Free HTML search response exceeded the 1 MB collection limit."); } catch {}
+  try { html = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Free HTML search response exceeded the 1 MB collection limit."); }
+  catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+  }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
   if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
   return results;
 }
-async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "") {
+async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/html/", "https://html.duckduckgo.com");
   url.searchParams.set("q", query);
   url.searchParams.set("kl", "us-en");
@@ -195,8 +203,11 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "") 
     url.searchParams.set("df", days);
   }
   let response;
-  try { response = await fetchWithTimeout(fetchImpl, url.toString(), timeoutMs); }
-  catch { throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page could not be reached."); }
+  try { response = await fetchWithSignal(fetchImpl, url.toString(), signal); }
+  catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page could not be reached.");
+  }
   if (!response?.ok) throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page did not return results.");
   const contentType = response.headers?.get?.("content-type") || "";
   if (!contentType.includes("html")) throw makeError("search_node_unavailable", "DuckDuckGo returned an unsupported format.");
@@ -207,7 +218,8 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "") 
       MAX_UPSTREAM_RESPONSE_BYTES,
       "DuckDuckGo HTML search response exceeded the 1 MB collection limit.",
     );
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
     throw makeError("search_node_unavailable", "DuckDuckGo's public HTML response was unavailable or exceeded the collection limit.");
   }
   const results = parseHtmlResults(html, "DuckDuckGo HTML");
@@ -258,30 +270,31 @@ function parseGoogleNewsRss(xml) {
   }
   return results;
 }
-async function queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange = "") {
+async function queryGoogleNewsRss(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/rss/search", "https://news.google.com");
   const rangeTerm = timeRange === "day" ? " when:1d" : timeRange === "month" ? " when:1m" : timeRange === "year" ? " when:1y" : "";
   url.searchParams.set("q", query + rangeTerm);
   url.searchParams.set("hl", "en-IN");
   url.searchParams.set("gl", "IN");
   url.searchParams.set("ceid", "IN:en");
-  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
   let response;
   try {
-    response = await fetchImpl(url.toString(), {
-      method: "GET",
-      headers: {
-        accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",
-        "user-agent": "DarkFinmoPublicNewsFeed/1.0 (+https://darkfinmo-preview.onrender.com)"
-      },
-      ...(signal ? { signal } : {})
+    response = await fetchWithSignal(fetchImpl, url.toString(), signal, {
+      accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",
+      "user-agent": "DarkFinmoPublicNewsFeed/1.0 (+https://darkfinmo-preview.onrender.com)",
     });
-  } catch { throw makeError("search_node_unavailable", "Google News public RSS could not be reached."); }
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "Google News public RSS could not be reached.");
+  }
   if (!response?.ok) throw makeError("search_node_unavailable", "Google News public RSS did not return results.");
   const contentType = response.headers?.get?.("content-type") || "";
   if (!/(xml|rss)/i.test(contentType)) throw makeError("search_node_unavailable", "Google News returned an unsupported feed format.");
   let xml = "";
-  try { xml = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Google News RSS exceeded the 1 MB collection limit."); } catch {}
+  try { xml = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Google News RSS exceeded the 1 MB collection limit."); }
+  catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+  }
   if (xml.length > 1_000_000) throw makeError("search_node_unavailable", "Google News RSS exceeded the collection size limit.");
   const results = parseGoogleNewsRss(xml);
   if (!results.length) throw makeError("search_node_no_results", "Google News RSS returned no parseable news items.");
@@ -304,7 +317,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
         type: "public_metasearch_node",
         accessMode: "anonymous_public_http",
         requiresApiKey: false,
-        run: ({ query, timeRange }) => queryInstance(fetchImpl, base, query, timeoutMs, timeRange),
+        run: ({ query, timeRange, signal }) => queryInstance(fetchImpl, base, query, timeRange, signal),
       };
     }),
     {
@@ -313,7 +326,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
       type: "direct_public_search_page",
       accessMode: "anonymous_public_http",
       requiresApiKey: false,
-      run: ({ query, timeRange }) => queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange),
+      run: ({ query, timeRange, signal }) => queryDuckDuckGoHtml(fetchImpl, query, timeRange, signal),
     },
   ];
 }
@@ -475,20 +488,40 @@ function initialAdapterHealth() {
 }
 
 async function runSourceAdapter(adapter, context, timeoutMs) {
-  let timer;
+  throwIfSearchAborted(context.signal);
+  const controller = new AbortController();
+  const parentSignal = context.signal;
   const timeoutError = makeError("search_adapter_timeout", "A registered public source adapter exceeded its bounded request timeout.");
-  const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(timeoutError), timeoutMs);
-  });
+  let timer;
+  let rejectAbort;
+  const abortPromise = new Promise((_, reject) => { rejectAbort = reject; });
+  const rejectForAbort = () => rejectAbort(
+    controller.signal.reason instanceof Error ? controller.signal.reason : timeoutError,
+  );
+  controller.signal.addEventListener("abort", rejectForAbort, { once: true });
+  const abortFromParent = () => {
+    const reason = parentSignal?.reason;
+    controller.abort(reason instanceof Error ? reason : new Error("The public search request was cancelled."));
+  };
+  if (parentSignal?.aborted) abortFromParent();
+  else parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  timer = setTimeout(() => controller.abort(timeoutError), timeoutMs);
+
   try {
-    const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
+    throwIfSearchAborted(controller.signal);
     const output = await Promise.race([
-      Promise.resolve().then(() => adapter.run({ ...context, signal })),
-      timeoutPromise,
+      Promise.resolve().then(() => {
+        throwIfSearchAborted(controller.signal);
+        return adapter.run({ ...context, signal: controller.signal });
+      }),
+      abortPromise,
     ]);
+    throwIfSearchAborted(controller.signal);
     return normalizeAdapterResults(output, adapter);
   } finally {
     clearTimeout(timer);
+    parentSignal?.removeEventListener("abort", abortFromParent);
+    controller.signal.removeEventListener("abort", rejectForAbort);
   }
 }
 
@@ -572,6 +605,13 @@ export function createFreeWebSearchService(options = {}) {
 
   async function search(rawQuery, searchOptions = {}) {
     if (typeof rawQuery !== "string") throw makeError("invalid_query", "Enter a search query.", 400);
+    const requestSignal = searchOptions?.signal;
+    if (requestSignal && (typeof requestSignal.addEventListener !== "function"
+      || typeof requestSignal.removeEventListener !== "function"
+      || typeof requestSignal.aborted !== "boolean")) {
+      throw makeError("invalid_signal", "The public search cancellation signal is invalid.", 400);
+    }
+    throwIfSearchAborted(requestSignal);
     const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
@@ -591,10 +631,11 @@ export function createFreeWebSearchService(options = {}) {
     }
     callsInWindow += 1;
 
-    const attemptContext = { query, timeRange, fetchImpl, timeoutMs, now };
+    const attemptContext = { query, timeRange, fetchImpl, timeoutMs, now, signal: requestSignal };
     const attemptTimes = new Map(adapters.map((adapter) => [adapter.id, new Date(now()).toISOString()]));
     const sourceOutcomes = await Promise.allSettled(adapters.map((adapter) =>
       runSourceAdapter(adapter, attemptContext, timeoutMs)));
+    throwIfSearchAborted(requestSignal);
     const searchSources = [];
     const mergedByUrl = new Map();
     for (const [index, outcome] of sourceOutcomes.entries()) {
@@ -644,7 +685,15 @@ export function createFreeWebSearchService(options = {}) {
     if (mergedByUrl.size === 0) {
       const fallbackAttemptAt = new Date(now()).toISOString();
       try {
-        const results = await queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange);
+        const rssAdapter = {
+          id: "google-news-rss",
+          name: "Google News RSS (news-only fallback)",
+          type: "public_rss_feed",
+          accessMode: "anonymous_public_http",
+          requiresApiKey: false,
+          run: ({ signal }) => queryGoogleNewsRss(fetchImpl, query, timeRange, signal),
+        };
+        const results = await runSourceAdapter(rssAdapter, attemptContext, timeoutMs);
         const sourceName = "Google News RSS (news-only fallback)";
         recordHealth("google-news-rss", results.length ? "ok" : "no_results", results.length, fallbackAttemptAt);
         searchSources.push({
@@ -668,6 +717,7 @@ export function createFreeWebSearchService(options = {}) {
         newsOnlyFallback = true;
         provider = "Free public RSS search";
       } catch (rssError) {
+        throwIfSearchAborted(requestSignal);
         const noNewsResults = rssError?.code === "search_node_no_results";
         recordHealth("google-news-rss", noNewsResults ? "no_results" : "unavailable", 0, fallbackAttemptAt);
         searchSources.push({
@@ -683,6 +733,7 @@ export function createFreeWebSearchService(options = {}) {
       }
     }
 
+    throwIfSearchAborted(requestSignal);
     const successfulSources = searchSources.filter((item) => item.status === "ok");
     const searchNode = successfulSources.map((item) => item.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
@@ -739,6 +790,7 @@ export function createFreeWebSearchService(options = {}) {
       warning: [relevanceWarning, sourceWarning].filter(Boolean).join(" "),
       cache: { hit: false, ageSeconds: 0 },
     };
+    throwIfSearchAborted(requestSignal);
     cache.set(key, { cachedAt: now(), value });
     if (cache.size > 100) cache.delete(cache.keys().next().value);
     return value;
