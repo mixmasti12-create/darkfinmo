@@ -1,3 +1,19 @@
+## Artifact-publisher side effect and containment — 24 December 2026
+
+A read-only review of PR #808's earlier draft branch uncovered that it was based directly on `main`, whose then-current CI workflow still ran the write-capable Agent OS artifact publisher for pull requests targeting `main`. This was not a Render deploy or a main-branch application merge, but the PR event did execute the publisher.
+
+Verified from GitHub Actions run [51624165578](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51624165578), job `159568847106`:
+- Publisher source commit: synthetic PR merge `73199ec6dda6c99d3484b7d26c92781817fd41b0`.
+- Generated bundle SHA-256: `b5cd2fece82cc3787fafbf4863d409f67c59cc23818c3c1b767e2808620f0fa7`.
+- Publisher force-updated `automation/agent-os-worker-build` from `7cab1651` to `cb582212` with a ZIP, digest and manifest whose `sourceCommit` is that synthetic merge SHA.
+- The resulting manifest and digest were read back from the artifact branch and match the workflow log.
+
+No main application commit, Render deployment, production database change, production worker activation or model-host change resulted. The branch is a shared generated build artifact, not the production service. It was **not rolled back** in this continuation: forcibly restoring a prior shared-artifact ref would be a second destructive state change and needs owner/release review. Preserve the recorded commit/digest for audit.
+
+**Containment:** PR #808's current head now carries the exact CI workflow correction from #798. Pull-request bundle validation is read-only and the publisher job is restricted to successful pushes to `main`. This deliberately mirrors #798's workflow change so #808 can safely validate; the duplicate workflow delta must be reconciled with #798 before merging either copy. New docs-head push/PR CI and CircleCI are required before further release handling.
+
+---
+
 ## Latest source-verified recovery checkpoint — 24 December 2026
 
 This snapshot supersedes older recovery and deployment summaries below.
