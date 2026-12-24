@@ -245,6 +245,11 @@ try {
     "Browser model loading stopped. No model was loaded; cached model files remain available.",
     { exact: true },
   ).waitFor({ state: "visible" });
+  const modelCentrePanel = page.locator(".mc-panel").filter({
+    has: page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }),
+  }).first();
+  assert.equal(await modelCentrePanel.locator(".mc-error").count(), 0,
+    "Expected owner cancellation must not remain visible in Model Centre's red error slot.");
   const cancelledModelWorker = await page.evaluate(() => ({
     count: window.__darkfinmoModelCancellationWorkers?.length ?? 0,
     terminated: window.__darkfinmoModelCancellationWorkers?.[0]?.terminated ?? false,
