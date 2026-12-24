@@ -1,4 +1,4 @@
-import { lookup as dnsLookup } from "node:dns/promises";
+import { Resolver as DnsResolver } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 
@@ -24,21 +24,43 @@ function throwIfPageAborted(signal) {
     : makeError("page_cancelled", "The public page recovery was cancelled by the requester.");
 }
 
-function awaitBoundedPageOperation(operation, signal, timeoutMs, timeoutMessage) {
+function awaitBoundedPageOperation(operationFactory, signal, timeoutMs, timeoutMessage) {
   throwIfPageAborted(signal);
-  const pending = Promise.resolve().then(operation);
+  let cancelOperation = null;
   let timeout;
   let abortListener;
+  const cancelPendingOperation = () => {
+    if (typeof cancelOperation !== "function") return;
+    const cancel = cancelOperation;
+    cancelOperation = null;
+    try { cancel(); } catch { /* A completed resolver may have nothing left to cancel. */ }
+  };
+  const pending = Promise.resolve().then(() => {
+    throwIfPageAborted(signal);
+    const operation = operationFactory();
+    if (operation && typeof operation === "object"
+      && operation.promise && typeof operation.cancel === "function") {
+      cancelOperation = operation.cancel;
+      return operation.promise;
+    }
+    return operation;
+  });
   const blockers = [
     new Promise((_resolve, reject) => {
-      timeout = setTimeout(() => reject(makeError("page_timeout", timeoutMessage)), timeoutMs);
+      timeout = setTimeout(() => {
+        cancelPendingOperation();
+        reject(makeError("page_timeout", timeoutMessage));
+      }, timeoutMs);
     }),
   ];
   if (signal) {
     blockers.push(new Promise((_resolve, reject) => {
-      abortListener = () => reject(signal.reason instanceof Error
-        ? signal.reason
-        : makeError("page_cancelled", "The public page recovery was cancelled by the requester."));
+      abortListener = () => {
+        cancelPendingOperation();
+        reject(signal.reason instanceof Error
+          ? signal.reason
+          : makeError("page_cancelled", "The public page recovery was cancelled by the requester."));
+      };
       signal.addEventListener("abort", abortListener, { once: true });
       if (signal.aborted) abortListener();
     }));
@@ -46,6 +68,7 @@ function awaitBoundedPageOperation(operation, signal, timeoutMs, timeoutMessage)
   return Promise.race([pending, ...blockers]).finally(() => {
     clearTimeout(timeout);
     if (abortListener) signal.removeEventListener("abort", abortListener);
+    cancelOperation = null;
   });
 }
 
@@ -348,7 +371,8 @@ async function requestPinnedHttps(url, address, options = {}) {
 }
 
 export function createResearchPageService(options = {}) {
-  const lookupAll = options.lookupAll || ((host) => dnsLookup(host, { all: true, verbatim: true }));
+  const lookupAll = options.lookupAll || null;
+  const createDnsResolver = options.createDnsResolver || (() => new DnsResolver());
   const requestImpl = options.requestImpl || requestPinnedHttps;
   const now = options.now || (() => Date.now());
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : TIMEOUT_MS;
@@ -361,7 +385,16 @@ export function createResearchPageService(options = {}) {
     let records;
     try {
       records = await awaitBoundedPageOperation(
-        () => lookupAll(host),
+        () => {
+          if (lookupAll) return lookupAll(host);
+          const resolver = createDnsResolver();
+          return {
+            promise: resolver.resolve4(host).then((addresses) =>
+              addresses.map((address) => ({ address, family: 4 })),
+            ),
+            cancel: () => resolver.cancel(),
+          };
+        },
         signal,
         timeoutMs,
         "The source website hostname lookup took too long.",
