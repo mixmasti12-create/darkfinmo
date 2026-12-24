@@ -1,3 +1,15 @@
+## PR #808 publisher containment verification — 24 December 2026
+
+The corrected `.github/workflows/ci.yml` on PR #808 was validated at head `63bf5ba05924e24dd2444308f4af70a5e037415c`:
+
+- Push DarkFinMo CI [51625339037](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51625339037) — full general pipeline passed. The Agent OS bundle validation/publisher jobs were skipped for a feature-branch push.
+- Pull-request DarkFinMo CI [51625347942](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51625347942) — full general pipeline passed; read-only `Bundle and validate isolated Agent OS Function package` completed successfully; its upload step was skipped; separate write-capable `Publish verified main Agent OS Function package` job was skipped.
+- CircleCI `ci/circleci: verify` — passed on the same head.
+
+This confirms the containment behavior: pull-request validation can build and test the Function package with read-only repository permission, but does not publish a bundle or force-update `automation/agent-os-worker-build`. The earlier PR-triggered artifact mutation remains recorded for audit and was not rolled back. There was no main application merge or Render deployment. PR #808 remains draft/unmerged pending independent review and reconciliation with #798's identical publisher-isolation change.
+
+---
+
 ## Artifact-publisher side effect and containment — 24 December 2026
 
 A read-only review of PR #808's earlier draft branch uncovered that it was based directly on `main`, whose then-current CI workflow still ran the write-capable Agent OS artifact publisher for pull requests targeting `main`. This was not a Render deploy or a main-branch application merge, but the PR event did execute the publisher.
