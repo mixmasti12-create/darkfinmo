@@ -135,7 +135,7 @@ test("owner cancellation disposes the real browser model kernel worker and clear
     assert.equal(kernel.getStatus().loaded, false);
     assert.equal(kernel.getStatus().modelAttestation, null);
     assert.match(kernel.getStatus().message, /loading cancelled/i);
-    assert.match(kernel.getStatus().lastError, /cancelled by the owner test/);
+    assert.equal(kernel.getStatus().lastError, null, "expected owner cancellation must not populate the Model Centre error field");
     assert.equal(kernel.cancelLoad(), false, "a completed cancellation cannot be applied twice");
   } finally {
     await kernel.unload().catch(() => undefined);
