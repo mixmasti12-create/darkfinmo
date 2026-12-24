@@ -15,6 +15,71 @@ page.setDefaultTimeout(20_000);
 const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.message));
 
+// Keep Agent OS and all other application workers real. Intercept only the
+// shared WebLLM model worker so this browser test can stop a pending load
+// without downloading model artifacts or requiring a physical GPU.
+await page.addInitScript(() => {
+  const NativeWorker = window.Worker;
+  const modelWorkers = [];
+  const workerMessages = [];
+  function WorkerForModelCancellation(url, options) {
+    if (!String(url).includes("browser-model-inference.worker")) {
+      return new NativeWorker(url, options);
+    }
+    const listeners = new Map();
+    const worker = {
+      url: String(url),
+      options,
+      postedMessages: [],
+      terminated: false,
+      addEventListener(type, listener) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(listener);
+        listeners.set(type, set);
+      },
+      removeEventListener(type, listener) {
+        listeners.get(type)?.delete(listener);
+      },
+      postMessage(message) {
+        this.postedMessages.push(message);
+        workerMessages.push(message);
+      },
+      terminate() {
+        this.terminated = true;
+      },
+    };
+    Object.setPrototypeOf(worker, NativeWorker.prototype);
+    modelWorkers.push(worker);
+    return worker;
+  }
+  WorkerForModelCancellation.prototype = NativeWorker.prototype;
+  Object.setPrototypeOf(WorkerForModelCancellation, NativeWorker);
+  Object.defineProperty(window, "Worker", {
+    configurable: true,
+    writable: true,
+    value: WorkerForModelCancellation,
+  });
+  Object.defineProperty(navigator, "gpu", {
+    configurable: true,
+    value: {
+      requestAdapter: async () => ({ features: new Set(["shader-f16"]) }),
+    },
+  });
+  Object.defineProperty(navigator, "deviceMemory", {
+    configurable: true,
+    value: 8,
+  });
+  Object.defineProperty(navigator, "storage", {
+    configurable: true,
+    value: {
+      estimate: async () => ({ quota: 100 * 1024 ** 3, usage: 0 }),
+      persist: async () => true,
+    },
+  });
+  Object.defineProperty(window, "__darkfinmoModelCancellationWorkers", { value: modelWorkers });
+  Object.defineProperty(window, "__darkfinmoModelCancellationMessages", { value: workerMessages });
+});
+
 async function assertNoHorizontalOverflow(width) {
   await page.setViewportSize({ width, height: 844 });
   await page.waitForTimeout(300);
@@ -157,6 +222,42 @@ try {
   );
   assert.equal(await page.getByRole("button", { name: "Download and load selected model", exact: true }).count(), 1,
     "Model loading remains an explicit user action.");
+
+  // The owner must explicitly consent, start the load, and be able to stop it.
+  // Only the shared WebLLM model worker is held; no model artifacts are fetched.
+  await page.getByText(/WebGPU available/).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Download and load selected model", exact: true }).click();
+  const modelDownloadConsent = page.getByRole("checkbox", {
+    name: /I authorize downloading the complete pinned artifact set/,
+  });
+  await modelDownloadConsent.waitFor({ state: "visible" });
+  await modelDownloadConsent.check();
+  await page.getByRole("button", { name: "Download and load selected model", exact: true }).click();
+  const stopModelLoad = page.getByRole("button", { name: "Stop model load", exact: true });
+  await stopModelLoad.waitFor({ state: "visible" });
+  await page.waitForFunction(() =>
+    window.__darkfinmoModelCancellationWorkers?.length === 1
+      && window.__darkfinmoModelCancellationMessages?.some((message) =>
+        message?.type === "darkfinmo-browser-model-load"),
+  );
+  await stopModelLoad.click();
+  await page.getByText(
+    "Browser model loading stopped. No model was loaded; cached model files remain available.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  const cancelledModelWorker = await page.evaluate(() => ({
+    count: window.__darkfinmoModelCancellationWorkers?.length ?? 0,
+    terminated: window.__darkfinmoModelCancellationWorkers?.[0]?.terminated ?? false,
+    sentLoadRequest: window.__darkfinmoModelCancellationMessages?.some((message) =>
+      message?.type === "darkfinmo-browser-model-load") ?? false,
+  }));
+  assert.equal(cancelledModelWorker.count, 1, "Only the shared model worker should be intercepted.");
+  assert.equal(cancelledModelWorker.sentLoadRequest, true, "The UI must reach the real kernel's model-load request.");
+  assert.equal(cancelledModelWorker.terminated, true, "Stop must terminate the pending shared model worker.");
+  assert.equal(await page.getByRole("button", { name: "Stop model load", exact: true }).count(), 0,
+    "The stop control must disappear after cancellation.");
+  assert.equal(await page.getByText(/The browser model worker stopped unexpectedly/i).count(), 0,
+    "Expected owner cancellation must not be rendered as a generic worker failure.");
 
   await page.getByRole("tab", { name: "Round Table", exact: true }).click();
   await page.getByRole("heading", { name: "Round Table Debate Engine", exact: true }).waitFor({ state: "visible" });
