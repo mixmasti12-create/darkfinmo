@@ -58,18 +58,27 @@ test("cancelling page recovery aborts upstream fetch and does not cache partial 
   assert.equal(recovered.status, "extracted_unverified_public_page");
 });
 
-test("cancelling during DNS resolution exits page recovery before starting HTTPS", async () => {
+test("cancelling during DNS resolution cancels the per-request resolver before HTTPS starts", async () => {
   const controller = new AbortController();
   let resolveLookupStarted;
+  let rejectLookup;
+  let cancelCalls = 0;
   const lookupStarted = new Promise((resolve) => { resolveLookupStarted = resolve; });
+  const resolver = {
+    resolve4() {
+      resolveLookupStarted();
+      return new Promise((_resolve, reject) => { rejectLookup = reject; });
+    },
+    cancel() {
+      cancelCalls += 1;
+      const error = new Error("DNS resolver cancelled.");
+      error.code = "ECANCELLED";
+      rejectLookup?.(error);
+    },
+  };
   let requestCalls = 0;
   const service = createResearchPageService({
-    lookupAll: () => {
-      resolveLookupStarted();
-      // Node's DNS lookup API does not accept AbortSignal; the service must
-      // stop awaiting it when the owner cancels rather than keep the route parked.
-      return new Promise(() => {});
-    },
+    createDnsResolver: () => resolver,
     timeoutMs: 1_000,
     requestImpl: async () => {
       requestCalls += 1;
@@ -81,13 +90,30 @@ test("cancelling during DNS resolution exits page recovery before starting HTTPS
   await lookupStarted;
   controller.abort(new Error("Page recovery was stopped during hostname resolution."));
   await assert.rejects(pending, /stopped during hostname resolution/i);
+  assert.equal(cancelCalls, 1, "the dedicated DNS resolver must receive cancel() on owner stop");
   assert.equal(requestCalls, 0, "cancelled DNS resolution must not proceed to the pinned HTTPS request");
 });
 
-test("hostname resolution is bounded by the configured page timeout", async () => {
+test("hostname resolution timeout cancels the per-request resolver", async () => {
+  let resolveLookupStarted;
+  let rejectLookup;
+  let cancelCalls = 0;
+  const lookupStarted = new Promise((resolve) => { resolveLookupStarted = resolve; });
+  const resolver = {
+    resolve4() {
+      resolveLookupStarted();
+      return new Promise((_resolve, reject) => { rejectLookup = reject; });
+    },
+    cancel() {
+      cancelCalls += 1;
+      const error = new Error("DNS resolver cancelled after timeout.");
+      error.code = "ECANCELLED";
+      rejectLookup?.(error);
+    },
+  };
   let requestCalls = 0;
   const service = createResearchPageService({
-    lookupAll: async () => new Promise(() => {}),
+    createDnsResolver: () => resolver,
     timeoutMs: 20,
     requestImpl: async () => {
       requestCalls += 1;
@@ -95,11 +121,42 @@ test("hostname resolution is bounded by the configured page timeout", async () =
     },
   });
 
+  const pending = service.retrieve("https://publisher.example/article");
+  await lookupStarted;
   await assert.rejects(
-    service.retrieve("https://publisher.example/article"),
+    pending,
     (error) => error?.code === "page_timeout" && /hostname lookup took too long/i.test(error.message),
   );
+  assert.equal(cancelCalls, 1, "the dedicated DNS resolver must receive cancel() on timeout");
   assert.equal(requestCalls, 0, "a timed-out DNS lookup must not proceed to HTTPS");
+});
+
+test("the default DNS resolver maps all returned IPv4 records into the SSRF checks", async () => {
+  let cancelCalls = 0;
+  let pinnedAddress;
+  const service = createResearchPageService({
+    createDnsResolver: () => ({
+      resolve4: async (host) => {
+        assert.equal(host, "publisher.example");
+        return ["93.184.216.34"];
+      },
+      cancel: () => { cancelCalls += 1; },
+    }),
+    requestImpl: async (_url, address) => {
+      pinnedAddress = address;
+      return {
+        statusCode: 200,
+        contentType: "text/html",
+        headers: { "content-type": "text/html" },
+        body: articleHtml,
+      };
+    },
+  });
+
+  const recovered = await service.retrieve("https://publisher.example/article");
+  assert.equal(pinnedAddress, "93.184.216.34");
+  assert.equal(recovered.status, "extracted_unverified_public_page");
+  assert.equal(cancelCalls, 0, "a successful DNS lookup must not be cancelled");
 });
 
 test("extracts page title, description, date, headings and readable text while removing page chrome", () => {
