@@ -1,3 +1,22 @@
+## Latest source-verified Entity Core acceptance state — 24 December 2026
+
+**Production:** GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render deployment `dep-dckru6s9v7es739ju7n0` remains live on that exact SHA. All PRs described below are branch-level work, not deployed capability.
+
+### Chat/research and shared model reliability
+
+- Public research is already covered by an actual Playwright browser test in #799: the owner sends a request in Entity Core chat; the assistant transcript receives the retrieval-only deliverable with source title, extracted unverified excerpt, search and page timestamps, evidence boundary and compact source link; Data Scout, Risk Auditor and Commander stages are checked; the task trace and conversation survive reload.
+- #809 adds owner stop controls for the Free Web Research screen and prevents late search/page responses from appearing after cancellation. Its exact-head push/PR CI, browser smoke and CircleCI passed.
+- #812 carries Stop from the browser into HTTP route cancellation, search-provider fetches, Google News RSS fallback and public page recovery. The page reader now cancels its per-request DNS Resolver on owner stop/timeout, destroys the pinned HTTPS request on abort, and refuses to cache cancelled work. Head `ca336236c6abcc63592ad6a0a7119d7a741a7855` passed complete push/PR CI including Playwright and CircleCI. Head `e05978909d8b6585310eff7ec84fc5e7862f532e` adds the integrated real HTTP-disconnect→page-service→DNS-resolver regression; exact-head push/PR runs were in progress at this checkpoint.
+- #800 provides shared browser model-load and inference cancellation. #811 ensures owner-cancelled model loads render as a neutral stop instead of a generic error while retaining error visibility for integrity/runtime failures. #811 exact-head push/PR CI and CircleCI passed on `49e9cbdc1e0606212f6d5d080d702cf2ce08b496`.
+
+### Operational employee and governance boundaries
+
+The six canonical permanent employee identities remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. This cancellation work does not alter employee permissions, private memory, autonomy level, model routing or owner authority. Independent review remains absent for the currently open PR queue; no merge or production commissioning is claimed.
+
+Backend Model Centre P11 and provider cutover P12 remain deferred until the complete existing P0–P10 roadmap is implemented, independently reviewed, production-verified and owner-accepted. Render remains the existing website/control plane. No model host, production DB, storage, worker, poller or recurring schedule was activated.
+
+---
+
 ## Live acceptance and commissioning state — 22 December 2026
 
 **GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** `darkfinmo-production` remains live on that exact SHA via deployment `dep-dckru6s9v7es739ju7n0`. This remains the only deployed application baseline.
