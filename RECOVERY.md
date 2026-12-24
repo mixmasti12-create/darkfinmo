@@ -1,3 +1,26 @@
+## Latest source-verified recovery checkpoint — 24 December 2026
+
+This snapshot supersedes older recovery and deployment summaries below.
+
+**Deployed baseline:** GitHub `main` is `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render `darkfinmo-production` remains live on that exact SHA through `dep-dckru6s9v7es739ju7n0`. The cancellation/search fixes below remain unmerged and undeployed.
+
+### Cancellation path and recovery behavior
+
+- #799 confirms that public research output is delivered in the originating Entity Core conversation with source title, excerpt, timestamps and an explicit unverified evidence boundary. Playwright also checks the saved trace and conversation after reload.
+- #809 supplies owner Stop controls for public search and page recovery; exact-head push/PR CI, browser smoke and CircleCI passed, including late-response suppression.
+- #812 extends cancellation across the server boundary. Browser disconnect aborts the HTTP route's request-scoped signal; search adapters and the news-only RSS fallback receive that signal; page recovery receives it as well. The HTTPS reader destroys its active request on abort and avoids caching cancelled work.
+- Page hostname lookup uses a per-request Node DNS Resolver. Stop and bounded timeout invoke `Resolver.cancel()`; the resolved IPv4 addresses are checked against the existing private/reserved ranges, and the chosen public address remains pinned to HTTPS. Service regressions cover cancellation, timeout, successful address validation and no HTTPS after DNS stop.
+- An integrated HTTP regression now exercises the actual chain from browser disconnect through the server route into the actual `createResearchPageService` resolver, asserting one resolver cancellation and zero HTTPS requests. It was added in head `e05978909d8b6585310eff7ec84fc5e7862f532e`; exact-head GitHub push/PR CI were running at checkpoint time. The previous head `ca336236c6abcc63592ad6a0a7119d7a741a7855` passed both complete GitHub pipelines, including Playwright, and CircleCI.
+
+### Recovery, deployment and governance boundaries
+
+- #812 is stacked on #809; #809 is stacked on #799. Do not rebase or merge dependents before their parent is independently reviewed and merged; rerun exact-head CI after each rebase.
+- #798–#812 had no submitted independent GitHub review at the latest check. Green CI is necessary but not sufficient.
+- No production deployment, migration, private object bucket binding, scheduler worker, poller, recurring timer, recovery execution, model-host change, paper/real-money trading or autonomy-level change occurred.
+- For an actual production incident, rely on the last verified main/Render deployment evidence and re-read live service/deploy state. A successful feature-branch test does not establish that the feature is live.
+
+---
+
 ## Latest source-verified recovery checkpoint — 22 December 2026
 
 **GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** deployment `dep-dckru6s9v7es739ju7n0` is live on that exact SHA for service `darkfinmo-production`. Main DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) and CircleCI passed.
