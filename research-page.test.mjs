@@ -58,6 +58,50 @@ test("cancelling page recovery aborts upstream fetch and does not cache partial 
   assert.equal(recovered.status, "extracted_unverified_public_page");
 });
 
+test("cancelling during DNS resolution exits page recovery before starting HTTPS", async () => {
+  const controller = new AbortController();
+  let resolveLookupStarted;
+  const lookupStarted = new Promise((resolve) => { resolveLookupStarted = resolve; });
+  let requestCalls = 0;
+  const service = createResearchPageService({
+    lookupAll: () => {
+      resolveLookupStarted();
+      // Node's DNS lookup API does not accept AbortSignal; the service must
+      // stop awaiting it when the owner cancels rather than keep the route parked.
+      return new Promise(() => {});
+    },
+    timeoutMs: 1_000,
+    requestImpl: async () => {
+      requestCalls += 1;
+      throw new Error("HTTPS must not start after DNS cancellation.");
+    },
+  });
+
+  const pending = service.retrieve("https://publisher.example/article", { signal: controller.signal });
+  await lookupStarted;
+  controller.abort(new Error("Page recovery was stopped during hostname resolution."));
+  await assert.rejects(pending, /stopped during hostname resolution/i);
+  assert.equal(requestCalls, 0, "cancelled DNS resolution must not proceed to the pinned HTTPS request");
+});
+
+test("hostname resolution is bounded by the configured page timeout", async () => {
+  let requestCalls = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => new Promise(() => {}),
+    timeoutMs: 20,
+    requestImpl: async () => {
+      requestCalls += 1;
+      throw new Error("HTTPS must not start after DNS timeout.");
+    },
+  });
+
+  await assert.rejects(
+    service.retrieve("https://publisher.example/article"),
+    (error) => error?.code === "page_timeout" && /hostname lookup took too long/i.test(error.message),
+  );
+  assert.equal(requestCalls, 0, "a timed-out DNS lookup must not proceed to HTTPS");
+});
+
 test("extracts page title, description, date, headings and readable text while removing page chrome", () => {
   const result = extractReadablePage(articleHtml, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
   assert.equal(result.title, "Public research article");
