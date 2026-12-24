@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDarkFinmoServer } from './server.mjs';
+import { createResearchPageService } from './research-page.mjs';
 import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -619,6 +620,69 @@ test('public page route aborts upstream recovery when the browser disconnects', 
       new Promise((_, reject) => setTimeout(() => reject(new Error('server did not abort page recovery after client disconnect')), 1_000)),
     ]);
     assert.equal(receivedSignal.aborted, true, 'disconnecting the browser must abort page retrieval');
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+  }
+});
+
+test('HTTP disconnect cancels the real page-recovery DNS resolver before HTTPS', async () => {
+  let markDnsStarted;
+  let markDnsCancelled;
+  let rejectLookup;
+  let cancelCalls = 0;
+  let httpsCalls = 0;
+  const dnsStarted = new Promise((resolve) => { markDnsStarted = resolve; });
+  const dnsCancelled = new Promise((resolve) => { markDnsCancelled = resolve; });
+  const resolver = {
+    resolve4: () => new Promise((_resolve, reject) => {
+      rejectLookup = reject;
+      markDnsStarted();
+    }),
+    cancel: () => {
+      cancelCalls += 1;
+      markDnsCancelled();
+      const error = new Error('The dedicated DNS resolver was cancelled by the HTTP client disconnect.');
+      error.code = 'ECANCELLED';
+      rejectLookup?.(error);
+    },
+  };
+  const researchPage = createResearchPageService({
+    createDnsResolver: () => resolver,
+    timeoutMs: 1_000,
+    requestImpl: async () => {
+      httpsCalls += 1;
+      throw new Error('HTTPS must not begin after the client disconnects during DNS resolution.');
+    },
+  });
+  const isolatedServer = createDarkFinmoServer({
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    researchPage,
+  });
+  await new Promise((resolve, reject) => {
+    isolatedServer.once('error', reject);
+    isolatedServer.listen(0, '127.0.0.1', resolve);
+  });
+  const address = isolatedServer.address();
+  const controller = new AbortController();
+  try {
+    const request = fetch('http://127.0.0.1:' + address.port + '/api/v1/research/page', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://publisher.example/article' }),
+      signal: controller.signal,
+    }).catch((error) => error);
+    await dnsStarted;
+    controller.abort();
+    await request;
+    await Promise.race([
+      dnsCancelled,
+      new Promise((_, reject) => setTimeout(
+        () => reject(new Error('HTTP disconnect did not cancel the active DNS resolver.')),
+        1_000,
+      )),
+    ]);
+    assert.equal(cancelCalls, 1, 'the actual page service resolver must be cancelled exactly once');
+    assert.equal(httpsCalls, 0, 'the pinned HTTPS fetch must not start after DNS cancellation');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
