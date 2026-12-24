@@ -24,6 +24,31 @@ function throwIfPageAborted(signal) {
     : makeError("page_cancelled", "The public page recovery was cancelled by the requester.");
 }
 
+function awaitBoundedPageOperation(operation, signal, timeoutMs, timeoutMessage) {
+  throwIfPageAborted(signal);
+  const pending = Promise.resolve().then(operation);
+  let timeout;
+  let abortListener;
+  const blockers = [
+    new Promise((_resolve, reject) => {
+      timeout = setTimeout(() => reject(makeError("page_timeout", timeoutMessage)), timeoutMs);
+    }),
+  ];
+  if (signal) {
+    blockers.push(new Promise((_resolve, reject) => {
+      abortListener = () => reject(signal.reason instanceof Error
+        ? signal.reason
+        : makeError("page_cancelled", "The public page recovery was cancelled by the requester."));
+      signal.addEventListener("abort", abortListener, { once: true });
+      if (signal.aborted) abortListener();
+    }));
+  }
+  return Promise.race([pending, ...blockers]).finally(() => {
+    clearTimeout(timeout);
+    if (abortListener) signal.removeEventListener("abort", abortListener);
+  });
+}
+
 function ipv4Number(address) {
   const parts = address.split(".");
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
@@ -332,9 +357,18 @@ export function createResearchPageService(options = {}) {
   let windowStartedAt = 0;
   let callsInWindow = 0;
 
-  async function resolvePublicAddress(host) {
+  async function resolvePublicAddress(host, signal) {
     let records;
-    try { records = await lookupAll(host); } catch {
+    try {
+      records = await awaitBoundedPageOperation(
+        () => lookupAll(host),
+        signal,
+        timeoutMs,
+        "The source website hostname lookup took too long.",
+      );
+    } catch (error) {
+      throwIfPageAborted(signal);
+      if (error?.code === "page_timeout") throw error;
       throw makeError("page_host_unavailable", "The public website hostname could not be resolved.");
     }
     const ipv4 = (Array.isArray(records) ? records : [records]).filter((record) => record && (record.family === 4 || isIP(record.address) === 4));
@@ -391,7 +425,7 @@ export function createResearchPageService(options = {}) {
       visited.add(currentUrl.toString());
       let address;
       try {
-        address = await resolvePublicAddress(currentUrl.hostname);
+        address = await resolvePublicAddress(currentUrl.hostname, requestSignal);
       } catch (error) {
         throwIfPageAborted(requestSignal);
         throw error;
