@@ -17,6 +17,19 @@ let researchPageCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
 await page.route("**/api/v1/research/search*", async (route) => {
   researchSearchCalls += 1;
+  const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+  if (query.includes("empty-source-results")) {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retrievedAt: "2026-12-05T12:02:00.000Z",
+        results: [],
+        warning: "All configured public search sources returned no eligible results.",
+      }),
+    });
+    return;
+  }
   await route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -217,6 +230,39 @@ try {
   const restoredEvents = await restoredTrace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(restoredEvents.some((value) => value.includes("task completed")), "The saved research task trace survives reload.");
 
+  // Exercise the no-source path as a completed retrieval result. Even when
+  // every candidate is withheld, the originating answer must retain the
+  // search retrieval timestamp and the provider limitation.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Search for empty-source-results in public research and cite sources.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const emptyResultAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\./ }).last();
+  await emptyResultAnswer.waitFor({ state: "visible" });
+  const emptyResultText = await emptyResultAnswer.innerText();
+  assert.match(emptyResultText, /Public search results retrieved: 2026-12-05T12:02:00\.000Z/,
+    "A successful search with no eligible links must still preserve the search timestamp.");
+  assert.match(emptyResultText, /Research warning: All configured public search sources returned no eligible results\./,
+    "The originating answer must explain why no sources were available.");
+  assert.match(emptyResultText, /Source status: No usable public source records passed the available metadata checks\./,
+    "The report must make the empty evidence set explicit.");
+  assert.match(emptyResultText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The no-source report must retain the evidence boundary.");
+  const emptyResultTrace = page.locator('[aria-label="Task execution trace"]').last();
+  await emptyResultTrace.waitFor({ state: "visible" });
+  await expandDisclosure(emptyResultTrace);
+  await emptyResultTrace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  const emptyResultDispatch = await readLatestTaskDispatch("general.public-web-research");
+  const emptySearchCheckpoint = emptyResultDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(emptySearchCheckpoint?.output?.retrievedAt, "2026-12-05T12:02:00.000Z",
+    "The durable public-search checkpoint must preserve the top-level retrieval timestamp.");
+  assert.equal(emptySearchCheckpoint?.output?.sources?.length, 0,
+    "No malformed or absent source record may be invented.");
+  assert.ok(emptyResultDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "A completed empty-source research task remains a terminal completed result.");
+  assert.equal(researchSearchCalls, 2, "The empty-source scenario issues one additional search request.");
+  assert.equal(researchPageCalls, 1, "No source page is requested when the search result set is empty.");
+
   // Use an ordinary conversational task to exercise no-model interruption
   // recovery separately; public research itself now completes from retrieved
   // evidence without requiring the local model.
@@ -349,7 +395,7 @@ try {
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
   assert.ok(Array.isArray(persistedResume.checkpointStages),
     "The interrupted ordinary conversation retains its checkpoint collection.");
-  assert.equal(researchSearchCalls, 1, "Recovering the separate conversation task must not issue an additional public search.");
+  assert.equal(researchSearchCalls, 2, "Recovering the separate conversation task must not issue an additional public search.");
 
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
