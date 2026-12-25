@@ -1,3 +1,21 @@
+## 25 December 2026 — follow-up to the CI publisher incident
+
+The main-branch CI definition still contains the legacy pull-request publisher condition until PR #798 is integrated. A second invocation was observed on PR #814's earlier main-based validation run [51733580912](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51733580912), job `159929062462`.
+
+- Artifact commit: `eb7d62700c91dd922e90f7ff8846c594f6532e1e`.
+- Previous artifact ref was force-updated from `cb582212...`.
+- Manifest source: synthetic PR merge SHA `a5897b65efe531c90e1a0ed07f042c49ce6da06c`.
+- Artifact SHA-256: `a39dba8a2798bb1c7ca1391c5b15eac25121f969b6d0f0780015da4b273daea1`.
+- The workflow's bundle/import test succeeded, including rejecting the unauthenticated trigger with HTTP 401; this is package validation only, not worker commissioning.
+
+The artifact ref is retained for audit; no rollback was attempted. This was not a main merge, production deploy, database mutation or worker activation. PR #813's analogous old run was cancelled during dependency installation and its bundle/publish steps were skipped.
+
+**Containment:** PR #813 and #814 now depend on PR #798's clean publisher-safe base `fix/ci-main-only-publisher-clean-20261222` at `4129541e57b3b38a7d114922858dcbad8d3ef17c`. Their successor heads are #813 `0ad81b7371b17a6707aa405b991e1da179fd1d0d` and #814 `726da4d276ca49c1b31264b03f9a62f2ecfd687c`. New validation runs for these successor heads show no bundle/publisher job. Both remain draft, dependent on #798 and subject to exact-head checks and independent review.
+
+Do not enable or invoke the Agent OS worker. Do not alter or roll back the artifact branch as part of routine continuation; preserve the observed state for maintainer/security review. Before any PR is retargeted to main, verify that #798's publisher isolation is present in main and the exact-head checks are green.
+
+---
+
 ## PR #808 publisher containment verification — 24 December 2026
 
 The corrected `.github/workflows/ci.yml` on PR #808 was validated at head `63bf5ba05924e24dd2444308f4af70a5e037415c`:
