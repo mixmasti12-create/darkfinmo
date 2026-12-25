@@ -2068,7 +2068,12 @@ test('completed empty public-search results survive checkpoint sanitization and 
     executorId: 'public-search',
     summary: 'Public search completed and returned no eligible source leads.',
     evidenceMemoryIds: [],
-    output: { sources: [], warning: 'No public search results were returned.', analysis: null },
+    output: {
+      sources: [],
+      warning: 'No public search results were returned.',
+      analysis: null,
+      retrievedAt: '2026-12-09T00:00:00.000Z',
+    },
   }, new Date('2026-12-09T00:00:01.000Z'));
   const checkpoint = getEntityTaskCapabilityCheckpoint(saved, created.task.taskId, 'public-search', inputFingerprint);
   assert.equal(checkpoint?.status, 'completed');
@@ -2076,6 +2081,8 @@ test('completed empty public-search results survive checkpoint sanitization and 
     'A completed empty result must remain distinguishable from a checkpoint without a result array.');
   assert.deepEqual(checkpoint?.output?.sources, [],
     'The explicit empty source array must survive the checkpoint sanitizer round trip.');
+  assert.equal(checkpoint?.output?.retrievedAt, '2026-12-09T00:00:00.000Z',
+    'The search-level retrieval timestamp must survive even when no source rows exist.');
 });
 
 test('capability checkpoints are typed, bounded, idempotent and tied to one input fingerprint', () => {
