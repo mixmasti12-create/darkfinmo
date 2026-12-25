@@ -340,7 +340,7 @@ export class BrowserModelKernel {
           message: cancelled
             ? "Browser model loading cancelled. Reload it from Model Centre when ready."
             : "Browser model could not be loaded.",
-          lastError: message,
+          lastError: cancelled ? null : message,
         });
         throw failure;
       }
