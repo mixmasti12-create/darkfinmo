@@ -835,3 +835,45 @@ This update supersedes older continuation snapshots below for the repository, op
 2. Complete the S3 real artifact/evidence backend and production-host qualification, then independent security review.
 3. Bind S4 recovery/observability to the durable adapter and fault-inject restart, stale lease, cancellation, duplicate delivery, stop/pause and restore paths.
 4. Keep PR #780 and PR #769 unmerged until independent review and their remaining acceptance evidence are complete.
+
+
+## Current verified continuation update — 25 December 2026
+
+This dated update supersedes older repository and production snapshots in this file. Re-query GitHub and Render before any later merge, release or deployment decision.
+
+### Repository and production baseline
+
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), free plan, branch `main`, deploy trigger `checksPass`.
+- Live Render deployment: `dep-dckru6s9v7es739ju7n0`, confirmed live on the exact `main` SHA above.
+- No PR in the current workstream has been merged or deployed. No production settings, secrets, schema, data, workers, schedules or pollers were changed.
+
+### P0 originating-chat research and cancellation work
+
+The priority remains the user-visible lifecycle: message → intent/task → plan/permission → execution → evidence → normalized result → originating transcript. Research output must preserve useful answer content, source links, source and retrieval timestamps, limitations and evidence status without exposing raw execution logs.
+
+- **Publisher safety — PR #798:** open clean workflow base at `4129541e57b3b38a7d114922858dcbad8d3ef17c`. Its PR validation path is read-only; artifact upload and the write-capable publisher are restricted to main pushes. This is the required base for new application work. Main still contains the older unsafe publisher workflow until the base is independently reviewed and integrated; do not target additional work directly to main.
+- **Search relevance — PR #799:** open at `7cb378d435871445b65085916725f43b33b32c60`, based on #798. Exact-head push/PR CI and CircleCI passed at the last verification. It improves bounded retrieval and useful answers in the originating chat.
+- **Search provenance correction — PR #815:** draft/open at current head `8ae8c7983ddc501cccfb8640fac7ed808f0eb207`, based on the exact #799 head above. A successful search that returns zero accepted sources previously lost the search-level retrieval timestamp because timestamps were carried only on individual source records. The change carries the top-level timestamp through the research response, typed report contract, durable checkpoint sanitizer, checkpoint restore and deterministic no-model retrieval digest. Invalid/unsupported timestamps remain omitted; no source or publication date is invented. Unit tests cover the empty-result digest and checkpoint round trip, and the existing Chromium chat acceptance covers the originating answer, warning, empty evidence status and completed checkpoint.
+  - Latest exact-head GitHub Actions: push run [51739657695](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51739657695) and PR run [51739663826](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51739663826) were in progress at the last observation; CircleCI was pending.
+  - An earlier head passed typecheck, unit/smoke tests, build and built-server checks but its browser run exposed an overly strict test assertion that did not account for the existing combined retrieval/provider warning. The expectation was corrected on the latest head; do not treat that earlier failed browser run as a pass.
+- **Cancellation chain:** PR #800 covers browser model-load/inference cancellation; #811 provides neutral cancellation UX and is based on #800. PR #809 adds Free Web Research Stop controls; #812 adds server-side cancellation when the client disconnects and is based on #809. These remain stacked, unmerged PRs; preserve dependency order and rerun exact-head checks after any parent changes.
+- **Additional T1 coverage:** PR #813 (device capability profiler API-failure isolation) and PR #814 (synthetic Chromium account-switch acceptance) are open on #798. Their recorded exact-head CI/browser/CircleCI checks passed; they do not establish real owner-device or P9 sign-in acceptance.
+
+### Remaining review and integration gates
+
+- No independent review submissions were recorded for #798, #799, #808, #813, #814 or #815 at the last check. Automated green checks are not independent review or merge authorization.
+- GitHub branch-protection inspection remains unavailable to the connected integration (403); earlier repository checks indicated protection is not enabled. Do not merge while branch protection and independent-review/release gates remain unresolved.
+- Preserve dependency order: #798 → #799 → #815; #798 → #800 → #811; #798/#799 → #809 → #812. Recheck branch ancestry and exact-head Actions after every parent merge or rebase.
+- PR #808 is the existing documentation reconciliation branch; its prior head `a5154bee08f8b87dffcdf6e1474916fecabbd400` passed push/PR CI and CircleCI. This update is being added to that existing PR, not to a new repository or standalone document.
+- Scheduler T2 PRs #801, #803, #805, #806, #807 and #810 had passing automated qualification in prior exact-head checks, but remain unreviewed infrastructure/database/storage/sandbox changes. Do not merge, bind production data, or activate any worker or poller without independent Risk/security review and maintainer/owner authorization.
+
+### Immediate next work
+
+1. Complete and verify #815 on its current exact head, including the full browser regression on both push and PR events.
+2. Obtain independent review of #798 and the application PRs; resolve branch protection and release/rollback controls before any merge.
+3. Integrate P0 chat/search/cancellation in dependency order, then repeat production commissioning evidence only after approved merges.
+4. Keep durable scheduler/database work behind its isolated validation and independent security gates.
+5. Keep the backend-first model-loading redesign in the recorded later plan; do not displace the current P0 chat/search/cancellation work.
+
+No production deployment, owner acceptance, real-device qualification or worker commissioning is implied by this update.
