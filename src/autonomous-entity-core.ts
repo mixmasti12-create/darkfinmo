@@ -1543,10 +1543,12 @@ const ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS = new Set([
 function normalizeCapabilityCheckpointRetrievedAt(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 80) return null;
   const candidate = value.trim();
-  const match = candidate.match(/^(d{4}-d{2}-d{2})T(d{2}):(d{2}):(d{2})(?:.d{1,9})?(Z|([+-])(d{2}):(d{2}))$/i);
+  const match = candidate.match(/^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[.][0-9]{1,9})?(Z|([+-])([0-9]{2}):([0-9]{2}))$/i);
   if (!match || match[5] === "-00:00") return null;
   const [year, month, day] = match[1].split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return null;
   const hour = Number(match[2]);
   const minute = Number(match[3]);
