@@ -487,6 +487,7 @@ type ResearchResponse = {
   sourceDiversity?: EntityCoreSourceDiversity;
   warning: string | null;
   analysis: string | null;
+  retrievedAt?: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
   quantSourceSensitivity?: EntityCoreQuantSourceSensitivity | null;
@@ -654,6 +655,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
   const result = await retrievePublicResearchPages(sources, parentSignal);
   return {
     ...result,
+    retrievedAt: searchRetrievedAt,
     warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
       .filter(Boolean).join(" ") || null,
   };
@@ -6007,6 +6009,7 @@ export function EntityCoreChat() {
           query: userText,
           sources: acceptedSources,
           warning: publicResearchResult.warning,
+          retrievedAt: publicResearchResult.retrievedAt,
         });
         const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
         publicResearchCommanderDraft = {
@@ -6679,6 +6682,7 @@ export function EntityCoreChat() {
               sources: savedSearch.output.sources as EntityChatSource[],
               warning: savedSearch.output.warning ?? null,
               analysis: savedSearch.output.analysis ?? null,
+              retrievedAt: typeof savedSearch.output.retrievedAt === "string" ? savedSearch.output.retrievedAt : null,
             };
             await recordCapabilityProgress(
               "public-search",
@@ -6860,6 +6864,7 @@ export function EntityCoreChat() {
                 : "",
             ].filter(Boolean).join(" ") || null,
             analysis: typeof savedSearch?.output?.analysis === "string" ? savedSearch.output.analysis : null,
+            retrievedAt: typeof savedSearch?.output?.retrievedAt === "string" ? savedSearch.output.retrievedAt : null,
             ...(dataScoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: dataScoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),

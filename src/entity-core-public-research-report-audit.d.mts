@@ -35,6 +35,7 @@ export declare function buildEntityCorePublicResearchRetrievalSummary(input: {
   query: string;
   sources?: readonly PublicResearchRetrievalSummarySource[];
   warning?: string | null;
+  retrievedAt?: string | null;
 }): string;
 
 export declare function buildEntityCorePublicResearchReportText(

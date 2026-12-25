@@ -72,6 +72,7 @@ export function buildEntityCorePublicResearchRetrievalSummary(input = {}) {
     : "";
   if (!query) throw new TypeError("Public research retrieval summary requires the original user query.");
   const sources = Array.isArray(input.sources) ? input.sources : [];
+  const retrievedAt = normalizeRetrievalTimestamp(input.retrievedAt);
   if (sources.length > MAX_SOURCES) {
     throw new RangeError("Public research retrieval summaries support at most " + MAX_SOURCES + " accepted source records.");
   }
@@ -86,6 +87,9 @@ export function buildEntityCorePublicResearchRetrievalSummary(input = {}) {
       : "Data Scout did not retrieve any usable public source leads for this request.",
     "This is a deterministic retrieval digest, not a model-generated factual synthesis. Source previews are unverified; they do not establish claim truth, publisher authenticity, independent corroboration, completeness or timeliness.",
   ];
+  if (!sources.length && retrievedAt) {
+    lines.push("Public search results retrieved: " + retrievedAt);
+  }
   if (sources.length) {
     lines.push("Unverified source previews:");
     for (const [index, source] of sources.entries()) {
