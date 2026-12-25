@@ -1,3 +1,40 @@
+## Live continuation snapshot — 25 December 2026
+
+This dated overlay supersedes older "current" snapshots below when they conflict. Historical entries are retained unchanged.
+
+### Verified main and deployment
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Main DarkFinMo CI: passed, run [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024).
+- GitLab backup mirror: passed, run [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050).
+- CircleCI `ci/circleci: verify`: success on the same main commit.
+- Render service `darkfinmo-production`: deployment `dep-dckru6s9v7es739ju7n0` is `live` on the exact main SHA above. The service tracks `main`, deploys on `checksPass`, and is on the Free Singapore plan.
+- No production configuration, credentials, database schema/data, hosted worker or recurring application job was changed or activated.
+
+### P0 chat, search and cancellation chain — exact-head evidence
+The following source heads have successful push and pull-request DarkFinMo CI, plus successful CircleCI status:
+- #798 publisher-safety base, `4129541e57b3b38a7d114922858dcbad8d3ef17c`: push [51003983661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51003983661), PR [51004021511](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51004021511).
+- #799 search relevance, bounded retrieval and originating-chat report, `7cb378d435871445b65085916725f43b33b32c60`: push [51020162805](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020162805), PR [51020167367](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020167367).
+- #800 browser model-load/inference cancellation, `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`: push [51042744362](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51042744362), PR [51042751095](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51042751095).
+- #809 free-web-research Stop controls, `5ad6c8d30b942e7130c3af7f573875e5e797fb74`: push [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376), PR [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613).
+- #811 neutral model-cancellation UX, current head `8a47c5883fdaa20ff7a7a47992cc930d5addc762`: push [51715754624](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51715754624), PR [51715760391](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51715760391).
+- #812 server-side search/page cancellation on client disconnect, `e05978909d8b6585310eff7ec84fc5e7862f532e`: push [51623875233](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623875233), PR [51623885697](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623885697).
+
+The #811 source head `a41f26f0d596d269e2aaabad7cc01608842d920d` had failed historical CI (runs 51626446274 and 51626452548) because expected cancellation still populated the Model Centre `lastError`. That head is superseded. Current head `8a47c588...` clears `lastError` for owner cancellation and passed its own push/PR CI and CircleCI. Do not transfer failures or green checks between different SHAs.
+
+### Integration, review and acceptance boundaries
+- Dependency chain: #798 → #799 → #809 → #812; separate model path #798 → #800 → #811. These remain open, unmerged feature PRs.
+- Review submissions checked for #798, #799, #800, #809, #811 and #812: none recorded. Automated checks are not independent approval.
+- PR #808 (this documentation branch) was draft/open at head `0da2d89781c39cf430d945b8293811914313a15a`; its then-current push run [51626215678](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51626215678), PR run [51626221895](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51626221895) and CircleCI passed. This update will create a new head and requires fresh checks.
+- PR #664 is closed without merge; it is not an active blocker.
+- Main branch protection remains disabled under the current owner instruction. No PR merge is allowed until the governance/release controls and independent-review requirements are verified.
+- P0 implementation/automated acceptance has advanced, but the chain is not merged or deployed and real owner-task acceptance is not established. P9 owner sign-in remains the final acceptance phase.
+- The product-native scheduler/worker remains uncommissioned. This snapshot grants no authority to activate workers, pollers, recurring jobs or external side effects.
+
+### Execution-plan priority
+Keep answer-first chat/search correctness first. The passing feature-branch receipts above are implementation evidence only; preserve the distinction between planned, implemented, unit-tested, synthetic/browser-accepted, owner-verified and deployed states. Do not mark P0 complete until the integrated change is merged under governance and end-to-end owner acceptance confirms a useful answer, source links, timestamps, limitations and evidence status in the originating chat turn.
+
+---
+
 > **Plan supersession notice — 22 December 2026:** Use [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) as the governing architecture and acceptance record. The entire pre-existing roadmap P0–P10 must be completed first: current chat/search and scheduler work, provider-independent research, Entity Core orchestration/BCL, dynamic specialist factory, six-employee real-work acceptance, existing local-first/browser model path and deterministic capabilities, Evolution, reliability/security/recovery, finance and non-finance proving, and final owner verification. The new backend-first Model Centre is a later P11 initiative; provider cutover is P12. Browser WebLLM remains the current path while its reliability work completes. No backend migration may displace unfinished prior roadmap work.
 
 **Verified baseline at plan reconciliation:** GitHub `main` `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render is live on that exact SHA via `dep-dckru6s9v7es739ju7n0`. This is a dated checkpoint; reverify live source before every continuation.
