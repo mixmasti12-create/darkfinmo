@@ -11,6 +11,16 @@ function timestamp(clock) {
   return date.toISOString();
 }
 
+function safeRead(object, key) {
+  try {
+    return { value: object?.[key], readable: true };
+  } catch {
+    // Restricted browser APIs can expose throwing getters. Treat only that
+    // observation as unavailable and continue collecting independent fields.
+    return { value: undefined, readable: false };
+  }
+}
+
 function observation(value, source, measuredAt, confidence = "observed") {
   return Object.freeze({ value, source, measuredAt, confidence });
 }
@@ -107,17 +117,44 @@ export async function readBrowserDeviceCapabilitySnapshot({
   applicationVersion = null,
 } = {}) {
   const nav = navigatorObject && typeof navigatorObject === "object" ? navigatorObject : {};
+  const storageRead = safeRead(nav, "storage");
+  const storageApi = storageRead.value;
+  const estimateRead = safeRead(storageApi, "estimate");
   let storage = null;
-  if (nav.storage && typeof nav.storage.estimate === "function") {
+  if (storageRead.readable && estimateRead.readable && typeof estimateRead.value === "function") {
     try {
-      const estimate = await nav.storage.estimate();
-      storage = estimate && typeof estimate === "object" ? estimate : null;
+      const estimate = await estimateRead.value.call(storageApi);
+      storage = estimate && typeof estimate === "object" && !Array.isArray(estimate) ? estimate : null;
     } catch {
       // A storage API failure must not erase unrelated capability observations.
     }
   }
-  const connection = nav.connection && typeof nav.connection === "object" ? nav.connection : null;
-  const webgpuApiAvailable = Boolean(nav.gpu && typeof nav.gpu.requestAdapter === "function");
+
+  const connectionRead = safeRead(nav, "connection");
+  const connection = connectionRead.readable && connectionRead.value
+    && typeof connectionRead.value === "object" ? connectionRead.value : null;
+  const gpuRead = safeRead(nav, "gpu");
+  const gpuRequestAdapterRead = safeRead(gpuRead.value, "requestAdapter");
+  const webgpuApiAvailable = !gpuRead.readable || !gpuRequestAdapterRead.readable
+    ? undefined
+    : typeof gpuRequestAdapterRead.value === "function";
+  const workerRead = safeRead(globalThis, "Worker");
+  const indexedDbNavigatorRead = safeRead(nav, "indexedDB");
+  const indexedDbGlobalRead = safeRead(globalThis, "indexedDB");
+  const indexedDbValue = indexedDbNavigatorRead.readable && indexedDbNavigatorRead.value !== undefined
+    ? indexedDbNavigatorRead.value : indexedDbGlobalRead.value;
+  const indexedDbReadable = indexedDbNavigatorRead.readable || indexedDbGlobalRead.readable;
+  const cryptoRead = safeRead(globalThis, "crypto");
+  const cryptoSubtleRead = safeRead(cryptoRead.value, "subtle");
+  const wasmRead = safeRead(globalThis, "WebAssembly");
+  const serviceWorkerRead = safeRead(nav, "serviceWorker");
+  const hardwareConcurrencyRead = safeRead(nav, "hardwareConcurrency");
+  const deviceMemoryRead = safeRead(nav, "deviceMemory");
+  const onlineRead = safeRead(nav, "onLine");
+  const effectiveTypeRead = safeRead(connection, "effectiveType");
+  const saveDataRead = safeRead(connection, "saveData");
+  const storageQuotaRead = safeRead(storage, "quota");
+  const storageUsageRead = safeRead(storage, "usage");
 
   return {
     source: "browser-feature-detection",
@@ -129,24 +166,24 @@ export async function readBrowserDeviceCapabilitySnapshot({
     registeredCapabilities: [],
     browserFeatures: {
       webgpu: webgpuApiAvailable,
-      webworkers: typeof globalThis.Worker === "function",
-      indexeddb: Boolean(nav.indexedDB ?? globalThis.indexedDB),
-      webcrypto: Boolean(globalThis.crypto?.subtle),
-      serviceworker: Boolean(nav.serviceWorker),
-      wasm: typeof WebAssembly === "object",
+      webworkers: workerRead.readable ? typeof workerRead.value === "function" : undefined,
+      indexeddb: indexedDbReadable ? Boolean(indexedDbValue) : undefined,
+      webcrypto: cryptoRead.readable && cryptoSubtleRead.readable ? Boolean(cryptoSubtleRead.value) : undefined,
+      serviceworker: serviceWorkerRead.readable ? Boolean(serviceWorkerRead.value) : undefined,
+      wasm: wasmRead.readable ? typeof wasmRead.value === "object" : undefined,
     },
     permissions: {},
     resources: {
-      hardwareConcurrency: nav.hardwareConcurrency,
-      approximateDeviceMemoryGiB: nav.deviceMemory,
-      storageQuotaBytes: storage?.quota,
-      storageUsageBytes: storage?.usage,
+      hardwareConcurrency: hardwareConcurrencyRead.readable ? hardwareConcurrencyRead.value : undefined,
+      approximateDeviceMemoryGiB: deviceMemoryRead.readable ? deviceMemoryRead.value : undefined,
+      storageQuotaBytes: storageQuotaRead.readable ? storageQuotaRead.value : undefined,
+      storageUsageBytes: storageUsageRead.readable ? storageUsageRead.value : undefined,
       gpu: undefined,
     },
     network: {
-      online: typeof nav.onLine === "boolean" ? nav.onLine : undefined,
-      effectiveType: connection?.effectiveType,
-      saveData: connection?.saveData,
+      online: onlineRead.readable ? onlineRead.value : undefined,
+      effectiveType: effectiveTypeRead.readable ? effectiveTypeRead.value : undefined,
+      saveData: saveDataRead.readable ? saveDataRead.value : undefined,
     },
     runtimeHealth: {
       // Capability API presence is not a runtime-health measurement.

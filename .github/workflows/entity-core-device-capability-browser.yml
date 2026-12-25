@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: entity-core-device-capability-browser
+  group: entity-core-device-capability-browser-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
