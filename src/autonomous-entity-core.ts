@@ -332,6 +332,8 @@ export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
+  /** Search-level retrieval timestamp, retained even when no eligible source record exists. */
+  retrievedAt?: string | null;
   evidenceMemoryIds?: string[];
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
@@ -1922,6 +1924,12 @@ function sanitizeCapabilityCheckpointOutput(
     ...(Array.isArray(value.sources) ? { sources } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
+    ...(value.retrievedAt === null || typeof value.retrievedAt === "string"
+      ? {
+          retrievedAt: value.retrievedAt === null || !Number.isFinite(Date.parse(value.retrievedAt))
+            ? null : new Date(value.retrievedAt).toISOString(),
+        }
+      : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
