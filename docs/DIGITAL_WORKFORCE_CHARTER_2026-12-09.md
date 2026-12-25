@@ -1,3 +1,29 @@
+## Live acceptance and commissioning state — 22 December 2026
+
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** `darkfinmo-production` remains live on that exact SHA via deployment `dep-dckru6s9v7es739ju7n0`. This remains the only deployed application baseline.
+
+**Free Web Research stop controls:** PR [#809] ready for review(https://github.com/mixmasti12-create/darkfinmo/pull/809), exact head `5ad6c8d30b942e7130c3af7f573875e5e797fb74`, is stacked on #799. Exact-head push CI [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), PR CI [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376) and CircleCI passed. The browser regression confirms both Stop-search and Stop-recovery, plus suppression of late responses after cancellation. This is **branch-level acceptance only**: the PR is not merged, not deployed and has no independent review. Rebase it after #799 is integrated, then rerun checks on the final head.
+
+**Unresolved production gates:** #801 still requires reconciliation/rehearsal of the actual PostgreSQL login principal against migration 0024's SET-only service-role membership; #803 still requires actual private-bucket policy attestation and canonical evidence-row binding; #805 still requires authenticated independent worker identity rather than caller-supplied worker labels; #807 still requires production-host qualification, artifact-writer integration, independent security review and owner commissioning. The scheduler, storage and Risk-provenance proposals remain unmerged. No production DB migration, bucket binding, scheduler worker, poller, recurring timer, recovery executor or L3/L4 autonomy is active.
+
+The complete pre-existing roadmap P0–P10 remains the priority. Backend Model Centre implementation and provider cutover remain deferred until P0–P10 is independently accepted and the final owner workflow has passed.
+
+---
+
+## Backend-first Model Centre addendum — 22 December 2026
+
+This addendum extends Section 2 (Architecture that must be preserved) and supersedes earlier provider-priority wording where it describes browser-local WebLLM as the default long-term inference path. The permanent architecture remains one website, Entity Core central command, Universal Agent Runtime, Business Capability Layer, six stable employees, bounded temporary specialists and separate Node Agent OS, Browser Agent OS and Entity Core stores/private-memory boundaries.
+
+**Model Centre direction:** make backend-managed local/open model inference the primary target. The backend Model Centre owns approved model registry, pinned artifact lifecycle and integrity, explicit load/unload, runtime health, inference queues, context/token/resource budgets, cancellation and model attestation. Entity Core and Universal Agent Runtime invoke it through one permission-checked provider-neutral contract. Each call remains bound to the exact account, employee, task, run, step, provider and model.
+
+The existing Render Free website service remains the web/control plane; it must not host large model weights or substantial inference. The backend model runtime requires a separately resource-qualified private host and authenticated least-privilege connectivity. Existing Node Agent OS Ollama/llama.cpp loopback support is the implementation starting point, not proof that private remote connectivity or a production backend has been commissioned. Do not weaken loopback restrictions or expose an unauthenticated public model endpoint.
+
+Browser WebLLM is retained as an explicitly selected optional transition provider until the backend path passes real-host, privacy, resource, cancellation, multi-role, browser and owner acceptance. Do not remove the browser implementation prematurely. The optional phone-local provider remains an edge option, not a requirement for the website. No silent provider switching, paid/cloud fallback, surprise spend or transfer of private employee memory to the model host is permitted.
+
+The [Backend-First DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) is the governing execution and acceptance order. Backend Model Centre implementation is a later P11 initiative; the entire pre-existing roadmap P0–P10 must be accepted first. This addendum records the future model architecture without displacing current work. This addendum changes model hosting priority only; it does not weaken any role separation, kindness/equal-dignity principle, owner approval, Risk independence, free-first, no-trading, least-privilege or staged commissioning requirement.
+
+---
+
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  

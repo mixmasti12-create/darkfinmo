@@ -1,3 +1,79 @@
+## 9 December 2026 — earlier PR-triggered artifact publisher write (reconciled 25 December)
+
+A read-only audit of an older open branding PR found another execution of the same legacy main-based CI publisher:
+
+- PR #476: [fix(branding): use supplied DarkFinMo AS master artwork](https://github.com/mixmasti12-create/darkfinmo/pull/476), old source head `f74867113580071668540a031e3fe5a24b23c778`.
+- Pull-request workflow run [48326581393](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48326581393), publisher job `148385168005`.
+- The publisher recorded source synthetic PR merge commit `744ee85a84e2162e404fbd29b27827a5b27e55ed`, generated ZIP SHA-256 `a030d9303f7d823cf3d12e5a26208bf01ef8650f4abe82cc7a0c2003eae028ea`, and force-updated `automation/agent-os-worker-build` from short ref `ac6566d9` to artifact commit `177066877191bdd63c194de1c0ea4028d608125c`.
+- The run's standard DarkFinMo CI, browser smoke, Android Companion and CircleCI checks were successful. The publisher step itself completed successfully.
+
+This was a repository build-artifact branch write, not a main application merge, Render deploy, production database change or worker activation. The artifact branch was subsequently advanced by later publisher executions; the current ref and later 25 December write are recorded in the newer continuation entry. No forced rollback is performed.
+
+PR #476 remains open directly against main, with two commits ahead and 474 behind current main at the 25 December audit. It has no independent review submission. It is stale and must not be merged on its historical green checks. Do not update/re-run this main-target branch while main still contains the legacy publisher condition. If the branding change is revived, review its actual diff against current main and rebase it through the publisher-safe base after #798 is integrated; rerun all checks on the exact new head.
+
+This historic record supplements (does not replace) the later 24 December PR #808 publisher incident and 25 December PR #814 publisher incident documented above. Keep the generated artifact history for independent maintainer/security review; do not conceal the write or treat its bundle as commissioned worker code.
+
+---
+
+## 25 December 2026 — follow-up to the CI publisher incident
+
+The main-branch CI definition still contains the legacy pull-request publisher condition until PR #798 is integrated. A second invocation was observed on PR #814's earlier main-based validation run [51733580912](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51733580912), job `159929062462`.
+
+- Artifact commit: `eb7d62700c91dd922e90f7ff8846c594f6532e1e`.
+- Previous artifact ref was force-updated from `cb582212...`.
+- Manifest source: synthetic PR merge SHA `a5897b65efe531c90e1a0ed07f042c49ce6da06c`.
+- Artifact SHA-256: `a39dba8a2798bb1c7ca1391c5b15eac25121f969b6d0f0780015da4b273daea1`.
+- The workflow's bundle/import test succeeded, including rejecting the unauthenticated trigger with HTTP 401; this is package validation only, not worker commissioning.
+
+The artifact ref is retained for audit; no rollback was attempted. This was not a main merge, production deploy, database mutation or worker activation. PR #813's analogous old run was cancelled during dependency installation and its bundle/publish steps were skipped.
+
+**Containment:** PR #813 and #814 now depend on PR #798's clean publisher-safe base `fix/ci-main-only-publisher-clean-20261222` at `4129541e57b3b38a7d114922858dcbad8d3ef17c`. Their successor heads are #813 `0ad81b7371b17a6707aa405b991e1da179fd1d0d` and #814 `726da4d276ca49c1b31264b03f9a62f2ecfd687c`. New validation runs for these successor heads show no bundle/publisher job. Both remain draft, dependent on #798 and subject to exact-head checks and independent review.
+
+Do not enable or invoke the Agent OS worker. Do not alter or roll back the artifact branch as part of routine continuation; preserve the observed state for maintainer/security review. Before any PR is retargeted to main, verify that #798's publisher isolation is present in main and the exact-head checks are green.
+
+---
+
+## Latest source-verified Entity Core acceptance state — 24 December 2026
+
+**Production:** GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render deployment `dep-dckru6s9v7es739ju7n0` remains live on that exact SHA. All PRs described below are branch-level work, not deployed capability.
+
+### Chat/research and shared model reliability
+
+- Public research is already covered by an actual Playwright browser test in #799: the owner sends a request in Entity Core chat; the assistant transcript receives the retrieval-only deliverable with source title, extracted unverified excerpt, search and page timestamps, evidence boundary and compact source link; Data Scout, Risk Auditor and Commander stages are checked; the task trace and conversation survive reload.
+- #809 adds owner stop controls for the Free Web Research screen and prevents late search/page responses from appearing after cancellation. Its exact-head push/PR CI, browser smoke and CircleCI passed.
+- #812 carries Stop from the browser into HTTP route cancellation, search-provider fetches, Google News RSS fallback and public page recovery. The page reader now cancels its per-request DNS Resolver on owner stop/timeout, destroys the pinned HTTPS request on abort, and refuses to cache cancelled work. Head `ca336236c6abcc63592ad6a0a7119d7a741a7855` passed complete push/PR CI including Playwright and CircleCI. Head `e05978909d8b6585310eff7ec84fc5e7862f532e` adds the integrated real HTTP-disconnect→page-service→DNS-resolver regression; exact-head push CI [51623875233](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623875233), PR CI [51623885697](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623885697), including the full Playwright browser regression, and CircleCI all passed.
+- #800 provides shared browser model-load and inference cancellation. #811 ensures owner-cancelled model loads render as a neutral stop instead of a generic error while retaining error visibility for integrity/runtime failures. #811 exact-head push/PR CI and CircleCI passed on `49e9cbdc1e0606212f6d5d080d702cf2ce08b496`.
+
+### Operational employee and governance boundaries
+
+The six canonical permanent employee identities remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. This cancellation work does not alter employee permissions, private memory, autonomy level, model routing or owner authority. Independent review remains absent for the currently open PR queue; no merge or production commissioning is claimed.
+
+Backend Model Centre P11 and provider cutover P12 remain deferred until the complete existing P0–P10 roadmap is implemented, independently reviewed, production-verified and owner-accepted. Render remains the existing website/control plane. No model host, production DB, storage, worker, poller or recurring schedule was activated.
+
+---
+
+## Live acceptance and commissioning state — 22 December 2026
+
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** `darkfinmo-production` remains live on that exact SHA via deployment `dep-dckru6s9v7es739ju7n0`. This remains the only deployed application baseline.
+
+**Free Web Research stop controls:** PR [#809] ready for review(https://github.com/mixmasti12-create/darkfinmo/pull/809), exact head `5ad6c8d30b942e7130c3af7f573875e5e797fb74`, is stacked on #799. Exact-head push CI [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), PR CI [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376) and CircleCI passed. The browser regression confirms both Stop-search and Stop-recovery, plus suppression of late responses after cancellation. This is **branch-level acceptance only**: the PR is not merged, not deployed and has no independent review. Rebase it after #799 is integrated, then rerun checks on the final head.
+
+**Unresolved production gates:** #801 still requires reconciliation/rehearsal of the actual PostgreSQL login principal against migration 0024's SET-only service-role membership; #803 still requires actual private-bucket policy attestation and canonical evidence-row binding; #805 still requires authenticated independent worker identity rather than caller-supplied worker labels; #807 still requires production-host qualification, artifact-writer integration, independent security review and owner commissioning. The scheduler, storage and Risk-provenance proposals remain unmerged. No production DB migration, bucket binding, scheduler worker, poller, recurring timer, recovery executor or L3/L4 autonomy is active.
+
+The complete pre-existing roadmap P0–P10 remains the priority. Backend Model Centre implementation and provider cutover remain deferred until P0–P10 is independently accepted and the final owner workflow has passed.
+
+---
+
+## Master-plan alignment update — 22 December 2026
+
+The governing architecture, execution phases and acceptance criteria are now consolidated in [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). Preserve the existing single-website Entity Core, Universal Agent Runtime, Business Capability Layer, six permanent employees, bounded dynamic specialists, and separate Node Agent OS, Browser Agent OS and Entity Core task/evidence/private-memory stores.
+
+**Model Centre redesign:** backend-managed local/open inference is a later P11/P12 architecture evolution, deferred until the entire existing roadmap P0–P10 is complete and accepted. First finish the in-flight chain #798 → #799/#800/#801 → #803/#805 → #806/#807, then all prior research, orchestration/BCL, specialist, six-employee, current local-first, Evolution, reliability/security, domain-proving and owner-verification work. Keep the existing Render Free web service as the control plane; do not place large model weights or substantial inference in it. Only after P0–P10, extend Node Agent OS's Ollama/llama.cpp support behind an authenticated private backend boundary and qualify the host, artifact lifecycle, model loading, resource limits, queues, cancellation, attestation and owner-facing status. Browser WebLLM remains in place during prior-roadmap implementation. No silent paid/cloud fallback, no public unauthenticated model endpoint and no premature removal of the current browser path.
+
+**Verified baseline:** GitHub main `d7557d94d38cdb83fda96f6808a91577c651ee77`; Render is live on the exact SHA via `dep-dckru6s9v7es739ju7n0`. Reconcile the rest of this historical checkpoint against the current plan and live source before using older branch hashes or completion claims.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.

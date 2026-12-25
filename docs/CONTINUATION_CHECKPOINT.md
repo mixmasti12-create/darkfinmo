@@ -1,3 +1,205 @@
+## 9 December 2026 — earlier PR-triggered artifact publisher write (reconciled 25 December)
+
+A read-only audit of an older open branding PR found another execution of the same legacy main-based CI publisher:
+
+- PR #476: [fix(branding): use supplied DarkFinMo AS master artwork](https://github.com/mixmasti12-create/darkfinmo/pull/476), old source head `f74867113580071668540a031e3fe5a24b23c778`.
+- Pull-request workflow run [48326581393](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48326581393), publisher job `148385168005`.
+- The publisher recorded source synthetic PR merge commit `744ee85a84e2162e404fbd29b27827a5b27e55ed`, generated ZIP SHA-256 `a030d9303f7d823cf3d12e5a26208bf01ef8650f4abe82cc7a0c2003eae028ea`, and force-updated `automation/agent-os-worker-build` from short ref `ac6566d9` to artifact commit `177066877191bdd63c194de1c0ea4028d608125c`.
+- The run's standard DarkFinMo CI, browser smoke, Android Companion and CircleCI checks were successful. The publisher step itself completed successfully.
+
+This was a repository build-artifact branch write, not a main application merge, Render deploy, production database change or worker activation. The artifact branch was subsequently advanced by later publisher executions; the current ref and later 25 December write are recorded in the newer continuation entry. No forced rollback is performed.
+
+PR #476 remains open directly against main, with two commits ahead and 474 behind current main at the 25 December audit. It has no independent review submission. It is stale and must not be merged on its historical green checks. Do not update/re-run this main-target branch while main still contains the legacy publisher condition. If the branding change is revived, review its actual diff against current main and rebase it through the publisher-safe base after #798 is integrated; rerun all checks on the exact new head.
+
+This historic record supplements (does not replace) the later 24 December PR #808 publisher incident and 25 December PR #814 publisher incident documented above. Keep the generated artifact history for independent maintainer/security review; do not conceal the write or treat its bundle as commissioned worker code.
+
+---
+
+## Live continuation update — CI publisher side effect, 25 December 2026
+
+This dated entry records the observed pull-request CI side effect and the subsequent safe dependency correction. It supersedes older snapshots only where explicitly stated; prior history is retained.
+
+### Verified main and production remained unchanged
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Render production deployment `dep-dckru6s9v7es739ju7n0` remains `live` on that exact SHA.
+- No application commit reached main, no Render deployment was triggered, no production settings/secrets/database schema or data changed, and no Agent OS worker, scheduler or recurring job was activated.
+
+### CI publisher incident — verified repository write
+A main-based pull-request validation run for PR #814 (old head `a46cc55e205c803d8d1758c778012754a8bb0ef3`, run [51733580912](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51733580912)) executed the legacy `Bundle and publish isolated Agent OS Function package` job. The main workflow condition allowed both `push to main` and every `pull_request` whose base was `main`; the job had `contents: write` and ran a forced push to `automation/agent-os-worker-build`.
+
+Verified effect:
+- Artifact branch commit: `eb7d62700c91dd922e90f7ff8846c594f6532e1e`.
+- Commit message: `build: publish Agent OS worker bundle for a5897b65efe531c90e1a0ed07f042c49ce6da06c`.
+- Manifest source: synthetic pull-request merge SHA `a5897b65efe531c90e1a0ed07f042c49ce6da06c`.
+- Generated bundle SHA-256: `a39dba8a2798bb1c7ca1391c5b15eac25121f969b6d0f0780015da4b273daea1`.
+- Actions job `159929062462` completed successfully and the log records a force update from prior artifact commit `cb582212...` to `eb7d6270...`.
+
+This was a GitHub build-artifact branch write only. It did not merge application code, deploy the website, alter production data/configuration or activate a worker. The artifact ref is intentionally retained for audit; no forced rollback was attempted.
+
+The older main-based PR #813 validation run `51733699975` also created a publisher job, but its job was cancelled during dependency installation: bundle and publish steps were skipped. No second artifact-branch write was observed for that run.
+
+### Containment and dependency correction
+- PR #798 provides the clean publisher-isolation workflow on branch `fix/ci-main-only-publisher-clean-20261222`, exact head `4129541e57b3b38a7d114922858dcbad8d3ef17c`. Its PR workflow validates read-only; the write-capable publisher is restricted to successful pushes to main.
+- PRs #813 and #814 were rebuilt as children of that exact #798 branch and retargeted to it. Their new heads are #813 `0ad81b7371b17a6707aa405b991e1da179fd1d0d` and #814 `726da4d276ca49c1b31264b03f9a62f2ecfd687c`. Their future PR validation therefore inherits the clean workflow and does not qualify for the legacy `pull_request && base_ref == main` publisher condition.
+- These two PRs are dependency-stacked on #798, not ready to merge into main independently. After #798 is reviewed and integrated, rebase/retarget #813/#814 to main and rerun exact-head checks. No independent review is recorded.
+
+### Parallel T1 acceptance — current heads
+- **#813 — ECAI-1 Device Capability Profiler guarded API reads**, head `0ad81b7371b17a6707aa405b991e1da179fd1d0d`: dedicated Chromium privacy-minimal profiler qualification passed on push [51734076605](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734076605) and PR [51734083653](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734083653). Standard push CI [51734076615](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734076615), standard PR CI [51734083781](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734083781), and broader PR browser smoke [51734083673](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734083673) were still running at this checkpoint.
+- **#814 — ECAI-0 temporary-specialist account-switch Chromium acceptance**, head `726da4d276ca49c1b31264b03f9a62f2ecfd687c`: a prior main-based head's dedicated account-switch browser test passed on push [51733561213](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51733561213) and PR [51733580913](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51733580913). The clean-base successor head requires fresh exact-head checks. On the new head the dedicated push browser run [51734081635](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734081635), PR browser run [51734085458](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734085458), standard push/PR CI [51734081634](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734081634) and [51734085545](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734085545), and broader PR browser smoke [51734085475](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51734085475) were still running/pending at this checkpoint.
+- All evidence remains CI-browser/synthetic host-adapter evidence. It does not constitute real-device, real signed-in owner acceptance, production deployment or continuous runtime qualification.
+
+### Governance
+Main branch protection remains reported disabled. These PRs are open and draft; do not merge until the #798 dependency, branch protection/release gates, exact-head checks, independent review and rollback/canary controls are verified. No self-review or self-approval. P9 owner sign-in remains the final acceptance phase.
+
+
+### Current CI incident and safe continuation
+The legacy publisher condition and exact artifact write are recorded above. The branch write is retained for audit; no rollback was attempted. PR #813/#814 now sit on the clean #798 publisher-safety base, and current validation is separate from the production release path.
+
+---
+
+## Live continuation snapshot — 25 December 2026
+
+This dated overlay supersedes older "current" snapshots below when they conflict. Historical entries are retained unchanged.
+
+### Verified main and deployment
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Main DarkFinMo CI: passed, run [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024).
+- GitLab backup mirror: passed, run [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050).
+- CircleCI `ci/circleci: verify`: success on the same main commit.
+- Render service `darkfinmo-production`: deployment `dep-dckru6s9v7es739ju7n0` is `live` on the exact main SHA above. The service tracks `main`, deploys on `checksPass`, and is on the Free Singapore plan.
+- No production configuration, credentials, database schema/data, hosted worker or recurring application job was changed or activated.
+
+### P0 chat, search and cancellation chain — exact-head evidence
+The following source heads have successful push and pull-request DarkFinMo CI, plus successful CircleCI status:
+- #798 publisher-safety base, `4129541e57b3b38a7d114922858dcbad8d3ef17c`: push [51003983661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51003983661), PR [51004021511](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51004021511).
+- #799 search relevance, bounded retrieval and originating-chat report, `7cb378d435871445b65085916725f43b33b32c60`: push [51020162805](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020162805), PR [51020167367](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020167367).
+- #800 browser model-load/inference cancellation, `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`: push [51042744362](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51042744362), PR [51042751095](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51042751095).
+- #809 free-web-research Stop controls, `5ad6c8d30b942e7130c3af7f573875e5e797fb74`: push [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376), PR [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613).
+- #811 neutral model-cancellation UX, current head `8a47c5883fdaa20ff7a7a47992cc930d5addc762`: push [51715754624](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51715754624), PR [51715760391](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51715760391).
+- #812 server-side search/page cancellation on client disconnect, `e05978909d8b6585310eff7ec84fc5e7862f532e`: push [51623875233](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623875233), PR [51623885697](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623885697).
+
+The #811 source head `a41f26f0d596d269e2aaabad7cc01608842d920d` had failed historical CI (runs 51626446274 and 51626452548) because expected cancellation still populated the Model Centre `lastError`. That head is superseded. Current head `8a47c588...` clears `lastError` for owner cancellation and passed its own push/PR CI and CircleCI. Do not transfer failures or green checks between different SHAs.
+
+### Integration, review and acceptance boundaries
+- Dependency chain: #798 → #799 → #809 → #812; separate model path #798 → #800 → #811. These remain open, unmerged feature PRs.
+- Review submissions checked for #798, #799, #800, #809, #811 and #812: none recorded. Automated checks are not independent approval.
+- PR #808 (this documentation branch) was draft/open at head `0da2d89781c39cf430d945b8293811914313a15a`; its then-current push run [51626215678](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51626215678), PR run [51626221895](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51626221895) and CircleCI passed. This update will create a new head and requires fresh checks.
+- PR #664 is closed without merge; it is not an active blocker.
+- Main branch protection remains disabled under the current owner instruction. No PR merge is allowed until the governance/release controls and independent-review requirements are verified.
+- P0 implementation/automated acceptance has advanced, but the chain is not merged or deployed and real owner-task acceptance is not established. P9 owner sign-in remains the final acceptance phase.
+- The product-native scheduler/worker remains uncommissioned. This snapshot grants no authority to activate workers, pollers, recurring jobs or external side effects.
+
+### Next dependency-ready work
+1. Obtain independent review of the P0 chain and resolve review findings without self-approval.
+2. Preserve exact-head CI receipts and re-run after any rebase or code change.
+3. Integrate only after the release controls are verified; then verify post-merge main checks and the exact Render deployment.
+4. Continue scheduler, recovery and device/model work only where it does not displace P0 or weaken the independent Risk boundary.
+
+---
+
+## PR #808 publisher containment verification — 24 December 2026
+
+The corrected `.github/workflows/ci.yml` on PR #808 was validated at head `63bf5ba05924e24dd2444308f4af70a5e037415c`:
+
+- Push DarkFinMo CI [51625339037](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51625339037) — full general pipeline passed. The Agent OS bundle validation/publisher jobs were skipped for a feature-branch push.
+- Pull-request DarkFinMo CI [51625347942](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51625347942) — full general pipeline passed; read-only `Bundle and validate isolated Agent OS Function package` completed successfully; its upload step was skipped; separate write-capable `Publish verified main Agent OS Function package` job was skipped.
+- CircleCI `ci/circleci: verify` — passed on the same head.
+
+This confirms the containment behavior: pull-request validation can build and test the Function package with read-only repository permission, but does not publish a bundle or force-update `automation/agent-os-worker-build`. The earlier PR-triggered artifact mutation remains recorded for audit and was not rolled back. There was no main application merge or Render deployment. PR #808 remains draft/unmerged pending independent review and reconciliation with #798's identical publisher-isolation change.
+
+---
+
+## Artifact-publisher side effect and containment — 24 December 2026
+
+A read-only review of PR #808's earlier draft branch uncovered that it was based directly on `main`, whose then-current CI workflow still ran the write-capable Agent OS artifact publisher for pull requests targeting `main`. This was not a Render deploy or a main-branch application merge, but the PR event did execute the publisher.
+
+Verified from GitHub Actions run [51624165578](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51624165578), job `159568847106`:
+- Publisher source commit: synthetic PR merge `73199ec6dda6c99d3484b7d26c92781817fd41b0`.
+- Generated bundle SHA-256: `b5cd2fece82cc3787fafbf4863d409f67c59cc23818c3c1b767e2808620f0fa7`.
+- Publisher force-updated `automation/agent-os-worker-build` from `7cab1651` to `cb582212` with a ZIP, digest and manifest whose `sourceCommit` is that synthetic merge SHA.
+- The resulting manifest and digest were read back from the artifact branch and match the workflow log.
+
+No main application commit, Render deployment, production database change, production worker activation or model-host change resulted. The branch is a shared generated build artifact, not the production service. It was **not rolled back** in this continuation: forcibly restoring a prior shared-artifact ref would be a second destructive state change and needs owner/release review. Preserve the recorded commit/digest for audit.
+
+**Containment:** PR #808's current head now carries the exact CI workflow correction from #798. Pull-request bundle validation is read-only and the publisher job is restricted to successful pushes to `main`. This deliberately mirrors #798's workflow change so #808 can safely validate; the duplicate workflow delta must be reconciled with #798 before merging either copy. New docs-head push/PR CI and CircleCI are required before further release handling.
+
+---
+
+## Latest source-verified continuation — 24 December 2026 (cancellation and release-safety refresh)
+
+This snapshot supersedes older PR-head, CI and deployment summaries below. Recheck live GitHub and Render state before any release action.
+
+**Production baseline:** GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`. Render `darkfinmo-production` remains live on that exact SHA through deployment `dep-dckru6s9v7es739ju7n0`. No PR in the queue below is merged or deployed; this continuation changed feature branches and documentation only.
+
+### Current chat/search and model-cancellation work
+
+- [#798 — main-publisher isolation](https://github.com/mixmasti12-create/darkfinmo/pull/798), head `4129541e57b3b38a7d114922858dcbad8d3ef17c): exact-head push/PR DarkFinMo CI and CircleCI passed. Pull-request bundle validation is read-only; publication is isolated into a separate main-push job. No independent review is recorded.
+- [#799 — search relevance and bounded source retrieval](https://github.com/mixmasti12-create/darkfinmo/pull/799), head `7cb378d435871445b65085916725f43b33b32c60): push CI [51020162805](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020162805), PR CI [51020167367](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51020167367) and CircleCI passed. Its existing Playwright test `.qa/entity-core-chat-browser.mjs` verifies same-turn transcript delivery of the retrieval-only report, source title, unverified page excerpt, search/page timestamps and evidence boundary; it also checks source disclosure, Data Scout/Risk Auditor/Commander execution and persisted conversation/trace after reload. Relevance filtering remains lexical screening, not truth verification.
+- [#809 — Free Web Research stop controls](https://github.com/mixmasti12-create/darkfinmo/pull/809), head `5ad6c8d30b942e7130c3af7f573875e5e797fb74`, stacked on #799: push CI [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), PR CI [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376) and CircleCI passed. Browser coverage confirms Stop-search and Stop-recovery, clean stopped notices and suppression of late results.
+- [#812 — server-side search and page-recovery cancellation](https://github.com/mixmasti12-create/darkfinmo/pull/812), latest head `e05978909d8b6585310eff7ec84fc5e7862f532e`, stacked on #809: server disconnects propagate AbortSignals through HTTP routes, public-search adapters, RSS fallback and page recovery. Page recovery now uses a dedicated Node DNS Resolver for each A-record lookup; owner stop and timeout call `Resolver.cancel()`; all returned IPv4 addresses pass the existing public/reserved-range checks, and the selected public address remains pinned for HTTPS. The HTTPS request is destroyed on cancellation and cancelled work is not cached. Service tests cover DNS cancellation/timeout and a real integration test connects HTTP client disconnect → server route → real page-recovery service → resolver cancellation, asserting no HTTPS request begins. The preceding head `ca336236c6abcc63592ad6a0a7119d7a741a7855` passed push/PR CI and CircleCI. Latest head `e05978909d8b6585310eff7ec84fc5e7862f532e` adds the integrated HTTP-to-DNS regression and now passes exact-head push CI [51623875233](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623875233), PR CI [51623885697](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51623885697), including full Playwright browser regression, and CircleCI. Earlier head checks do not substitute for this new commit.
+- [#800 — browser model-load/inference cancellation](https://github.com/mixmasti12-create/darkfinmo/pull/800), head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9): exact-head push/PR CI and CircleCI passed.
+- [#811 — neutral UX for owner-cancelled model loads](https://github.com/mixmasti12-create/darkfinmo/pull/811), head `49e9cbdc1e0606212f6d5d080d702cf2ce08b496`, stacked on #800: push CI [51462496943](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51462496943), PR CI [51462508544](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51462508544) and CircleCI passed. Only AbortError owner cancellation becomes a neutral stopped notice; real integrity/runtime failures remain visible.
+
+### Scheduler, storage and governance gates
+
+- #801 PostgreSQL scheduler, #803 object storage, #805 Risk provenance, #806 read-only S4 recovery assessment, #807 draft Linux sandbox and #810 oversized-artifact size guard have recorded exact-head GitHub/CircleCI checks green. #806/#807 PostgreSQL and Linux qualification workflows also passed on their recorded heads. These remain proposals, not commissioning: reconcile the database login/SET ROLE path, attest actual private-bucket policy and canonical evidence-receipt binding, bind Risk reviewer identity to a trusted runtime principal, and qualify the production host before activation.
+- The 13 PRs #798 through #812 were checked for GitHub review submissions on 24 December; none had a submitted independent review at that point. Green checks are not independent review or owner acceptance. Preserve the dependency order: #799/#800/#801 depend on #798; #809 depends on #799; #812 depends on #809; #811 depends on #800; storage/Risk/recovery/sandbox remain on their scheduler chain.
+- No production migration, storage binding, credential change, worker, poller, timer, recovery executor, model-host activation, trading capability or autonomy-level change was made. Owner authority remains final.
+- Backend-first Model Centre implementation remains deferred until all existing P0–P10 roadmap work is complete, reviewed and accepted. This refresh does not change that sequencing.
+
+---
+
+## Latest source-verified continuation — 22 December 2026
+
+**GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`. **Render production:** `darkfinmo-production` is live on that exact SHA in deployment `dep-dckru6s9v7es739ju7n0`. Main DarkFinMo CI [50931125024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125024), GitLab mirror [50931125050](https://github.com/mixmasti12-create/darkfinmo/actions/runs/50931125050) and CircleCI passed.
+
+### Current application and scheduler PR chain
+
+- [#798](https://github.com/mixmasti12-create/darkfinmo/pull/798) publisher isolation, head `4129541e57b3b38a7d114922858dcbad8d3ef17c`: push/PR DarkFinMo CI and CircleCI passed. PR validation is read-only; artifact publication is main-push-only.
+- [#799](https://github.com/mixmasti12-create/darkfinmo/pull/799) search relevance/source retrieval, head `7cb378d435871445b65085916725f43b33b32c60`, and [#800](https://github.com/mixmasti12-create/darkfinmo/pull/800) browser model-load/inference cancellation, head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`: exact-head push/PR CI and CircleCI passed. #799 is lexical relevance screening, not semantic verification.
+- [#809](https://github.com/mixmasti12-create/darkfinmo/pull/809) Free Web Research stop controls, exact head `5ad6c8d30b942e7130c3af7f573875e5e797fb74`, stacked on #799: push DarkFinMo CI [51057502369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502369), PR DarkFinMo CI [51057510613](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057510613), browser smoke [51057502376](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51057502376), and CircleCI passed. Browser logs confirm stop-search and stop-recovery regressions passed and late responses were suppressed. The fix routes Stop actions through form-submit handlers. PR #809 is ready for review but remains unmerged and has no independent review yet; rebase after #799 integrates.
+- [#801](https://github.com/mixmasti12-create/darkfinmo/pull/801) PostgreSQL scheduler parent, head `95719f1d41b242f3f49d4056516a94782db95681`: push/PR DarkFinMo CI, browser smoke, PostgreSQL conformance and CircleCI passed. Migration 0024 currently grants SET-only membership to `neondb_owner`, while the TypeScript pool contract describes a restricted login; actual production connection principal and membership still need reconciliation and isolated Neon rehearsal.
+- [#803](https://github.com/mixmasti12-create/darkfinmo/pull/803) storage, head `1a23c37df7a2c3278f8305a04b29c49e81450bec`: PR DarkFinMo CI, PostgreSQL conformance and CircleCI passed. Caller-supplied `private` metadata is not proof of private-bucket policy; no production bucket/write path is enabled.
+- [#805](https://github.com/mixmasti12-create/darkfinmo/pull/805) Risk provenance, head `e92181644d82a045035b31b6221e1f61435a38ac`: push/PR CI, PostgreSQL 18 conformance, browser smoke and CircleCI passed. Different caller-supplied worker labels do not authenticate independent reviewer principals; spoof/replay and trusted-runtime identity gates remain open.
+- [#806](https://github.com/mixmasti12-create/darkfinmo/pull/806) read-only S4 assessment, head `e62812e128502aac92de715e7493ac8fe9bf161d`: push/PR CI, PostgreSQL conformance, browser smoke and CircleCI passed. It does not perform recovery mutations or enable telemetry writes.
+- [#807](https://github.com/mixmasti12-create/darkfinmo/pull/807) draft Linux scheduler sandbox, head `07997cc61be4b588bf28909f0332b23a430f6237`: push/PR Linux qualification, DarkFinMo CI, browser smoke, PostgreSQL conformance and CircleCI passed. GitHub-runner qualification is not Render-host qualification. #807 supersedes the older draft #780 after its own review.
+- [#810](https://github.com/mixmasti12-create/darkfinmo/pull/810) oversized artifact text guard, head `f3f3f7d2864f4f21ef75369bd958f6ef8d0688bd`: push/PR DarkFinMo CI and CircleCI passed. It is stacked on #803.
+
+### Release, review and owner gates
+
+These implementation PRs remain unmerged. Checked review lists for #798, #800, #805, #808 and #810 contain no submitted reviews; independent security/governance review is still required. Preserve dependency order and rerun exact-head checks after parent merges. No production Neon migration, object-storage binding, worker, poller, timer, recovery executor, model-host activation, real/paper trading or L3/L4 autonomy is enabled. Owner authority remains final.
+
+The [Backend-First Entity Core Master Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md) is the governing architecture and priority record. Older entries below are historical snapshots; this block and live GitHub/Render evidence supersede them.
+---
+
+## Authoritative continuation checkpoint — 22 December 2026
+
+**Current GitHub main:** `d7557d94d38cdb83fda96f6808a91577c651ee77`.  
+**Current live Render deployment:** `dep-dckru6s9v7es739ju7n0`, service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), live on that exact SHA.  
+**Governing plan:** [DarkFinMo Master Execution Plan — Backend-First Entity Core](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md).
+
+### Current direction
+
+The backend-first Model Centre is the approved future architecture, but its implementation is deferred until **all pre-existing roadmap milestones P0–P10** are accepted. First finish the current in-flight PR chain: #798, #799, #800, #809, #801, #803, #805, #806 and #807 with exact-head checks, independent reviews, safe merge order, post-merge tests and Render deployment verification. PR #809 is intentionally stacked on #799 and must be rebased after its parent integrates. Then complete the prior roadmap's public research, Entity Core orchestration/BCL, dynamic specialists, six-employee real-work acceptance, current local-first model/deterministic capability, Evolution, reliability/security/recovery, finance/non-finance proving and existing final owner verification. Only then begin backend Model Centre implementation; provider cutover follows a separate backend/host/owner acceptance. #807 supersedes #780 after its exact-head validation and review. Do not remove Browser WebLLM or start provider migration prematurely.
+
+### Current open implementation dependency chain
+
+#798 is the clean publisher-safety parent. #799 (search quality), #800 (browser model cancellation) and #801 (PostgreSQL S2) depend on it; #809 (Free Web Research stop controls) is a follow-on stacked on #799. #803 (Neon object storage) and #805 (persisted Risk provenance) depend on #801; #806 (read-only S4 assessment) follows #803. #795/#796 and #786 are legacy branches with clean successors. #807 is the clean S2-S4 sandbox successor after #801/#803/#806; #780 remains its older draft predecessor and should not receive duplicate implementation. Close #780 only after #807 exact-head validation and independent review. #476 is stale artwork work and must not be merged unchanged if it regresses current assets.
+
+### Latest exact-head validation — 22 December 2026
+
+- PR #800 current head `06d53a7ebb63e7396f3752ee1b10064cf56dbaa9`: DarkFinMo CI passed on push and pull request; CircleCI passed. Added a regression proving that cancelling a queued inference does not terminate the worker serving an active inference.
+- PR #809 current head `bd22a8d8e2b94d747560116109e9b548a2fdd690`: DarkFinMo CI passed on push and pull request; CircleCI passed. The first attempt failed only because an existing static timeout assertion expected the old controller variable; the assertion was corrected and the refreshed exact head passed.
+- Both PRs remain open, unmerged and without independent review. #809 is stacked on #799. PR #805 still has a separate authenticated-worker-principal gap; its persisted different worker labels are not proof of different authenticated runtimes.
+
+### Scheduler and commissioning state
+
+S0/S1 simulator and S2 transaction contracts exist in main. The PostgreSQL durable adapter, object storage, persisted independent Risk provenance and S4 recovery assessment are proposals in open PRs; no production migration or durable scheduler binding is claimed. S3 host isolation, S5 independent security/governance review and S6 separate owner commissioning remain open. No production scheduler worker, poller, recurring timer or recovery executor is enabled.
+
+All older checkpoint entries below this update are historical and must not override live GitHub, exact-head Actions/reviews or Render deployment evidence.
+
+---
+
 ## Verified continuation update — 22 December 2026 (current GitHub main, production and scheduler gates)
 
 **GitHub main:** `9e9e8789af363b8f84d09b51266d8743fc7821e3`. **Render production:** deployment `dep-dcknvjnb9u1s73fa8i7g` is live on that exact SHA; service `darkfinmo-production` tracks `main`. The feature PRs below are not deployed.
@@ -633,3 +835,46 @@ This update supersedes older continuation snapshots below for the repository, op
 2. Complete the S3 real artifact/evidence backend and production-host qualification, then independent security review.
 3. Bind S4 recovery/observability to the durable adapter and fault-inject restart, stale lease, cancellation, duplicate delivery, stop/pause and restore paths.
 4. Keep PR #780 and PR #769 unmerged until independent review and their remaining acceptance evidence are complete.
+
+
+## Current verified continuation update — 25 December 2026
+
+This dated update supersedes older repository and production snapshots in this file. Re-query GitHub and Render before any later merge, release or deployment decision.
+
+### Repository and production baseline
+
+- GitHub `main`: `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), free plan, branch `main`, deploy trigger `checksPass`.
+- Live Render deployment: `dep-dckru6s9v7es739ju7n0`, confirmed live on the exact `main` SHA above.
+- No PR in the current workstream has been merged or deployed. No production settings, secrets, schema, data, workers, schedules or pollers were changed.
+
+### P0 originating-chat research and cancellation work
+
+The priority remains the user-visible lifecycle: message → intent/task → plan/permission → execution → evidence → normalized result → originating transcript. Research output must preserve useful answer content, source links, source and retrieval timestamps, limitations and evidence status without exposing raw execution logs.
+
+- **Publisher safety — PR #798:** open clean workflow base at `4129541e57b3b38a7d114922858dcbad8d3ef17c`. Its PR validation path is read-only; artifact upload and the write-capable publisher are restricted to main pushes. This is the required base for new application work. Main still contains the older unsafe publisher workflow until the base is independently reviewed and integrated; do not target additional work directly to main.
+- **Search relevance — PR #799:** open at `7cb378d435871445b65085916725f43b33b32c60`, based on #798. Exact-head push/PR CI and CircleCI passed at the last verification. It improves bounded retrieval and useful answers in the originating chat.
+- **Search provenance correction — PR #815:** draft/open at current head `8ae8c7983ddc501cccfb8640fac7ed808f0eb207`, based on the exact #799 head above. A successful search that returns zero accepted sources previously lost the search-level retrieval timestamp because timestamps were carried only on individual source records. The change carries the top-level timestamp through the research response, typed report contract, durable checkpoint sanitizer, checkpoint restore and deterministic no-model retrieval digest. Invalid/unsupported timestamps remain omitted; no source or publication date is invented. Unit tests cover the empty-result digest and checkpoint round trip, and the existing Chromium chat acceptance covers the originating answer, warning, empty evidence status and completed checkpoint.
+  - Latest exact-head GitHub Actions on `66b000f13eff34f39db446424b9f0b0fb74fa2e6`: push run [51740671143](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51740671143) and PR run [51740676840](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51740676840) both passed, including the full Chromium browser regression; CircleCI passed on the same SHA. The final checkpoint-sanitizer follow-up rejects timezone-less timestamps, invalid offsets and the unknown `-00:00` offset; valid timezone-qualified values are normalized to UTC.
+  - An earlier head passed typecheck, unit/smoke tests, build and built-server checks but its browser run exposed an overly strict test assertion that did not account for the existing combined retrieval/provider warning. The expectation was corrected on the latest head; do not treat that earlier failed browser run as a pass.
+- **Cancellation chain:** PR #800 covers browser model-load/inference cancellation; #811 provides neutral cancellation UX and is based on #800. PR #809 adds Free Web Research Stop controls; #812 adds server-side cancellation when the client disconnects and is based on #809. These remain stacked, unmerged PRs; preserve dependency order and rerun exact-head checks after any parent changes.
+- **Search-adapter failure provenance — PR #816:** draft/open at exact head `406d316ee64bfb73d852f09e771c6486bef9a708`, based on PR #812's exact head `e05978909d8b6585310eff7ec84fc5e7862f532e`. A SearXNG or Google News RSS response-body read failure (including an oversized/truncated body) was being swallowed and could be misreported as a successful empty search. The adapter now classifies those failures as `search_node_unavailable` while preserving genuine cancellation reasons. Tests verify provider health reports `unavailable`, another provider can still return valid leads, and total provider failure returns `search_unavailable` rather than an empty-result success. Exact-head GitHub push CI [51825638625](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51825638625), PR CI [51825676406](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51825676406), and CircleCI all passed. This is T1 report/provenance correctness; no provider list, credentials, paid API, cache policy, database, worker or production setting changed.
+- **Additional T1 coverage:** PR #813 (device capability profiler API-failure isolation) and PR #814 (synthetic Chromium account-switch acceptance) are open on #798. Their recorded exact-head CI/browser/CircleCI checks passed; they do not establish real owner-device or P9 sign-in acceptance.
+
+### Remaining review and integration gates
+
+- No independent review submissions were recorded for #798, #799, #808, #813, #814, #815 or #816 at the last check. Automated green checks are not independent review or merge authorization.
+- GitHub branch-protection inspection remains unavailable to the connected integration (403); earlier repository checks indicated protection is not enabled. Do not merge while branch protection and independent-review/release gates remain unresolved.
+- Preserve dependency order: #798 → #799 → #815; #798 → #800 → #811; #798 → #799 → #809 → #812 → #816. PR #812 also includes the server-side client-disconnect cancellation layer. Recheck branch ancestry and exact-head Actions after every parent merge or rebase.
+- PR #808 is the existing documentation reconciliation branch, current head `6fc0b9730ce13f7a0624d63a79ed68447218eee1`, based on main `d7557d94d38cdb83fda96f6808a91577c651ee77`. Its push CI [51740498968](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51740498968), PR CI [51740501315](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51740501315) and CircleCI all passed. On the PR event, read-only Agent OS bundle validation job `159951227989` passed; the artifact upload step and write-capable publisher job `159951448038` were skipped. No publisher write occurred in these latest checks.
+- Scheduler T2 PRs #801, #803, #805, #806, #807 and #810 had passing automated qualification in prior exact-head checks, but remain unreviewed infrastructure/database/storage/sandbox changes. Do not merge, bind production data, or activate any worker or poller without independent Risk/security review and maintainer/owner authorization.
+
+### Immediate next work
+
+1. Obtain independent review for #815 and its parent #799/#798; preserve exact dependency order and do not merge while branch protection and release gates remain unresolved.
+2. Obtain independent review of #798 and the application PRs; resolve branch protection and release/rollback controls before any merge.
+3. Integrate P0 chat/search/cancellation in dependency order, then repeat production commissioning evidence only after approved merges.
+4. Keep durable scheduler/database work behind its isolated validation and independent security gates.
+5. Keep the backend-first model-loading redesign in the recorded later plan; do not displace the current P0 chat/search/cancellation work.
+
+No production deployment, owner acceptance, real-device qualification or worker commissioning is implied by this update.
