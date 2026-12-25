@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildEntityCorePublicResearchRetrievalSummary,
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
@@ -81,4 +82,29 @@ test("deterministic report verification binds normalized provenance to the accep
     acceptedSourceUrls: [acceptedSourceUrl],
   });
   assert.equal(altered.verificationStatus, "failed");
+});
+
+
+test("empty retrieval summaries retain the public-search retrieval timestamp", () => {
+  const summary = buildEntityCorePublicResearchRetrievalSummary({
+    query: "empty public-source search",
+    sources: [],
+    retrievedAt: "2026-12-25T12:02:00.000Z",
+    warning: "All configured public search sources returned no eligible results.",
+  });
+
+  assert.match(summary, /Data Scout did not retrieve any usable public source leads/);
+  assert.match(summary, /Public search results retrieved: 2026-12-25T12:02:00\.000Z/);
+  assert.match(summary, /Research warning: All configured public search sources returned no eligible results\./);
+});
+
+test("empty retrieval summaries omit invalid public-search timestamps", () => {
+  const summary = buildEntityCorePublicResearchRetrievalSummary({
+    query: "invalid timestamp source search",
+    sources: [],
+    retrievedAt: "2026-12-25T12:02:00",
+  });
+
+  assert.doesNotMatch(summary, /Public search results retrieved:/);
+  assert.match(summary, /Data Scout did not retrieve any usable public source leads/);
 });
