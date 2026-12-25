@@ -483,7 +483,7 @@ try {
   await financeAssistantMessage.waitFor({ state: "visible" });
   const financeAnswer = await financeAssistantMessage.last().innerText();
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
-  assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+  assert.equal(researchSearchCalls, 3, "The initial, empty-source, and Finance & News research scenarios each use the public search adapter once.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   const financeScoutEvent = financeDispatch?.events.find((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout");
