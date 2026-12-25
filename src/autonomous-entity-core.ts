@@ -1540,6 +1540,26 @@ const ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS = new Set([
   "limitations_and_no_trade_boundary_visible",
 ]);
 
+function normalizeCapabilityCheckpointRetrievedAt(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 80) return null;
+  const candidate = value.trim();
+  const match = candidate.match(/^(d{4}-d{2}-d{2})T(d{2}):(d{2}):(d{2})(?:.d{1,9})?(Z|([+-])(d{2}):(d{2}))$/i);
+  if (!match || match[5] === "-00:00") return null;
+  const [year, month, day] = match[1].split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return null;
+  const hour = Number(match[2]);
+  const minute = Number(match[3]);
+  const second = Number(match[4]);
+  const offsetHour = match[7] === undefined ? 0 : Number(match[7]);
+  const offsetMinute = match[8] === undefined ? 0 : Number(match[8]);
+  if (hour > 23 || minute > 59 || second > 59
+    || offsetHour > 14 || offsetMinute > 59
+    || (offsetHour === 14 && offsetMinute !== 0)) return null;
+  const timestamp = Date.parse(candidate);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
+
 function sanitizeCapabilityCheckpointOutput(
   value: EntityCapabilityCheckpointOutput | null | undefined,
 ): EntityCapabilityCheckpointOutput | null {
@@ -1925,10 +1945,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(value.retrievedAt === null || typeof value.retrievedAt === "string"
-      ? {
-          retrievedAt: value.retrievedAt === null || !Number.isFinite(Date.parse(value.retrievedAt))
-            ? null : new Date(value.retrievedAt).toISOString(),
-        }
+      ? { retrievedAt: normalizeCapabilityCheckpointRetrievedAt(value.retrievedAt) }
       : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
