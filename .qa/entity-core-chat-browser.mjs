@@ -242,8 +242,8 @@ try {
   const emptyResultText = await emptyResultAnswer.innerText();
   assert.match(emptyResultText, /Public search results retrieved: 2026-12-05T12:02:00\.000Z/,
     "A successful search with no eligible links must still preserve the search timestamp.");
-  assert.match(emptyResultText, /Research warning: All configured public search sources returned no eligible results\./,
-    "The originating answer must explain why no sources were available.");
+  assert.match(emptyResultText, /Research warning: .*All configured public search sources returned no eligible results\./s,
+    "The originating answer must explain why no sources were available, including the provider warning.");
   assert.match(emptyResultText, /Source status: No usable public source records passed the available metadata checks\./,
     "The report must make the empty evidence set explicit.");
   assert.match(emptyResultText, /Evidence boundary:.*Source claims remain unverified/s,
