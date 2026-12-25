@@ -188,6 +188,7 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   try { html = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Free HTML search response exceeded the 1 MB collection limit."); }
   catch (error) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
   if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
@@ -294,6 +295,7 @@ async function queryGoogleNewsRss(fetchImpl, query, timeRange = "", signal) {
   try { xml = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Google News RSS exceeded the 1 MB collection limit."); }
   catch (error) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "Google News RSS response body could not be read or exceeded the 1 MB collection limit.");
   }
   if (xml.length > 1_000_000) throw makeError("search_node_unavailable", "Google News RSS exceeded the collection size limit.");
   const results = parseGoogleNewsRss(xml);
