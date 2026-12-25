@@ -990,7 +990,12 @@ export function MissionControl() {
       await refresh();
       setNotice("The shared " + selectedModel.label + " model is loaded locally. The storage preflight is not a GPU-memory guarantee; device load qualification remains separate. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (caught instanceof Error && caught.name === "AbortError") {
+        setError("");
+        setNotice("Browser model loading stopped. No model was loaded; cached model files remain available.");
+      } else {
+        setError(errorMessage(caught));
+      }
     } finally { setModelLoadBusy(false); }
   }, [browserModelOwnerConsent, loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
