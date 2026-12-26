@@ -726,6 +726,63 @@ test("withholds every low-relevance result when no provider returns a strong can
 
 
 
+test("cancelling while public search response bodies are streaming aborts active readers and skips RSS fallback", async () => {
+  const controller = new AbortController();
+  const bodyReaders = [];
+  let markReadersStarted;
+  const readersStarted = new Promise((resolve) => { markReadersStarted = resolve; });
+  let rssRequests = 0;
+  let bodyAbortCount = 0;
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const hostname = new URL(rawUrl).hostname;
+      if (hostname === "news.google.com") {
+        rssRequests += 1;
+        throw new Error("RSS fallback must not run after owner cancellation.");
+      }
+      const signal = options.signal;
+      assert.ok(signal instanceof AbortSignal, "each upstream response must receive its bounded request signal");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+        body: {
+          getReader() {
+            let rejectRead;
+            const pendingRead = new Promise((_resolve, reject) => { rejectRead = reject; });
+            signal.addEventListener("abort", () => {
+              bodyAbortCount += 1;
+              rejectRead(signal.reason instanceof Error ? signal.reason : new Error("Upstream body was aborted."));
+            }, { once: true });
+            bodyReaders.push({ signal, pendingRead });
+            if (bodyReaders.length === 2) markReadersStarted();
+            return {
+              read: () => pendingRead,
+              cancel: async () => {},
+              releaseLock: () => {},
+            };
+          },
+        },
+      };
+    },
+  });
+
+  const pending = service.search("cancel while reading upstream response bodies", {
+    signal: controller.signal,
+  });
+  await readersStarted;
+  assert.equal(bodyReaders.length, 2, "both parallel providers must have entered response-body streaming");
+  controller.abort(new Error("Owner cancelled during public search body streaming."));
+
+  await assert.rejects(pending, /Owner cancelled during public search body streaming/);
+  assert.ok(bodyReaders.every(({ signal }) => signal.aborted),
+    "cancellation after headers arrive must still abort both body-read signals");
+  assert.equal(bodyAbortCount, 2, "both active response bodies must observe cancellation");
+  assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
+});
+
 test("SearXNG body-read failures are recorded as unavailable rather than no results", async () => {
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
