@@ -86,3 +86,48 @@ This section supersedes only the PR-head and exact-check entries above where the
 ### Remaining gates unchanged
 
 Independent review is still required. Main remains unprotected. PR #798 must be reviewed and safely integrated before dependent branches are rebased to main. The scheduler, object-storage, independent Risk principal, recovery and sandbox commissioning gates remain separate. No P0–P10 acceptance is being declared complete, and backend Model Centre P11 / provider cutover P12 remain deferred.
+
+
+## Final 26 December exact-head integration status — after search and workforce branch refresh
+
+This entry supersedes the immediately preceding continuation delta for current branch heads and states.
+
+### Publisher-safe base #798
+
+- Current exact head: `15d2740e370c6cb3826e9a8bc1d8c4124c66688e`.
+- Push DarkFinMo CI [51959970622](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959970622) — passed.
+- PR DarkFinMo CI [51959975432](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959975432) — passed.
+- CircleCI `ci/circleci: verify` — passed.
+- Includes the read-only specialist account-switch acceptance workflow used by #814. Its pull-request path filter excludes the workflow file itself, so this publisher-only PR does not run the test fixture it does not contain.
+- Still requires independent review before integration into main.
+
+### Temporary-specialist account-switch acceptance #814
+
+- Current exact head: `07bc338c4806b39c93aa71442bdf3ff1b0c3815f`.
+- Base branch: #798 safe publisher branch, exact base head `15d2740e370c6cb3826e9a8bc1d8c4124c66688e`.
+- General DarkFinMo CI push [51959974282](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959974282) — passed; PR [51959979662](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959979662) — passed.
+- Dedicated Chromium account-switch push [51959974299](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959974299) — passed; PR [51959979893](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959979893) — passed.
+- CircleCI `ci/circleci: verify` — passed.
+- PR marked ready for review. This is synthetic-account/browser acceptance only, not real signed-in owner identity or P9 acceptance.
+
+### Combined search provider failure + empty-search provenance #816
+
+- Current exact head: `92ae3eb1095f2c2482968d8813e98aa6627a6330`; base remains #812 branch exact head `e05978909d8b6585310eff7ec84fc5e7862f532e`.
+- Push DarkFinMo CI [51959639119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959639119) — passed; PR CI [51959662138](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959662138) — passed.
+- CircleCI `ci/circleci: verify` — passed.
+- The exact #815 empty-search timestamp/provenance changes and #816 failed-response-body classification are in the same head; the #812 server/client-disconnect cancellation layer remains in the parent chain.
+- PR marked ready for review.
+- PR #815 was closed as superseded after the combined #816 head passed. Its original branch and source commit remain in Git history; no code was deleted or separately merged.
+
+### Documentation PR #808
+
+- Current branch head: `376aad26edeb23e276b59e38bde47de47af81050`.
+- The new exact-head push run [51960259992](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51960259992) and PR run [51960268004](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51960268004) were in progress at this checkpoint; CircleCI was green.
+- Remains draft because its tree still contains the same publisher-isolation workflow delta as #798. After #798 is independently reviewed and integrated, rebase #808 to main and remove the duplicate workflow file delta before merging the documentation.
+
+### Release decision
+
+- No PR was merged during this continuation. Exact-head CI is green on #798, #814 and #816, but none of those PRs has an independent submitted review.
+- Main remains unprotected according to the branch API; required review/status-check enforcement remains off.
+- Render remains live on main `d7557d94d38cdb83fda96f6808a91577c651ee77`. No production migration, object-store bucket, model host, worker, poller, scheduler, timer or recovery executor was enabled.
+- Continue P0–P10. Backend Model Centre P11 and provider cutover P12 remain deferred.
