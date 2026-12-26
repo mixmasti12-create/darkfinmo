@@ -12,9 +12,9 @@ on:
   pull_request:
     branches:
       - main
+      - fix/ci-main-only-publisher-clean-20261222
     paths:
       - ".qa/entity-core-device-capability-profile-browser.mjs"
-      - ".github/workflows/entity-core-device-capability-browser.yml"
       - "src/entity-core-device-capability-profile.mjs"
   workflow_dispatch:
 
