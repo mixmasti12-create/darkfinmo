@@ -275,14 +275,14 @@ try {
   assert.equal(await restoredEmptyRequest.count(), 1,
     "The zero-source request remains present exactly once after reload.");
   const restoredEmptyAnswer = page.locator(".entity-chat-message.is-assistant")
-    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\\./ }).last();
+    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\./ }).last();
   await restoredEmptyAnswer.waitFor({ state: "visible" });
   const restoredEmptyText = await restoredEmptyAnswer.innerText();
-  assert.match(restoredEmptyText, /Public search results retrieved: 2026-12-05T12:02:00\\.000Z/,
+  assert.match(restoredEmptyText, /Public search results retrieved: 2026-12-05T12:02:00\.000Z/,
     "The zero-source assistant answer retains the retrieval timestamp after reload.");
-  assert.match(restoredEmptyText, /Research warning: .*All configured public search sources returned no eligible results\\./s,
+  assert.match(restoredEmptyText, /Research warning: .*All configured public search sources returned no eligible results\./s,
     "The provider limitation remains visible after reload.");
-  assert.match(restoredEmptyText, /Source status: No usable public source records passed the available metadata checks\\./,
+  assert.match(restoredEmptyText, /Source status: No usable public source records passed the available metadata checks\./,
     "The empty evidence status remains visible after reload.");
   assert.match(restoredEmptyText, /Evidence boundary:.*Source claims remain unverified/s,
     "The evidence boundary remains visible after reload.");
