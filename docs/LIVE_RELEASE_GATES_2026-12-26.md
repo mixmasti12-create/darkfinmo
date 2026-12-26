@@ -46,3 +46,43 @@ Every SHA below is the current PR head re-read for this snapshot. “Green” me
 - Keep one DarkFinMo website and Entity Core as the owner command/intelligence surface; retain the six canonical employees and current browser-local model path while the existing roadmap is completed.
 - Complete and accept P0–P10 before beginning P11 backend Model Centre implementation. P12 provider cutover remains a separate later commissioning gate. This snapshot does not reprioritize backend model loading.
 - Preserve free-first research, evidence provenance and timestamps, independent Risk review, bounded specialist permissions, owner authority, kindness/fairness controls and the no-real-money-trading boundary.
+
+
+## Continuation delta — integrated search provenance and specialist browser acceptance — 26 December 2026
+
+This section supersedes only the PR-head and exact-check entries above where they refer to #798, #814, #815 or #816. The earlier table is retained as an audit snapshot.
+
+### Search provenance + provider-body failure integration
+
+- PR [#816](https://github.com/mixmasti12-create/darkfinmo/pull/816) now has exact head `92ae3eb1095f2c2482968d8813e98aa6627a6330`, a child of the previous #816 head `406d316ee64bfb73d852f09e771c6486bef9a708`.
+- The new commit carries the seven-file #815 empty-search timestamp/provenance change into the #816 server cancellation / failed-provider-body classification branch. The #812 server/page cancellation changes and #816 `web-search.mjs` adapter changes remain intact. The tree delta is limited to those seven provenance/report/checkpoint/browser-test files.
+- Exact-head push DarkFinMo CI [51959639119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959639119) — passed.
+- Exact-head PR DarkFinMo CI [51959662138](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959662138) — passed.
+- Exact-head CircleCI `ci/circleci: verify` — passed.
+- PR #815 remains open as the original source branch. Its content is now present on #816 and should not be merged separately; leave it available until independent review confirms the combined #816 branch, then close #815 as superseded.
+
+### Temporary-specialist account-switch acceptance
+
+- PR [#814](https://github.com/mixmasti12-create/darkfinmo/pull/814) current exact head: `07bc338c4806b39c93aa71442bdf3ff1b0c3815f`.
+- Its safe base PR #798 current head: `15d2740e370c6cb3826e9a8bc1d8c4124c66688e`.
+- The dedicated workflow is present with identical blob content on both base and head. Its `pull_request` filter includes `main` and the safe #798 base branch; its paths include the browser fixture/runtime paths but exclude the workflow file itself. Its `push` filter includes the workflow file so workflow-only edits on the test branch still execute the browser qualification.
+- This filter split avoids running a fixture-less account-switch test on publisher-only PR #798, while preserving PR and push coverage for #814.
+- Exact-head dedicated Chromium push run [51959974299](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959974299) — passed.
+- Exact-head dedicated Chromium PR run [51959979893](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959979893) — passed.
+- Exact-head CircleCI `ci/circleci: verify` — passed.
+- The fresh general DarkFinMo CI push [51959974282](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959974282) and PR [51959979662](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959979662) were still in progress at this checkpoint. This browser test uses synthetic session adapters; it is not real owner sign-in, real private account data, production authentication proof or P9 owner acceptance.
+
+### Publisher-safe base refresh
+
+- PR [#798](https://github.com/mixmasti12-create/darkfinmo/pull/798) current head: `15d2740e370c6cb3826e9a8bc1d8c4124c66688e`.
+- This branch now contains the read-only account-switch acceptance workflow used by #814. The workflow's self-path is excluded from `pull_request.paths`, preventing the workflow-only #798 PR diff from running an account-switch fixture absent from #798.
+- Fresh exact-head DarkFinMo CI push [51959970622](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959970622) and PR [51959975432](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959975432) were still in progress at this checkpoint; exact-head CircleCI was pending at last read.
+- The earlier #798 PR run [51959737699](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959737699) failed because the first version of the path filter included the workflow file itself. This was corrected in the later head `15d2740...`; do not carry the old failure forward as the final head result.
+
+### Documentation checkpoint
+
+- PR [#808](https://github.com/mixmasti12-create/darkfinmo/pull/808) head `82c9635ecb16481c4a3dce7f99896f08eb3c4359` passed push CI [51959164904](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959164904), PR CI [51959169389](https://github.com/mixmasti12-create/darkfinmo/actions/runs/51959169389), and CircleCI. The workflow security audit and this continuation delta are documentation-only; no production setting, database, model host, worker or Render deployment was changed.
+
+### Remaining gates unchanged
+
+Independent review is still required. Main remains unprotected. PR #798 must be reviewed and safely integrated before dependent branches are rebased to main. The scheduler, object-storage, independent Risk principal, recovery and sandbox commissioning gates remain separate. No P0–P10 acceptance is being declared complete, and backend Model Centre P11 / provider cutover P12 remain deferred.
