@@ -1,3 +1,7 @@
+> **Priority update — 22 December 2026:** This record remains evidence for the browser WebLLM commissioning implementation and its tested scope. It is no longer the target primary model architecture. The current plan makes a centrally managed backend Model Centre the primary website path; browser WebLLM is retained as an optional, explicitly selected transition provider until the backend passes real-host, security, resource, cancellation, multi-role and owner acceptance. Render remains the website/control plane and must not host model weights or substantial inference. See [DarkFinMo Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-22.md). Do not treat this browser-specific commissioning record as proof that the backend path is complete.
+
+---
+
 # DarkFinMo Agent OS — Phase 8 (Browser Model Centre Commissioning)
 
 Status: implemented, tested and deployed to the isolated preview. The benchmark workflow is available; actual WebGPU model loading/inference on a physical Android device remains unverified. No Termux, Ollama or local companion process is required.
