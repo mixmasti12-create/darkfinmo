@@ -13,6 +13,20 @@ function jsonResponse(payload) {
   ).join("");
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
+function bodyReadFailureResponse(contentType) {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
+    body: {
+      getReader: () => ({
+        read: async () => { throw new Error("Upstream socket closed before the response body completed."); },
+        cancel: async () => {},
+        releaseLock: () => {},
+      }),
+    },
+  };
+}
 test("searches a no-key public metasearch node and normalizes results safely", async () => {
   const requested = [];
   const service = createFreeWebSearchService({
@@ -710,3 +724,63 @@ test("withholds every low-relevance result when no provider returns a strong can
   assert.match(result.warning, /no search lead was passed to Entity Core/i);
 });
 
+
+
+test("SearXNG body-read failures are recorded as unavailable rather than no results", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        return bodyReadFailureResponse("text/html; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return jsonResponse({ results: [{
+          title: "RBI repo rate policy update",
+          url: "https://policy.example.test/rbi-repo-rate",
+          content: "Reserve Bank of India repo rate policy update.",
+        }] });
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI repo rate policy");
+  const source = result.searchSources.find((item) => item.id.startsWith("searxng-"));
+  const health = service.status().sourceRegistry.find((item) => item.id.startsWith("searxng-"));
+  assert.equal(source?.status, "unavailable",
+    "a truncated or failed upstream body is not evidence that the search provider found zero results");
+  assert.equal(health?.health.lastStatus, "unavailable",
+    "provider health must preserve the upstream body-read failure");
+  assert.ok(result.results.some((item) => item.url === "https://policy.example.test/rbi-repo-rate"),
+    "other usable public providers may still return valid leads");
+});
+
+test("Google News RSS body-read failures remain unavailable instead of becoming a false empty search", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        return bodyReadFailureResponse("text/html; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        throw new Error("DuckDuckGo is unreachable.");
+      }
+      if (url.hostname === "news.google.com") {
+        return bodyReadFailureResponse("application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("RBI repo rate policy"),
+    (error) => error?.code === "search_unavailable",
+    "failed response streams from every provider must surface source unavailability, not an empty-result success",
+  );
+  const status = service.status();
+  assert.equal(status.sourceRegistry.find((item) => item.id.startsWith("searxng-"))?.health.lastStatus, "unavailable");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "duckduckgo-html")?.health.lastStatus, "unavailable");
+  assert.equal(status.fallbackAdapters.find((item) => item.id === "google-news-rss")?.health.lastStatus, "unavailable");
+});
