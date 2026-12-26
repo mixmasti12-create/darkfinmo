@@ -784,3 +784,50 @@ test("Google News RSS body-read failures remain unavailable instead of becoming 
   assert.equal(status.sourceRegistry.find((item) => item.id === "duckduckgo-html")?.health.lastStatus, "unavailable");
   assert.equal(status.fallbackAdapters.find((item) => item.id === "google-news-rss")?.health.lastStatus, "unavailable");
 });
+
+
+test("Google News RSS fallback preserves the requested time range and receives the request cancellation signal", async () => {
+  const requests = [];
+  const rss = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI repo rate policy decision</title>'
+    + '<link>https://publisher.example.test/rbi-policy</link>'
+    + '<description>Reserve Bank of India repo rate policy decision.</description>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      requests.push({ url, signal: options.signal });
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+          text: async () => "<html><body></body></html>",
+        };
+      }
+      if (url.hostname === "news.google.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "application/rss+xml; charset=utf-8" : null },
+          text: async () => rss,
+        };
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI repo rate policy India", { timeRange: "day" });
+  const rssRequest = requests.find(({ url }) => url.hostname === "news.google.com");
+  assert.ok(rssRequest, "the news-only fallback is attempted after all HTML sources return no results");
+  assert.equal(rssRequest.url.searchParams.get("q"), "RBI repo rate policy India when:1d",
+    "the requested time range must reach Google News RSS rather than being lost in positional arguments");
+  assert.ok(rssRequest.signal instanceof AbortSignal,
+    "the bounded fallback request must receive its own AbortSignal");
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].url, "https://publisher.example.test/rbi-policy");
+});
