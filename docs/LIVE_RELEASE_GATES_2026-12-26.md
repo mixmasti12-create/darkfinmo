@@ -131,3 +131,11 @@ This entry supersedes the immediately preceding continuation delta for current b
 - Main remains unprotected according to the branch API; required review/status-check enforcement remains off.
 - Render remains live on main `d7557d94d38cdb83fda96f6808a91577c651ee77`. No production migration, object-store bucket, model host, worker, poller, scheduler, timer or recovery executor was enabled.
 - Continue P0–P10. Backend Model Centre P11 and provider cutover P12 remain deferred.
+
+
+## Duplicate-branch cleanup — 26 December 2026
+
+- PR #815 was closed as superseded after its seven-file empty-search timestamp/provenance delta was carried into the fully passing combined #816 head `92ae3eb1095f2c2482968d8813e98aa6627a6330`. Its original commit and branch remain in Git history.
+- PR #780 was closed as superseded by clean successor #807. All five sandbox-specific files (workflow, package manifest, tests, declaration and implementation) were verified byte-identical between the two branches. #807 remains the active sandbox PR stacked after #801/#803/#806 and retains its host qualification, artifact-writer, security-review and owner-commissioning gates.
+- PR #476 remains open because its branding asset/UI files are not identical to current main; however its old head is 474 commits behind current main and must not be merged or rerun on that stale base. If revived, inspect the branding diff, rebase through the publisher-safe base after #798 is integrated, and rerun checks on the exact new head.
+- These were closure/triage operations only. No PR was merged, no branch history was deleted, and no production deployment or configuration was changed.
