@@ -263,6 +263,40 @@ try {
   assert.equal(researchSearchCalls, 2, "The empty-source scenario issues one additional search request.");
   assert.equal(researchPageCalls, 1, "No source page is requested when the search result set is empty.");
 
+
+  // The zero-source result must remain visible in the same conversation after
+  // reload, not only in the transient execution panel or checkpoint store.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const restoredEmptyRequest = page.locator(".entity-chat-message.is-user").filter({
+    hasText: "Search for empty-source-results in public research and cite sources.",
+  });
+  await restoredEmptyRequest.waitFor({ state: "visible" });
+  assert.equal(await restoredEmptyRequest.count(), 1,
+    "The zero-source request remains present exactly once after reload.");
+  const restoredEmptyAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\\./ }).last();
+  await restoredEmptyAnswer.waitFor({ state: "visible" });
+  const restoredEmptyText = await restoredEmptyAnswer.innerText();
+  assert.match(restoredEmptyText, /Public search results retrieved: 2026-12-05T12:02:00\\.000Z/,
+    "The zero-source assistant answer retains the retrieval timestamp after reload.");
+  assert.match(restoredEmptyText, /Research warning: .*All configured public search sources returned no eligible results\\./s,
+    "The provider limitation remains visible after reload.");
+  assert.match(restoredEmptyText, /Source status: No usable public source records passed the available metadata checks\\./,
+    "The empty evidence status remains visible after reload.");
+  assert.match(restoredEmptyText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The evidence boundary remains visible after reload.");
+  const restoredEmptyTrace = page.locator('[aria-label="Task execution trace"]').last();
+  await restoredEmptyTrace.waitFor({ state: "visible" });
+  await expandDisclosure(restoredEmptyTrace);
+  await restoredEmptyTrace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  const restoredEmptyDispatch = await readLatestTaskDispatch("general.public-web-research");
+  const restoredEmptyCheckpoint = restoredEmptyDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(restoredEmptyCheckpoint?.output?.retrievedAt, "2026-12-05T12:02:00.000Z",
+    "The restored durable checkpoint keeps the search timestamp.");
+  assert.ok(restoredEmptyDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "The restored zero-source task remains terminal and completed.");
+
   // Use an ordinary conversational task to exercise no-model interruption
   // recovery separately; public research itself now completes from retrieved
   // evidence without requiring the local model.
