@@ -831,3 +831,50 @@ test("Google News RSS fallback preserves the requested time range and receives t
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].url, "https://publisher.example.test/rbi-policy");
 });
+
+
+test("cancelling during the Google News RSS fallback aborts that in-flight request and preserves the cancellation reason", async () => {
+  const controller = new AbortController();
+  let markFallbackStarted;
+  const fallbackStarted = new Promise((resolve) => { markFallbackStarted = resolve; });
+  let fallbackSignal;
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+          text: async () => "<html><body></body></html>",
+        };
+      }
+      if (url.hostname === "news.google.com") {
+        fallbackSignal = options.signal;
+        markFallbackStarted();
+        return new Promise((_resolve, reject) => {
+          fallbackSignal.addEventListener("abort", () => {
+            reject(fallbackSignal.reason instanceof Error
+              ? fallbackSignal.reason
+              : new Error("RSS fallback request was aborted."));
+          }, { once: true });
+        });
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const pending = service.search("RBI repo rate policy India", {
+    timeRange: "day",
+    signal: controller.signal,
+  });
+  await fallbackStarted;
+  assert.ok(fallbackSignal instanceof AbortSignal,
+    "the active RSS fetch must receive the bounded child signal");
+  controller.abort(new Error("Owner stopped the in-flight Google News fallback."));
+  await assert.rejects(pending, /Owner stopped the in-flight Google News fallback/);
+  assert.equal(fallbackSignal.aborted, true,
+    "cancelling the parent search must abort the in-flight RSS fallback request");
+});
