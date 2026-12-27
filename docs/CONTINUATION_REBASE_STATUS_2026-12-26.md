@@ -1,3 +1,5 @@
+> **Current source of truth (27 December 2026):** [Current live state](CURRENT_LIVE_STATE_2026-12-27.md) supersedes older main, Render, PR-head and dependency status below where they conflict. Historical entries remain retained.
+
 # Live Continuation and Rebase Checkpoint — 26 December 2026
 
 This overlay is the current rebase/check status snapshot for the existing DarkFinMo repository. It supersedes older head SHAs and dependency claims in prior checkpoints only where stated here. It does not claim any code is deployed or independently reviewed.
