@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+import { readEntityCoreResearchResponseJson } from "../src/entity-core-research-response.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -96,6 +97,17 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(dispatch, /stepId: "publish-public-research-report"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-public-research-report"\]/);
 
   assert.match(chat, /const executePublicResearchCapability = async/);
+  const publicResearchStart = chat.indexOf("async function runPublicResearch(");
+  const stockResearchStart = chat.indexOf("async function runStockIntelligenceResearch(", publicResearchStart);
+  assert.ok(publicResearchStart >= 0 && stockResearchStart > publicResearchStart,
+    "general and finance research must keep separate search adapters");
+  const publicResearchAdapter = chat.slice(publicResearchStart, stockResearchStart);
+  assert.match(publicResearchAdapter, /warning: \[result\.warning, typeof data\.warning === "string"/,
+    "public-search relevance warnings must reach Entity Core's ResearchResponse");
+  assert.match(chat, /if \(!sources\.length\) \{[\s\S]*?status: "no_sources"/,
+    "empty or fully withheld search results must not trigger local-model synthesis");
+  assert.match(chat, /textValueForResearch\(research\.warning, 220\)/,
+    "finance/stock search warnings must be preserved before the Data Scout handoff");
   assert.match(chat, /"entity-core-public-research": \(input\) =>/);
   assert.match(chat, /"entity-core-public-research-risk-audit": \(input\) =>/);
   assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
@@ -138,7 +150,10 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
 });
 
 test("Entity Core forwards task cancellation through public, finance and technical research", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const [chat, pageRetrieval] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
+  ]);
   const publicStart = chat.indexOf("const executePublicResearchCapability = async");
   const publicEnd = chat.indexOf("const executePublicResearchRiskAuditCapability = async", publicStart);
   const financeStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
@@ -165,7 +180,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
   assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
-  assert.match(chat, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
   assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
 });
 
@@ -905,14 +920,15 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
 });
 
 test("Entity Core Quant source sensitivity is bound to captured page hashes and both Risk receipts", async () => {
-  const [chat, core, chatStore, candidateModule] = await Promise.all([
+  const [chat, core, chatStore, candidateModule, pageRetrieval] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-chat-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-quant-source-candidates.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chatStore, /pageExcerptSha256\?: string \| null/);
-  assert.match(chat, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
+  assert.match(pageRetrieval, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
   assert.match(chat, /const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates\(acceptedSources\)/);
   assert.match(chat, /createEntityCoreQuantSourceSensitivity\(quantSourceCandidateReview\.candidate\)/);
   assert.match(chat, /reviewEntityCoreQuantSourceSensitivity\(\{/);
@@ -1289,4 +1305,83 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(brief, /riskTask\.parentTaskId !== parent\.taskId/);
   assert.match(brief, /reviewedTaskId === scoutTask\.taskId/);
   assert.match(brief, /dataScoutTask\.status !== "completed" \|\| riskTask\.status !== "completed"/);
+});
+
+
+test("chat delegates page retrieval to the bounded concurrent helper", async () => {
+  const [chat, retrieval] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-public-page-retrieval.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /retrieveEntityCorePublicResearchPages\(sources, parentSignal/);
+  assert.match(retrieval, /Promise\.all\(/);
+  assert.match(retrieval, /sources\.slice\(0, MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES\)\.map\(async \(source\) =>/);
+  assert.match(retrieval, /timeoutMs/);
+  assert.match(retrieval, /onTimeout: \(\) => linkedAbort\.controller\.abort\(\)/);
+  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
+});
+
+
+test("chat progress label does not misrepresent research and orchestration activity as local generation", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.ok(chat.includes("<small>Working on your request…</small>"));
+  assert.ok(!chat.includes("<small>Generating locally…</small>"));
+});
+
+
+test("research response JSON streaming preserves the exact owner cancellation reason", async () => {
+  const parent = new AbortController();
+  const ownerReason = new Error("Owner cancelled during research response body streaming.");
+  let bodyReadStarted = false;
+  const response = {
+    json() {
+      bodyReadStarted = true;
+      return new Promise((_resolve, reject) => {
+        parent.signal.addEventListener("abort", () => reject(parent.signal.reason), { once: true });
+      });
+    },
+  };
+
+  const pending = readEntityCoreResearchResponseJson(response, parent.signal);
+  assert.equal(bodyReadStarted, true, "the JSON body read must be active before cancellation.");
+  parent.abort(ownerReason);
+  await assert.rejects(pending, (caught) => caught === ownerReason);
+});
+
+test("research response reader returns null for unrelated malformed JSON while the task remains active", async () => {
+  const result = await readEntityCoreResearchResponseJson({
+    async json() { throw new Error("Malformed JSON response."); },
+  });
+  assert.equal(result, null);
+});
+
+test("research response reader does not begin reading after parent cancellation", async () => {
+  const parent = new AbortController();
+  const ownerReason = new Error("Owner already cancelled this research task.");
+  parent.abort(ownerReason);
+  let readCount = 0;
+  const response = {
+    async json() {
+      readCount += 1;
+      return {};
+    },
+  };
+
+  await assert.rejects(
+    readEntityCoreResearchResponseJson(response, parent.signal),
+    (caught) => caught === ownerReason,
+  );
+  assert.equal(readCount, 0);
+});
+
+test("public, financial and World Bank research paths share the cancellation-aware response reader", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.equal(
+    (chat.match(/readEntityCoreResearchResponseJson\(response, parentSignal\)/g) ?? []).length,
+    3,
+    "general, instrument and World Bank public-research routes must share one response-body cancellation boundary",
+  );
+  assert.match(chat, /Parent task cancelled public research/);
+  assert.match(chat, /Parent task cancelled financial research/);
+  assert.match(chat, /Parent task cancelled macro research/);
 });

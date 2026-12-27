@@ -648,21 +648,22 @@ test("Entity Core can export an assistant report as a local Markdown file with s
 });
 
 test("Entity Core retrieves a bounded number of public pages after search and keeps provenance separate", async () => {
-  const [chat, sourceCandidates, store, reader, readerTests] = await Promise.all([
+  const [chat, pageRetrieval, sourceCandidates, store, reader, readerTests] = await Promise.all([
     read("src/entity-core-chat.tsx"),
+    read("src/entity-core-public-page-retrieval.mjs"),
     read("src/entity-core-quant-source-candidates.mjs"),
     read("src/entity-chat-store.ts"),
     read("research-page.mjs"),
     read("research-page.test.mjs"),
   ]);
-  assert.match(chat, /MAX_RESEARCH_PAGE_FETCHES = 2/);
-  assert.match(chat, /sanitizeEntityCoreCapturedPageExcerpt\(pageText\)/);
+  assert.match(pageRetrieval, /MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES = 2/);
+  assert.match(pageRetrieval, /sanitizeEntityCoreCapturedPageExcerpt\(pageText\)/);
   assert.match(sourceCandidates, /MAX_SOURCE_EXCERPT_CHARS = 2_200/);
   assert.match(sourceCandidates, /function cleanExcerpt\(value\)/);
-  assert.match(chat, /fetch\("\/api\/v1\/research\/page"/);
-  assert.match(chat, /pagePublishedAt/);
-  assert.match(chat, /pageRetrievedAt/);
-  assert.match(chat, /pageStatus = "retrieved-unverified"/);
+  assert.match(pageRetrieval, /fetchImpl\("\/api\/v1\/research\/page"/);
+  assert.match(pageRetrieval, /pagePublishedAt/);
+  assert.match(pageRetrieval, /pageRetrievedAt/);
+  assert.match(pageRetrieval, /pageStatus = "retrieved-unverified"/);
   assert.match(chat, /did not return a valid retrieval timestamp; source dates were not invented/);
   assert.match(chat, /Search snippet only · page not retrieved/);
   assert.match(chat, /Extracted page text available · unverified/);
