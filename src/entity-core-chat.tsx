@@ -3,6 +3,7 @@ import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
+import { retrieveEntityCorePublicResearchPages } from "./entity-core-public-page-retrieval.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
@@ -325,7 +326,6 @@ function getEntityChatExecutionSessionId(): string {
 
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
-const MAX_RESEARCH_PAGE_FETCHES = 2;
 
 const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
@@ -383,6 +383,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         });
         return {
           ...result,
@@ -396,6 +397,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
+          signal: options.signal,
         }, onPartialText);
         return {
           ...result,
@@ -487,6 +489,7 @@ type ResearchResponse = {
   sourceDiversity?: EntityCoreSourceDiversity;
   warning: string | null;
   analysis: string | null;
+  retrievedAt?: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
   quantSourceSensitivity?: EntityCoreQuantSourceSensitivity | null;
@@ -597,83 +600,10 @@ async function retrievePublicResearchPages(
   sources: EntityChatSource[],
   parentSignal?: AbortSignal,
 ): Promise<ResearchResponse> {
-  if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
-  const pageWarnings: string[] = [];
-  for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
-    const linkedAbort = createForwardedResearchAbortController(parentSignal);
-    try {
-      const { pageResponse, pageBody } = await runWithTimeout(async () => {
-        const pageResponse = await fetch("/api/v1/research/page", {
-          method: "POST",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({ url: source.url }),
-          signal: linkedAbort.controller.signal,
-        });
-        const pageBody: unknown = await pageResponse.json().catch(() => null);
-        return { pageResponse, pageBody };
-      }, {
-        timeoutMs: 15_000,
-        errorMessage: "Public source page retrieval timed out after 15 seconds.",
-        onTimeout: () => linkedAbort.controller.abort(),
-      });
-      if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
-        const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
-          ? (pageBody as Record<string, unknown>).message
-          : null;
-        pageWarnings.push(source.title + ": " + (typeof failure === "string" ? failure.slice(0, 140) : "Public page retrieval was unavailable."));
-        continue;
-      }
-      const page = pageBody as Record<string, unknown>;
-      const pageText = typeof page.text === "string" ? page.text.trim() : "";
-      const pageRetrievedAt = typeof page.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
-        ? new Date(page.retrievedAt).toISOString()
-        : null;
-      if (!pageText || !pageRetrievedAt) {
-        pageWarnings.push(source.title + ": the reader returned no bounded text or retrieval timestamp.");
-        continue;
-      }
-      const pageFinalUrl = typeof page.finalUrl === "string" ? safePublicUrl(page.finalUrl) : null;
-      if (page.finalUrl !== undefined && page.finalUrl !== null && !pageFinalUrl) {
-        pageWarnings.push(source.title + ": the page reader returned an invalid final URL.");
-        continue;
-      }
-      const canonicalUrlDeclared = page.canonicalUrlDeclared === true;
-      const canonicalUrlValue = Object.prototype.hasOwnProperty.call(page, "canonicalUrlTarget")
-        ? page.canonicalUrlTarget : page.canonicalUrl;
-      const pageCanonicalUrl = canonicalUrlDeclared && typeof canonicalUrlValue === "string"
-        ? safePublicUrl(canonicalUrlValue) : null;
-      source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
-      source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
-      source.pageRetrievedAt = pageRetrievedAt;
-      source.pageFinalUrl = pageFinalUrl;
-      source.pageFinalUrlStatus = pageFinalUrl ? "reported_unverified" : "not_reported";
-      source.pageCanonicalUrl = pageCanonicalUrl;
-      source.pageCanonicalUrlStatus = !canonicalUrlDeclared ? "not_reported"
-        : pageCanonicalUrl ? "declared_unverified" : "declared_unusable";
-      const { sanitizeEntityCoreCapturedPageExcerpt } = await import("./entity-core-quant-source-candidates.mjs");
-       const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
-      source.pageExcerpt = pageExcerpt;
-      source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
-      source.pageStatus = "retrieved-unverified";
-    } catch (caught) {
-      if (parentSignal?.aborted) throw caught;
-      pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
-    } finally {
-      linkedAbort.cleanup();
-    }
-  }
-  const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
-  return {
-    sources,
-    warning: pageWarnings.length
-      ? "Retrieved " + retrievedCount + " of up to " + Math.min(sources.length, MAX_RESEARCH_PAGE_FETCHES)
-        + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
-      : null,
-    analysis: null,
-  };
+  return retrieveEntityCorePublicResearchPages(sources, parentSignal, {
+    safePublicUrl,
+  });
 }
-
 async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
@@ -695,10 +625,22 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
     linkedAbort.cleanup();
   }
   const { response, body } = searchResult;
-  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error("Public research returned HTTP " + response.status + ".");
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("Public research returned HTTP " + response.status + " without a readable response body.");
   }
   const data = body as Record<string, unknown>;
+  const responseErrorCode = typeof data.error === "string"
+    && /^[a-z][a-z0-9_]{1,79}$/.test(data.error)
+    ? data.error
+    : null;
+  const responseErrorMessage = typeof data.message === "string"
+    ? data.message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 220)
+    : "";
+  if (!response.ok || responseErrorCode) {
+    const status = responseErrorCode ? " (" + responseErrorCode + ")" : "";
+    const explanation = responseErrorMessage || "The public search service did not provide an explanation.";
+    throw new Error("Public research unavailable (HTTP " + response.status + status + "): " + explanation);
+  }
   if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
     throw new Error("The public search adapter did not return a valid retrieval timestamp; source dates were not invented.");
   }
@@ -727,6 +669,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
   const result = await retrievePublicResearchPages(sources, parentSignal);
   return {
     ...result,
+    retrievedAt: searchRetrievedAt,
     warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
       .filter(Boolean).join(" ") || null,
   };
@@ -3343,6 +3286,17 @@ export function EntityCoreChat() {
     } finally { setLoadingModel(false); }
   }, [loadingModel, modelStatus.loaded, modelStatus.loading]);
 
+  const cancelLocalModelLoad = useCallback(async () => {
+    try {
+      const kernel = await loadEntityBrowserModelKernel();
+      if (!kernel.cancelLoad()) {
+        setError("No active browser-local model load was available to cancel.");
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The browser-local model load could not be cancelled.");
+    }
+  }, []);
+
   const addFiles = useCallback(async (selected: FileList | File[]) => {
     const incoming = Array.from(selected);
     if (!incoming.length) return;
@@ -4195,6 +4149,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.data-scout-synthesis.input.v1",
             outputContractId: "entity-core.data-scout-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
@@ -4239,6 +4197,7 @@ export function EntityCoreChat() {
           };
           return recordResult(result, "completed");
         } catch (caught) {
+          if (input.signal?.aborted) throw caught;
           const reason = caught instanceof Error
             ? caught.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 280)
             : "The local synthesis could not be validated.";
@@ -4343,6 +4302,10 @@ export function EntityCoreChat() {
             inputContractId: "entity-core.quant-strategist-synthesis.input.v1",
             outputContractId: "entity-core.quant-strategist-synthesis.output.v1",
             safetyDisposition: "requires_review",
+            sourceTaskId: input.task.taskId,
+            sourceStepId: input.step.stepId,
+            sourceExecutionRunId: input.task.executionRunId ?? undefined,
+            signal: input.signal,
           });
           if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
             || generated.providerKind !== "browser-local"
@@ -6080,6 +6043,7 @@ export function EntityCoreChat() {
           query: userText,
           sources: acceptedSources,
           warning: publicResearchResult.warning,
+          retrievedAt: publicResearchResult.retrievedAt,
         });
         const reportText = buildEntityCorePublicResearchReportText(draftAnswer, acceptedSources);
         publicResearchCommanderDraft = {
@@ -6752,6 +6716,7 @@ export function EntityCoreChat() {
               sources: savedSearch.output.sources as EntityChatSource[],
               warning: savedSearch.output.warning ?? null,
               analysis: savedSearch.output.analysis ?? null,
+              retrievedAt: typeof savedSearch.output.retrievedAt === "string" ? savedSearch.output.retrievedAt : null,
             };
             await recordCapabilityProgress(
               "public-search",
@@ -6933,6 +6898,7 @@ export function EntityCoreChat() {
                 : "",
             ].filter(Boolean).join(" ") || null,
             analysis: typeof savedSearch?.output?.analysis === "string" ? savedSearch.output.analysis : null,
+            retrievedAt: typeof savedSearch?.output?.retrievedAt === "string" ? savedSearch.output.retrievedAt : null,
             ...(dataScoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: dataScoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),
@@ -10458,9 +10424,15 @@ export function EntityCoreChat() {
             </span>
             {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
               && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
-                <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
-                  {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
-                </button>
+                modelStatus.loading ? (
+                  <button type="button" onClick={() => void cancelLocalModelLoad()}>
+                    Stop model load
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel}>
+                    {loadingModel ? "Preparing…" : "Load local model"}
+                  </button>
+                )
               ) : null}
           </div>
         </header>
@@ -10481,6 +10453,7 @@ export function EntityCoreChat() {
                 : undefined}
             />
             <small>{modelStatus.message || "Preparing the browser-local model…"}</small>
+            <small>This WebLLM worker is shared with Browser Agent OS. Stopping this load stops the shared load for both surfaces; verified cached files remain available.</small>
           </section>
         ) : activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && modelStatus.lastError ? (
           <section className="entity-chat-model-loading is-error" role="status" aria-label="Browser model loading error">
@@ -10778,7 +10751,7 @@ export function EntityCoreChat() {
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
               <div className="entity-chat-avatar">D</div>
               <div className="entity-chat-message-body">
-                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Generating locally…</small></div>
+                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Working on your request…</small></div>
                 <p>{streamingText}</p>
               </div>
             </article>

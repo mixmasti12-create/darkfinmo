@@ -932,3 +932,62 @@ test("cancelled orchestrator signal stops the specialist before external work", 
   await assert.rejects(bound.executor({ task: TASK, step, signal: controller.signal }), /cancelled|budget/);
   assert.equal(h.records.toolCalls.length, 0);
 });
+
+
+test("former-owner closeout revokes and purges the exact task after an account switch", async () => {
+  let cleanupInput;
+  const h = makeHarness({
+    specialists: {
+      retireAfterOwnerSwitch: async (input) => {
+        cleanupInput = input;
+        return {
+          retired: true,
+          bindingDisabled: true,
+          privateMemoryPurged: true,
+          privateWorkspacePurged: true,
+          accountId: input.accountId,
+          taskId: input.taskBinding.taskId,
+          traceId: input.taskBinding.traceId,
+          executionRunId: input.taskBinding.executionRunId,
+          executionSessionId: input.executionSessionId,
+          specialistIds: [specialistId],
+          interruptedReservationCount: 1,
+        };
+      },
+    },
+  });
+  const { specialist, bound } = await bindDefault(h);
+  const specialistId = specialist.specialistId;
+  h.setAccount("00000000-0000-4000-8000-000000000002");
+
+  const result = await h.bridge.retireForTaskAfterOwnerSwitch({
+    accountId: ACCOUNT,
+    taskBinding: {
+      taskId: TASK.taskId,
+      traceId: TASK.traceId,
+      executionRunId: TASK.executionRunId,
+    },
+    executionSessionId: "former-owner-session-001",
+    reason: "cancelled",
+  });
+
+  assert.equal(cleanupInput.accountId, ACCOUNT);
+  assert.deepEqual(cleanupInput.taskBinding, {
+    taskId: TASK.taskId,
+    traceId: TASK.traceId,
+    executionRunId: TASK.executionRunId,
+  });
+  assert.equal(cleanupInput.executionSessionId, "former-owner-session-001");
+  assert.equal(cleanupInput.requireTerminalTask, true);
+  assert.equal(cleanupInput.requireDifferentAuthenticatedAccount, true);
+  assert.equal(cleanupInput.requireLocalOnlyCleanup, true);
+  assert.equal(result.retired, true);
+  assert.equal(result.bindingDisabled, true);
+  assert.equal(result.privateMemoryPurged, true);
+  assert.equal(result.privateWorkspacePurged, true);
+  assert.deepEqual(result.specialistIds, [specialistId]);
+  assert.equal(result.interruptedReservationCount, 1);
+  assert.deepEqual(h.bridge.getExecutorIds(), [],
+    "A confirmed former-owner cleanup must detach the old local executor.");
+  assert.ok(bound.executorId.startsWith("entity-core-specialist:"));
+});

@@ -35,6 +35,8 @@ export type EntityCoreModelGenerateOptions = {
   maxTokens: number;
   system: EntityCoreModelSystem;
   responseSchema?: Record<string, unknown>;
+  /** Cancels an in-flight browser-local generation when its owning task is cancelled. */
+  signal?: AbortSignal;
 };
 export type EntityCoreModelResult = Record<string, unknown> & {
   content: string;

@@ -118,6 +118,22 @@ function normalizeModelRecommendationRequest(input = {}) {
   return { agentId, taskProfile: normalized };
 }
 
+function normalizeAbortSignal(value) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value.aborted !== "boolean" || typeof value.addEventListener !== "function"
+    || typeof value.removeEventListener !== "function") {
+    throw new TypeError("Model inference signal must be an AbortSignal.");
+  }
+  return value;
+}
+
+function throwIfAborted(signal) {
+  if (!signal?.aborted) return;
+  const error = new Error("The Entity Core task was cancelled during model inference.");
+  error.name = "AbortError";
+  throw error;
+}
+
 function normalizeGenerateOptions(options = {}) {
   const optionalText = (value, field, max = 180) => {
     if (value === undefined || value === null || value === "") return undefined;
@@ -146,6 +162,7 @@ function normalizeGenerateOptions(options = {}) {
       : 512,
     system: options.system === "agent-os" ? "agent-os" : "entity-core",
     responseSchema: options.responseSchema ?? options.format,
+    signal: normalizeAbortSignal(options.signal),
   };
 }
 
@@ -374,7 +391,9 @@ export function createEntityCoreModelCentre(options = {}) {
     const startedAt = globalThis.performance?.now?.() ?? Date.now();
     let result;
     try {
+      throwIfAborted(generateOptions.signal);
       result = objectValue(await provider.generate(safeMessages, generateOptions));
+      throwIfAborted(generateOptions.signal);
       if (!result || typeof result.content !== "string" || !result.content.trim()
         || result.cloudFallbackUsed === true) {
         throw new Error("The selected Model Centre provider returned an invalid or non-local result.");
@@ -406,7 +425,9 @@ export function createEntityCoreModelCentre(options = {}) {
     const startedAt = globalThis.performance?.now?.() ?? Date.now();
     let result;
     try {
+      throwIfAborted(generateOptions.signal);
       result = objectValue(await provider.generateStreaming(safeMessages, generateOptions, onPartialText));
+      throwIfAborted(generateOptions.signal);
       if (!result || typeof result.content !== "string" || !result.content.trim() || result.cloudFallbackUsed === true) {
         throw new Error("The selected Model Centre provider returned an invalid streaming result.");
       }

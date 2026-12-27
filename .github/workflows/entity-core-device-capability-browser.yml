@@ -7,6 +7,7 @@ on:
       - test/entity-core-*
     paths:
       - ".qa/entity-core-device-capability-profile-browser.mjs"
+      - ".github/workflows/entity-core-device-capability-browser.yml"
       - "src/entity-core-device-capability-profile.mjs"
   pull_request:
     branches:
