@@ -104,7 +104,7 @@ async function runRiskAuditorTask(
   target,
   reviewedDeliverableDigest,
   workerId,
-  { privacyClass = target.privacyClass, evidenceRefs, reviewPayload, allowIdle = false } = {},
+  { privacyClass = target.privacyClass, evidenceRefs, reviewPayload, allowIdle = false, notBeforeAt = NOW } = {},
 ) {
   const canonicalReviewPayload = createEntityCoreSchedulerRiskReviewPayload({
     reviewedTaskId: target.taskId,
@@ -128,6 +128,7 @@ async function runRiskAuditorTask(
     traceId: "risk-review-" + randomUUID(),
     agentId: "risk-auditor",
     privacyClass,
+    notBeforeAt,
     reviewerAgentId: null,
     requiresRiskReview: false,
     capabilityIds: [...target.capabilityIds],
@@ -675,7 +676,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
 
       const sameWorkerReview = await runRiskAuditorTask(
-        adapter, taskA, DIGEST, WORKER_PRINCIPAL_ID, { evidenceRefs: targetEvidenceRefs, allowIdle: true },
+        adapter, taskA, DIGEST, WORKER_PRINCIPAL_ID, { evidenceRefs: targetEvidenceRefs, allowIdle: true, notBeforeAt: "2026-12-22T00:30:00.000Z" },
       );
       assert.equal(sameWorkerReview.status, "idle", "a Data Scout login cannot execute a Risk Auditor task");
       const sameWorkerCompletionEvent = {
@@ -1016,6 +1017,16 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       const overflowCommand = enqueueCommand(envelope());
       const overflowTask = overflowCommand.envelope;
       await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(overflowCommand));
+      // The adapter claims the next eligible task, not an arbitrary task ID.
+      // Park any earlier Data Scout work so this assertion exercises the exact
+      // row whose fencing token was moved to Number.MAX_SAFE_INTEGER.
+      await admin.query(
+        `UPDATE public.entity_core_scheduler_task_state
+            SET not_before_at='2026-12-22T00:30:00.000Z'::timestamptz
+          WHERE user_id=$1 AND task_id<>$2 AND agent_id='data-scout'
+            AND scheduler_status IN ('queued','leased','checkpointed')`,
+        [OWNER, overflowTask.taskId],
+      );
       await admin.query(
         "UPDATE public.entity_core_scheduler_task_state SET fencing_token=$3::bigint WHERE user_id=$1 AND task_id=$2",
         [OWNER, overflowTask.taskId, "9007199254740991"],
