@@ -118,8 +118,8 @@ export function assertEntityCoreSchedulerDurableAdapter(adapter) {
  */
 export function assertEntityCoreSchedulerDurableTransaction(transaction) {
   plainObject(transaction, "transaction context");
-  if (transaction.isolationLevel !== "serializable") {
-    fail("insufficient_isolation", "Scheduler durable transactions require serializable isolation.");
+  if (transaction.isolationLevel !== "serializable" || transaction.readOnly !== false) {
+    fail("insufficient_isolation", "Scheduler durable writes require a serializable read/write transaction.");
   }
   for (const method of ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_METHODS) {
     if (typeof transaction[method] !== "function") {
@@ -127,6 +127,37 @@ export function assertEntityCoreSchedulerDurableTransaction(transaction) {
     }
   }
   return transaction;
+}
+
+const DURABLE_READ_METHODS = Object.freeze([
+  "readTask",
+  "readTaskEvents",
+  "readControlState",
+  "listRecoverableTasks",
+]);
+
+/**
+ * Validate and narrow a database-enforced, serializable READ ONLY transaction.
+ * Mutating methods are intentionally not exposed to the callback.
+ */
+export function assertEntityCoreSchedulerDurableReadTransaction(transaction) {
+  plainObject(transaction, "read-only transaction context");
+  if (transaction.isolationLevel !== "serializable" || transaction.readOnly !== true) {
+    fail("insufficient_isolation", "Scheduler recovery reads require a serializable READ ONLY transaction.");
+  }
+  for (const method of DURABLE_READ_METHODS) {
+    if (typeof transaction[method] !== "function") {
+      fail("missing_transaction_operation", "Read-only transaction context is missing operation: " + method + ".");
+    }
+  }
+  return Object.freeze({
+    isolationLevel: "serializable",
+    readOnly: true,
+    readTask: transaction.readTask.bind(transaction),
+    readTaskEvents: transaction.readTaskEvents.bind(transaction),
+    readControlState: transaction.readControlState.bind(transaction),
+    listRecoverableTasks: transaction.listRecoverableTasks.bind(transaction),
+  });
 }
 
 /**
@@ -144,5 +175,20 @@ export async function withEntityCoreSchedulerDurableTransaction(adapter, operati
   return durableAdapter.transaction(
     async (transaction) => operation(assertEntityCoreSchedulerDurableTransaction(transaction)),
     Object.freeze({ isolationLevel: "serializable", readOnly: false }),
+  );
+}
+
+/**
+ * Run scheduler recovery/observability reads in a database-enforced
+ * serializable READ ONLY transaction. The callback receives only read methods.
+ */
+export async function withEntityCoreSchedulerDurableReadTransaction(adapter, operation) {
+  const durableAdapter = assertEntityCoreSchedulerDurableAdapter(adapter);
+  if (typeof operation !== "function") {
+    fail("invalid_operation", "A scheduler read transaction operation callback is required.");
+  }
+  return durableAdapter.transaction(
+    async (transaction) => operation(assertEntityCoreSchedulerDurableReadTransaction(transaction)),
+    Object.freeze({ isolationLevel: "serializable", readOnly: true }),
   );
 }
