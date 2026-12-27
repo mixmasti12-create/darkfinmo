@@ -6131,7 +6131,7 @@ export function EntityCoreChat() {
       const dataScoutSynthesis = research.dataScoutSynthesis;
       const dataScoutSynthesisContext = dataScoutSynthesis
         ? dataScoutSynthesis.status === "completed" && typeof dataScoutSynthesis.reportText === "string"
-          ? "Data Scout source-linked synthesis (intermediate model output; publisher claims remain unverified):\\n"
+          ? "Data Scout source-linked synthesis (intermediate model output; publisher claims remain unverified):\n"
             + dataScoutSynthesis.reportText
           : "Data Scout model synthesis status: " + dataScoutSynthesis.message
         : "";
@@ -6142,6 +6142,7 @@ export function EntityCoreChat() {
           : "",
         memoryContext,
         research.sources.length ? "Retrieved public source leads (unverified):\n" + researchPrompt(research.sources) : "",
+        dataScoutSynthesisContext,
         researchAuditResult
           ? "Risk Auditor provenance review (metadata checks only; source claims remain unverified):\n"
             + researchAuditResult.summary
