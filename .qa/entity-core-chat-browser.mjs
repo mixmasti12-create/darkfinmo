@@ -319,9 +319,15 @@ try {
     .filter({ hasText: "Public research unavailable (HTTP 503 (search_unavailable))" }).last();
   await unavailableAnswer.waitFor({ state: "visible" });
   const unavailableText = await unavailableAnswer.innerText();
-  assert.ok(unavailableText.includes("All configured public search sources and the news-only fallback are unavailable."),,    "The server-provided explanation must be preserved in the originating answer.");
-  assert.ok(unavailableText.includes("Use a direct public search link; no source result was retrieved."),,    "The owner must receive the available fallback guidance rather than a generic HTTP error.");
-  assert.ok(unavailableText.includes("Source status: No usable public source records passed the available metadata checks."),,    "A provider failure must not be presented as a successful empty-source retrieval.");
+  assert.ok(
+    unavailableText.includes("All configured public search sources and the news-only fallback are unavailable."),
+    "The server-provided explanation must be preserved in the originating answer.");
+  assert.ok(
+    unavailableText.includes("Use a direct public search link; no source result was retrieved."),
+    "The owner must receive the available fallback guidance rather than a generic HTTP error.");
+  assert.ok(
+    unavailableText.includes("Source status: No usable public source records passed the available metadata checks."),
+    "A provider failure must not be presented as a successful empty-source retrieval.");
   assert.match(unavailableText, /Evidence boundary:.*Source claims remain unverified/s);
   const unavailableTrace = page.locator('[aria-label="Task execution trace"]').last();
   await unavailableTrace.waitFor({ state: "visible" });
