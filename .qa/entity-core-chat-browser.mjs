@@ -17,6 +17,32 @@ let researchPageCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
 await page.route("**/api/v1/research/search*", async (route) => {
   researchSearchCalls += 1;
+  const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+  if (query.includes("provider-unavailable")) {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "search_unavailable",
+        message: "All configured public search sources and the news-only fallback are unavailable. Use a direct public search link; no source result was retrieved.",
+        apiKeyRequired: false,
+        fallbackAvailable: true,
+      }),
+    });
+    return;
+  }
+  if (query.includes("empty-source-results")) {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retrievedAt: "2026-12-05T12:02:00.000Z",
+        results: [],
+        warning: "All configured public search sources returned no eligible results.",
+      }),
+    });
+    return;
+  }
   await route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -217,6 +243,113 @@ try {
   const restoredEvents = await restoredTrace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(restoredEvents.some((value) => value.includes("task completed")), "The saved research task trace survives reload.");
 
+  // Exercise the no-source path as a completed retrieval result. Even when
+  // every candidate is withheld, the originating answer must retain the
+  // search retrieval timestamp and the provider limitation.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Search for empty-source-results in public research and cite sources.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const emptyResultAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\./ }).last();
+  await emptyResultAnswer.waitFor({ state: "visible" });
+  const emptyResultText = await emptyResultAnswer.innerText();
+  assert.match(emptyResultText, /Public search results retrieved: 2026-12-05T12:02:00\.000Z/,
+    "A successful search with no eligible links must still preserve the search timestamp.");
+  assert.match(emptyResultText, /Research warning: .*All configured public search sources returned no eligible results\./s,
+    "The originating answer must explain why no sources were available, including the provider warning.");
+  assert.match(emptyResultText, /Source status: No usable public source records passed the available metadata checks\./,
+    "The report must make the empty evidence set explicit.");
+  assert.match(emptyResultText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The no-source report must retain the evidence boundary.");
+  const emptyResultTrace = page.locator('[aria-label="Task execution trace"]').last();
+  await emptyResultTrace.waitFor({ state: "visible" });
+  await expandDisclosure(emptyResultTrace);
+  await emptyResultTrace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  const emptyResultDispatch = await readLatestTaskDispatch("general.public-web-research");
+  const emptySearchCheckpoint = emptyResultDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(emptySearchCheckpoint?.output?.retrievedAt, "2026-12-05T12:02:00.000Z",
+    "The durable public-search checkpoint must preserve the top-level retrieval timestamp.");
+  assert.equal(emptySearchCheckpoint?.output?.sources?.length, 0,
+    "No malformed or absent source record may be invented.");
+  assert.ok(emptyResultDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "A completed empty-source research task remains a terminal completed result.");
+  assert.equal(researchSearchCalls, 2, "The empty-source scenario issues one additional search request.");
+  assert.equal(researchPageCalls, 1, "No source page is requested when the search result set is empty.");
+
+
+  // The zero-source result must remain visible in the same conversation after
+  // reload, not only in the transient execution panel or checkpoint store.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const restoredEmptyRequest = page.locator(".entity-chat-message.is-user").filter({
+    hasText: "Search for empty-source-results in public research and cite sources.",
+  });
+  await restoredEmptyRequest.waitFor({ state: "visible" });
+  assert.equal(await restoredEmptyRequest.count(), 1,
+    "The zero-source request remains present exactly once after reload.");
+  const restoredEmptyAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Data Scout did not retrieve any usable public source leads for this request\./ }).last();
+  await restoredEmptyAnswer.waitFor({ state: "visible" });
+  const restoredEmptyText = await restoredEmptyAnswer.innerText();
+  assert.match(restoredEmptyText, /Public search results retrieved: 2026-12-05T12:02:00\.000Z/,
+    "The zero-source assistant answer retains the retrieval timestamp after reload.");
+  assert.match(restoredEmptyText, /Research warning: .*All configured public search sources returned no eligible results\./s,
+    "The provider limitation remains visible after reload.");
+  assert.match(restoredEmptyText, /Source status: No usable public source records passed the available metadata checks\./,
+    "The empty evidence status remains visible after reload.");
+  assert.match(restoredEmptyText, /Evidence boundary:.*Source claims remain unverified/s,
+    "The evidence boundary remains visible after reload.");
+  const restoredEmptyTrace = page.locator('[aria-label="Task execution trace"]').last();
+  await restoredEmptyTrace.waitFor({ state: "visible" });
+  await expandDisclosure(restoredEmptyTrace);
+  await restoredEmptyTrace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  const restoredEmptyDispatch = await readLatestTaskDispatch("general.public-web-research");
+  const restoredEmptyCheckpoint = restoredEmptyDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(restoredEmptyCheckpoint?.output?.retrievedAt, "2026-12-05T12:02:00.000Z",
+    "The restored durable checkpoint keeps the search timestamp.");
+  assert.ok(restoredEmptyDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "The restored zero-source task remains terminal and completed.");
+
+  // Structured HTTP failures must survive normalization and appear in the
+  // originating conversation instead of being replaced by a generic status.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Search for provider-unavailable in public research and explain the limitation.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const unavailableAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Public research unavailable (HTTP 503 (search_unavailable))" }).last();
+  await unavailableAnswer.waitFor({ state: "visible" });
+  const unavailableText = await unavailableAnswer.innerText();
+  assert.ok(
+    unavailableText.includes("All configured public search sources and the news-only fallback are unavailable."),
+    "The server-provided explanation must be preserved in the originating answer.");
+  assert.ok(
+    unavailableText.includes("Use a direct public search link; no source result was retrieved."),
+    "The owner must receive the available fallback guidance rather than a generic HTTP error.");
+  assert.ok(
+    unavailableText.includes("Source status: No usable public source records passed the available metadata checks."),
+    "A provider failure must not be presented as a successful empty-source retrieval.");
+  assert.match(unavailableText, /Evidence boundary:.*Source claims remain unverified/s);
+  const unavailableTrace = page.locator('[aria-label="Task execution trace"]').last();
+  await unavailableTrace.waitFor({ state: "visible" });
+  await expandDisclosure(unavailableTrace);
+  await unavailableTrace.getByText(/task completed/i).first().waitFor({ state: "visible" });
+  const unavailableDispatch = await readLatestTaskDispatch("general.public-web-research");
+  const unavailableCheckpoint = unavailableDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(unavailableCheckpoint?.status, "failed",
+    "The durable checkpoint must distinguish provider unavailability from a completed empty search.");
+  assert.ok(unavailableDispatch?.events.some((event) => event.eventType === "task_completed"),
+    "The bounded explanatory result must complete in the original chat turn.");
+  assert.equal(researchSearchCalls, 3, "The unavailable-provider scenario issues one additional public-search request.");
+  assert.equal(researchPageCalls, 1, "No source page is fetched when the search endpoint returns an unavailable outcome.");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const restoredUnavailableAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Public research unavailable (HTTP 503 (search_unavailable))" }).last();
+  await restoredUnavailableAnswer.waitFor({ state: "visible" });
+  assert.ok((await restoredUnavailableAnswer.innerText()).includes("All configured public search sources and the news-only fallback are unavailable."),
+    "The real search failure reason remains visible after conversation reload.");
+
   // Use an ordinary conversational task to exercise no-model interruption
   // recovery separately; public research itself now completes from retrieved
   // evidence without requiring the local model.
@@ -349,7 +482,7 @@ try {
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
   assert.ok(Array.isArray(persistedResume.checkpointStages),
     "The interrupted ordinary conversation retains its checkpoint collection.");
-  assert.equal(researchSearchCalls, 1, "Recovering the separate conversation task must not issue an additional public search.");
+  assert.equal(researchSearchCalls, 3, "Recovering the separate conversation task must not issue an additional public search.");
 
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
@@ -437,7 +570,7 @@ try {
   await financeAssistantMessage.waitFor({ state: "visible" });
   const financeAnswer = await financeAssistantMessage.last().innerText();
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
-  assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+  assert.equal(researchSearchCalls, 4, "The initial, empty-source, unavailable-provider, and Finance & News scenarios each use the public search adapter once.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   const financeScoutEvent = financeDispatch?.events.find((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout");

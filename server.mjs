@@ -1089,9 +1089,23 @@ export function createDarkFinmoServer(options = {}) {
       if (req.method === 'GET' && path === '/api/v1/research/search') {
         const query = requestUrl.searchParams.get('q') || '';
         const timeRange = requestUrl.searchParams.get('time_range') || '';
+        const searchController = new AbortController();
+        const abortSearchIfDisconnected = () => {
+          if (!res.writableEnded && !searchController.signal.aborted) {
+            searchController.abort(new Error('Public search client disconnected.'));
+          }
+        };
+        req.once('aborted', abortSearchIfDisconnected);
+        res.once('close', abortSearchIfDisconnected);
+        req.socket.once('close', abortSearchIfDisconnected);
+        if (req.aborted || res.destroyed || req.socket.destroyed) abortSearchIfDisconnected();
         try {
-          sendJson(res, 200, await webSearch.search(query, { timeRange }));
+          const result = await webSearch.search(query, { timeRange, signal: searchController.signal });
+          if (!searchController.signal.aborted && !res.destroyed && !res.writableEnded) {
+            sendJson(res, 200, result);
+          }
         } catch (error) {
+          if (searchController.signal.aborted) return;
           const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 503, {
@@ -1103,6 +1117,10 @@ export function createDarkFinmoServer(options = {}) {
             return;
           }
           throw error;
+        } finally {
+          req.removeListener('aborted', abortSearchIfDisconnected);
+          res.removeListener('close', abortSearchIfDisconnected);
+          req.socket.removeListener('close', abortSearchIfDisconnected);
         }
         return;
       }
@@ -1137,9 +1155,23 @@ export function createDarkFinmoServer(options = {}) {
       }
       if (req.method === 'POST' && path === '/api/v1/research/page') {
         const body = await readJson(req);
+        const pageController = new AbortController();
+        const abortPageIfDisconnected = () => {
+          if (!res.writableEnded && !pageController.signal.aborted) {
+            pageController.abort(new Error('Public page-recovery client disconnected.'));
+          }
+        };
+        req.once('aborted', abortPageIfDisconnected);
+        res.once('close', abortPageIfDisconnected);
+        req.socket.once('close', abortPageIfDisconnected);
+        if (req.aborted || res.destroyed || req.socket.destroyed) abortPageIfDisconnected();
         try {
-          sendJson(res, 200, await researchPage.retrieve(body.url));
+          const page = await researchPage.retrieve(body.url, { signal: pageController.signal });
+          if (!pageController.signal.aborted && !res.destroyed && !res.writableEnded) {
+            sendJson(res, 200, page);
+          }
         } catch (error) {
+          if (pageController.signal.aborted) return;
           const known = new Set([
             'invalid_page_url', 'unsafe_page_url', 'unsafe_page_destination', 'page_host_unavailable',
             'page_fetch_failed', 'page_timeout', 'page_too_large', 'page_rate_limited',
@@ -1156,6 +1188,10 @@ export function createDarkFinmoServer(options = {}) {
             return;
           }
           throw error;
+        } finally {
+          req.removeListener('aborted', abortPageIfDisconnected);
+          res.removeListener('close', abortPageIfDisconnected);
+          req.socket.removeListener('close', abortPageIfDisconnected);
         }
         return;
       }
