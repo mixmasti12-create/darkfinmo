@@ -8,11 +8,13 @@ import {
   EntityCoreSchedulerDurableAdapterContractError,
   assertEntityCoreSchedulerDurableAdapter,
   assertEntityCoreSchedulerDurableTransaction,
+  assertEntityCoreSchedulerDurableReadTransaction,
   withEntityCoreSchedulerDurableTransaction,
+  withEntityCoreSchedulerDurableReadTransaction,
 } from "../src/entity-core-scheduler-durable-adapter-contract.mjs";
 
 function transactionContext(overrides = {}) {
-  const context = { isolationLevel: "serializable" };
+  const context = { isolationLevel: "serializable", readOnly: false };
   for (const method of ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_METHODS) {
     context[method] = async () => ({ method, applied: true });
   }
@@ -35,7 +37,8 @@ test("durable adapter contract requires a versioned transaction shell", () => {
 
 test("transaction context requires serializable isolation and the full operation surface", () => {
   assert.equal(assertEntityCoreSchedulerDurableTransaction(transactionContext()).isolationLevel, "serializable");
-  assert.throws(() => assertEntityCoreSchedulerDurableTransaction(transactionContext({ isolationLevel: "read_committed" })), /serializable isolation/);
+  assert.throws(() => assertEntityCoreSchedulerDurableTransaction(transactionContext({ isolationLevel: "read_committed" })), /serializable read\/write transaction/);
+  assert.throws(() => assertEntityCoreSchedulerDurableTransaction(transactionContext({ readOnly: true })), /serializable read\/write transaction/);
   assert.throws(() => assertEntityCoreSchedulerDurableTransaction(transactionContext({ claimNextEligibleTask: undefined })), /claimNextEligibleTask/);
 });
 
@@ -57,6 +60,45 @@ test("transaction wrapper forwards a serializable write transaction and returns 
   assert.equal(result, expected);
   assert.equal(callbackCalls, 1);
   assert.deepEqual(observedOptions, { isolationLevel: "serializable", readOnly: false });
+});
+
+test("read-only transaction assertion requires serializable isolation and exposes only reads", async () => {
+  const context = transactionContext({ readOnly: true });
+  const narrowed = assertEntityCoreSchedulerDurableReadTransaction(context);
+  assert.equal(narrowed.readOnly, true);
+  assert.equal(typeof narrowed.readControlState, "function");
+  assert.equal(typeof narrowed.listRecoverableTasks, "function");
+  assert.equal("insertTaskAndReserveIdempotency" in narrowed, false);
+  assert.throws(
+    () => assertEntityCoreSchedulerDurableReadTransaction(transactionContext()),
+    /serializable READ ONLY transaction/,
+  );
+  assert.throws(
+    () => assertEntityCoreSchedulerDurableReadTransaction(transactionContext({ readOnly: true, listRecoverableTasks: undefined })),
+    /listRecoverableTasks/,
+  );
+});
+
+test("read-only transaction wrapper forwards SERIALIZABLE READ ONLY and hides mutation methods", async () => {
+  let observedOptions;
+  let operationCalls = 0;
+  const durableAdapter = adapter({
+    transaction: async (callback, options) => {
+      observedOptions = options;
+      return callback(transactionContext({ readOnly: options.readOnly }));
+    },
+  });
+  const result = await withEntityCoreSchedulerDurableReadTransaction(durableAdapter, async (transaction) => {
+    operationCalls += 1;
+    assert.equal(transaction.readOnly, true);
+    assert.equal(typeof transaction.readControlState, "function");
+    assert.equal(typeof transaction.listRecoverableTasks, "function");
+    assert.equal("claimNextEligibleTask" in transaction, false);
+    return "read-only-result";
+  });
+  assert.equal(result, "read-only-result");
+  assert.equal(operationCalls, 1);
+  assert.deepEqual(observedOptions, { isolationLevel: "serializable", readOnly: true });
 });
 
 test("transaction wrapper refuses incomplete contexts before the operation callback runs", async () => {
