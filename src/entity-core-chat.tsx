@@ -4187,7 +4187,9 @@ export function EntityCoreChat() {
           );
           const result: EntityCapabilityCheckpointDataScoutSynthesis = {
             status: "completed",
-            message: "Data Scout completed a source-linked local-model synthesis. The findings remain unverified publisher claims pending Risk review.",
+            message: request.queryTruncated
+              ? "Data Scout completed a source-linked local-model synthesis using a bounded 500-character request excerpt; Commander retained the full original request. Findings remain unverified pending Risk review."
+              : "Data Scout completed a source-linked local-model synthesis. The findings remain unverified publisher claims pending Risk review.",
             summary: normalized.summary,
             summarySourceRefs: [...normalized.summarySourceRefs],
             findings: normalized.findings.map((item) => ({
@@ -6132,7 +6134,7 @@ export function EntityCoreChat() {
       const dataScoutSynthesisContext = dataScoutSynthesis
         ? dataScoutSynthesis.status === "completed" && typeof dataScoutSynthesis.reportText === "string"
           ? "Data Scout source-linked synthesis (intermediate model output; publisher claims remain unverified):\n"
-            + dataScoutSynthesis.reportText
+            + dataScoutSynthesis.message + "\n" + dataScoutSynthesis.reportText
           : "Data Scout model synthesis status: " + dataScoutSynthesis.message
         : "";
       const context = [
