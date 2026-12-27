@@ -89,6 +89,7 @@ test("envelope validation rejects unsupported schema, unknown payloads, credenti
   assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({ secret: "not-allowed" })), /unsupported field/);
   assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({ agentId: "evolution-agent" })), /Evolution remains owner-triggered/);
   assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({ reviewerAgentId: "commander" })), /Risk Auditor/);
+  assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({ agentId: "risk-auditor" })), /cannot independently review its own task/);
   assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({ deadlineAt: "2026-12-20T00:00:00.000Z" })), /deadlineAt/);
   assert.throws(() => normalizeEntityCoreScheduledWorkEnvelope(envelope({
     budget: { wallTimeMs: 60_000, maxToolInvocations: 41, maxNetworkBytes: 1, maxInputBytes: 1, maxOutputBytes: 1, maxModelTokens: 1 },
