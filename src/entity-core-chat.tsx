@@ -632,7 +632,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
     ? data.error
     : null;
   const responseErrorMessage = typeof data.message === "string"
-    ? data.message.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 220)
+    ? data.message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 220)
     : "";
   if (!response.ok || responseErrorCode) {
     const status = responseErrorCode ? " (" + responseErrorCode + ")" : "";
