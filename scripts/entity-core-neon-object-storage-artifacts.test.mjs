@@ -308,6 +308,50 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
   assert.equal(h.calls.length, 0);
 });
 
+test("rejects oversized multibyte UTF-8 artifact text before Buffer allocation", async () => {
+  const h = makeHarness();
+  const content = "\\u0800".repeat(Math.floor((128 * 1024) / 3) + 1);
+  assert.ok(content.length < 128 * 1024,
+    "the regression input must pass the UTF-16 code-unit early bound");
+  const byteLength = Buffer.byteLength(content, "utf8");
+  assert.ok(byteLength > 128 * 1024,
+    "the encoded UTF-8 text must exceed the 128 KiB artifact ceiling");
+
+  const request = {
+    ownerId: OWNER_A,
+    taskId: TASK,
+    deliverableDigest: DIGEST,
+    artifacts: [{
+      name: "oversized-multibyte.md",
+      mediaType: "text/markdown",
+      content,
+      bytes: byteLength,
+      sha256: "sha256:" + "0".repeat(64),
+    }],
+  };
+
+  const originalBufferFrom = Buffer.from;
+  let oversizedBufferAllocationAttempted = false;
+  Buffer.from = function (value, ...args) {
+    if (value === content) {
+      oversizedBufferAllocationAttempted = true;
+      throw new Error("oversized artifact Buffer allocation must not occur");
+    }
+    return originalBufferFrom.call(Buffer, value, ...args);
+  };
+  try {
+    await assert.rejects(
+      () => h.store.writeArtifacts(request),
+      error => error instanceof EntityCoreNeonObjectStorageError && error.code === "invalid_request",
+    );
+    assert.equal(oversizedBufferAllocationAttempted, false,
+      "the UTF-8 byte-length guard must reject before Buffer.from allocates the content");
+  } finally {
+    Buffer.from = originalBufferFrom;
+  }
+  assert.equal(h.calls.length, 0, "oversized multibyte content must be rejected before storage I/O");
+});
+
 test("fails closed on readback corruption and leaves any unreferenced object for ledger reconciliation", async () => {
   const h = makeHarness({ corruptGetAt: 1 });
   await assert.rejects(
