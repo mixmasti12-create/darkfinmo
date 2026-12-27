@@ -1,3 +1,57 @@
+## Live release and dependency audit — 27 December 2026
+
+This is the latest repository/production overlay. It supersedes earlier statements about current heads and dependency state where these conflict, while retaining the prior entries as historical evidence. It records read-only verification and does not claim a merge, production release, owner acceptance or commissioning.
+
+### Main, production and governance
+
+- GitHub `main` remains `d7557d94d38cdb83fda96f6808a91577c651ee77`.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) remains configured to deploy `main` on checks passing. Latest deployment `dep-dckru6s9v7es739ju7n0` is `live` on that same SHA, finished 22 December 2026 at 00:08:23 UTC. The service is not suspended.
+- Render's current configuration exposes no health-check path. Recent Render log/metric queries returned no records, and external HTTP probes through the available inspection channel could not reach the service. Do not infer either that the site is healthy or that it is down; a real external browser/API smoke test is still required.
+- GitHub branch API reports `main` unprotected, required status checks enforcement off, and the repository rulesets collection empty. The available GitHub connection is GET-only for branch protection/ruleset endpoints and exposes no write action for those controls. No independent approving review is recorded on the inspected critical PRs.
+- GitLab backup project `darkfinmo/darkfinmo` remains private with protected `main`, developers unable to push or merge. Its latest commit `cb4a7ed5bce4eddbed873fe51e8c469249d6e55d` has GitHub `d7557d94...` as its second parent; a direct comparison against that GitHub baseline returned no file diffs.
+- Neon project `darkfinmo-production` default branch metadata reports `main` archived since 24 December. Neon Auth and Data API metadata for that branch are still enabled. This is compatible with automatic idle-branch archiving, not evidence of an outage. No production branch was restored or queried to wake its compute, and no database change was made.
+
+### Current PR heads and exact-head validation
+
+- #798 CI/release base: `208f893e6d24ff1a62c8a18b293e48673d51d97e`; push CI, PR CI, read-only Agent OS publisher validation, device-capability Chromium qualification and CircleCI pass.
+- #799 chat/search quality: `26fda36c0f2a47e10bdfbc7310d800950447bd26`; exact-head PR CI and CircleCI pass.
+- #809 Free Web Research stop controls: `5847bc36d5bcc48c86f01ecfdb4eb83178a0d2fc`; exact-head PR CI and CircleCI pass. No push-triggered run was returned by the latest query.
+- #812 server disconnect cancellation: `00acdf9b509c1e18f1cbca865aa22fdf48f58434`; exact-head push CI, PR CI and CircleCI pass.
+- #816 failed search-body classification and zero-source provenance: `c35992c6733daec430bc487f4e97f6648a17e39e`; exact-head push CI, PR CI and CircleCI pass.
+- #800 browser-model cancellation: `39cacd01b616ea36d73bc46f5904cb91a143ba37`; PR CI and CircleCI pass. #811 neutral owner stop: `a77dfd6d69d75aa3fa6d9295067319e921e02e30`; push CI, PR CI and CircleCI pass.
+- #810 bounded oversized artifact rejection: `0a893bd1f199ef85ed4eaf97c82fd6dd1f56d95e`; push CI, PR CI and CircleCI pass.
+- #801 PostgreSQL scheduler: `a86deb8778e47814a036b13d6d49742576b88bbc`; PR CI and PostgreSQL conformance pass. #803 object storage: `5760371fea84aebf06311f255c73736b6a080994`; PR CI and PostgreSQL conformance pass. #805 Risk provenance: `505baffb5f6a0b48431b553c1124b446fed04bd4`; PR CI and PostgreSQL conformance pass. #806 read-only recovery: `38e892b5c8470b5e1ee18c2ad97937a669df8c18`; push/PR CI, browser smoke and PostgreSQL conformance pass. #807 Linux sandbox draft: `f14e8d05818b3c0021f4c812b8fd6dc30d39f032`; push/PR CI, browser smoke, PostgreSQL conformance and sandbox qualification pass.
+- #813 device profiler fault-isolation draft: `a538ba5b55865626cddf78098e7fd97194fcb102`; push/PR CI and dedicated Chromium qualification pass. #814 specialist account-switch browser acceptance: `4cd4fcfd9c29dcc688d7642cf6ebb02eb98cbab8`; push/PR CI and dedicated Chromium acceptance pass.
+- #808 integrated master execution plan: `bc3236a30fa016bd4ad82d8f7a07cea83df6881b`; push/PR CI pass. This documentation PR remains separate from application delivery.
+
+A green run above is evidence for that exact SHA only. It does not validate a rebase or the combined dependency tree.
+
+### Dependency graph — fresh commit comparisons
+
+The current comparisons expose stale parents even where GitHub labels the PR mergeable:
+
+- #798 → #799: 25 commits ahead, 9 behind.
+- #798 → #800: 17 ahead, 9 behind.
+- #798 → #801: 15 ahead, 9 behind.
+- #798 → #813: 7 ahead, 9 behind.
+- #798 → #814 and #808: each 2 ahead, 5 behind.
+- #799 → #809: 26 ahead, 10 behind.
+- #800 → #811: 11 ahead, 1 behind.
+- #801 → #803 and #805: each 1 commit behind their scheduler parent.
+- #803 → #806 and #810: current on their immediate parent; #806 → #807 is current.
+- #809 → #812 and #812 → #816 are current on their immediate parents.
+
+After independent review and enforced protection, integrate #798 first. Refresh #799, #800 and #801 against the updated #798 line; then refresh their downstream children in dependency order. Do not use mergeability or pre-rebase green checks as substitutes for the new exact-head run set. Do not force-update refs merely to clear behind counts without a verified merge/rebase and full test result.
+
+### Additional scheduler security gate
+
+A code inspection of #805 found that `runOneEntityCoreScheduledWorkItem` accepts `input.workerId`; the adapter persists that label as the lease worker ID and defaults worker event `actor_id` to the same string. Risk-review completion checks that reviewer and target worker labels differ, but this alone does not establish two independently authenticated runtime principals. A review note is recorded in #805. Before scheduler commissioning, add a host-authenticated worker-principal attestation bound to task, lease and fencing token, and test identity spoofing/replay. Until then, treat the identity boundary as a commissioning blocker, not a completed independent-review proof.
+
+### Priority and completion status
+
+P0 answer-first same-turn chat/search and P1 in-flight integration are still the immediate priority. P1 remains blocked by governance, independent review, stale dependency branches and lack of production smoke verification. P2–P10 remain acceptance work to complete after these integration gates; the plan's later P11 backend Model Centre and P12 provider cutover remain explicitly deferred until P0–P10 are complete and accepted. No production migration, object-store credential binding, scheduler worker, poller, recurring timer or recovery executor has been activated.
+
+No application PR was merged and no Render deployment, production database mutation or secret/environment change was made in this audit.
 ## 9 December 2026 — earlier PR-triggered artifact publisher write (reconciled 25 December)
 
 A read-only audit of an older open branding PR found another execution of the same legacy main-based CI publisher:
