@@ -50,10 +50,7 @@ export async function retrieveEntityCorePublicResearchPages(sources, parentSigna
             body: JSON.stringify({ url: source.url }),
             signal: linkedAbort.controller.signal,
           });
-          const pageBody = await pageResponse.json().catch((caught) => {
-            if (parentSignal?.aborted) throw parentSignal.reason ?? caught;
-            return null;
-          });
+          const pageBody = await pageResponse.json().catch(() => null);
           return { pageResponse, pageBody };
         }, {
           timeoutMs,
@@ -62,9 +59,6 @@ export async function retrieveEntityCorePublicResearchPages(sources, parentSigna
           onTimeout: () => linkedAbort.controller.abort(),
         });
 
-        if (parentSignal?.aborted) {
-          throw parentSignal.reason ?? new Error("Parent task cancelled public research.");
-        }
         if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
           const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
             ? pageBody.message
@@ -107,13 +101,10 @@ export async function retrieveEntityCorePublicResearchPages(sources, parentSigna
         const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
         source.pageExcerpt = pageExcerpt;
         source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
-        if (parentSignal?.aborted) {
-          throw parentSignal.reason ?? new Error("Parent task cancelled public research.");
-        }
         source.pageStatus = "retrieved-unverified";
         return null;
       } catch (caught) {
-        if (parentSignal?.aborted) throw parentSignal.reason ?? caught;
+        if (parentSignal?.aborted) throw caught;
         return source.title + ": " + (caught instanceof Error
           ? caught.message.slice(0, 140)
           : "Public page retrieval failed.");

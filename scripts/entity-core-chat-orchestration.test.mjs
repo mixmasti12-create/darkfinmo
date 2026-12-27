@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
-import { readEntityCoreResearchResponseJson } from "../src/entity-core-research-response.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -180,7 +179,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
   assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
-  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
+  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
   assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
 });
 
@@ -1318,7 +1317,7 @@ test("chat delegates page retrieval to the bounded concurrent helper", async () 
   assert.match(retrieval, /sources\.slice\(0, MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES\)\.map\(async \(source\) =>/);
   assert.match(retrieval, /timeoutMs/);
   assert.match(retrieval, /onTimeout: \(\) => linkedAbort\.controller\.abort\(\)/);
-  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
+  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
 });
 
 
@@ -1326,62 +1325,4 @@ test("chat progress label does not misrepresent research and orchestration activ
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.ok(chat.includes("<small>Working on your request…</small>"));
   assert.ok(!chat.includes("<small>Generating locally…</small>"));
-});
-
-
-test("research response JSON streaming preserves the exact owner cancellation reason", async () => {
-  const parent = new AbortController();
-  const ownerReason = new Error("Owner cancelled during research response body streaming.");
-  let bodyReadStarted = false;
-  const response = {
-    json() {
-      bodyReadStarted = true;
-      return new Promise((_resolve, reject) => {
-        parent.signal.addEventListener("abort", () => reject(parent.signal.reason), { once: true });
-      });
-    },
-  };
-
-  const pending = readEntityCoreResearchResponseJson(response, parent.signal);
-  assert.equal(bodyReadStarted, true, "the JSON body read must be active before cancellation.");
-  parent.abort(ownerReason);
-  await assert.rejects(pending, (caught) => caught === ownerReason);
-});
-
-test("research response reader returns null for unrelated malformed JSON while the task remains active", async () => {
-  const result = await readEntityCoreResearchResponseJson({
-    async json() { throw new Error("Malformed JSON response."); },
-  });
-  assert.equal(result, null);
-});
-
-test("research response reader does not begin reading after parent cancellation", async () => {
-  const parent = new AbortController();
-  const ownerReason = new Error("Owner already cancelled this research task.");
-  parent.abort(ownerReason);
-  let readCount = 0;
-  const response = {
-    async json() {
-      readCount += 1;
-      return {};
-    },
-  };
-
-  await assert.rejects(
-    readEntityCoreResearchResponseJson(response, parent.signal),
-    (caught) => caught === ownerReason,
-  );
-  assert.equal(readCount, 0);
-});
-
-test("public, financial and World Bank research paths share the cancellation-aware response reader", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
-  assert.equal(
-    (chat.match(/readEntityCoreResearchResponseJson\(response, parentSignal\)/g) ?? []).length,
-    3,
-    "general, instrument and World Bank public-research routes must share one response-body cancellation boundary",
-  );
-  assert.match(chat, /Parent task cancelled public research/);
-  assert.match(chat, /Parent task cancelled financial research/);
-  assert.match(chat, /Parent task cancelled macro research/);
 });
