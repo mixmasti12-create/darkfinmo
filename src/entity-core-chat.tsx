@@ -623,10 +623,22 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
     linkedAbort.cleanup();
   }
   const { response, body } = searchResult;
-  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error("Public research returned HTTP " + response.status + ".");
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("Public research returned HTTP " + response.status + " without a readable response body.");
   }
   const data = body as Record<string, unknown>;
+  const responseErrorCode = typeof data.error === "string"
+    && /^[a-z][a-z0-9_]{1,79}$/.test(data.error)
+    ? data.error
+    : null;
+  const responseErrorMessage = typeof data.message === "string"
+    ? data.message.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 220)
+    : "";
+  if (!response.ok || responseErrorCode) {
+    const status = responseErrorCode ? " (" + responseErrorCode + ")" : "";
+    const explanation = responseErrorMessage || "The public search service did not provide an explanation.";
+    throw new Error("Public research unavailable (HTTP " + response.status + status + "): " + explanation);
+  }
   if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
     throw new Error("The public search adapter did not return a valid retrieval timestamp; source dates were not invented.");
   }
