@@ -1329,7 +1329,7 @@ test("chat progress label does not misrepresent research and orchestration activ
 });
 
 test("public research bounds search requests and carries Data Scout synthesis into Commander context", async () => {
-  const compact = normalizeEntityCorePublicSearchQuery("  Research the latest RBI policy\\n circulars   and implementation guidance.  ");
+  const compact = normalizeEntityCorePublicSearchQuery("  Research the latest RBI policy " + String.fromCharCode(10) + " circulars   and implementation guidance.  ");
   assert.equal(compact.truncated, false);
   assert.equal(compact.query, "Research the latest RBI policy circulars and implementation guidance.");
 
@@ -1345,8 +1345,8 @@ test("public research bounds search requests and carries Data Scout synthesis in
   const adapterEnd = chat.indexOf("async function runStockIntelligenceResearch(", adapterStart);
   assert.ok(adapterStart >= 0 && adapterEnd > adapterStart);
   const adapter = chat.slice(adapterStart, adapterEnd);
-  assert.match(adapter, /normalizeEntityCorePublicSearchQuery\\(query\\)/);
-  assert.match(adapter, /encodeURIComponent\\(searchQuery\\.query\\)/);
+  assert.match(adapter, /normalizeEntityCorePublicSearchQuery\(query\)/);
+  assert.match(adapter, /encodeURIComponent\(searchQuery\.query\)/);
   assert.match(adapter, /The public-search query was shortened to 220 characters/);
   assert.match(adapter, /full request was retained for synthesis/);
 
@@ -1355,6 +1355,11 @@ test("public research bounds search requests and carries Data Scout synthesis in
   assert.ok(synthesisStart >= 0 && synthesisEnd > synthesisStart);
   const synthesisPipeline = chat.slice(synthesisStart, synthesisEnd);
   assert.match(synthesisPipeline, /Data Scout source-linked synthesis/);
-  assert.match(synthesisPipeline, /dataScoutSynthesis\\.reportText/);
+  assert.match(synthesisPipeline, /dataScoutSynthesis\.reportText/);
   assert.match(synthesisPipeline, /dataScoutSynthesisContext/);
+  const promptContextStart = synthesisPipeline.indexOf("const context = [", synthesisPipeline.indexOf("const dataScoutSynthesisContext"));
+  const promptContextEnd = synthesisPipeline.indexOf("].filter(Boolean).join", promptContextStart);
+  assert.ok(promptContextStart >= 0 && promptContextEnd > promptContextStart);
+  assert.ok(synthesisPipeline.slice(promptContextStart, promptContextEnd).includes("dataScoutSynthesisContext"),
+    "Commander must receive the persisted Data Scout synthesis rather than only raw source snippets.");
 });
