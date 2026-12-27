@@ -173,6 +173,41 @@ test("parent-task cancellation reaches both in-flight page requests and rejects 
   assert.ok(signals.every((signal) => signal.aborted), "both in-flight page requests must receive cancellation");
 });
 
+test("parent cancellation during page response JSON streaming rejects with the owner reason", async () => {
+  const parent = new AbortController();
+  const ownerReason = new Error("Owner cancelled while public page JSON was streaming.");
+  let markJsonStarted;
+  const jsonStarted = new Promise((resolve) => { markJsonStarted = resolve; });
+  let requestSignal;
+  const fetchImpl = async (_path, options) => {
+    requestSignal = options.signal;
+    return {
+      ok: true,
+      status: 200,
+      json() {
+        markJsonStarted();
+        return new Promise((_resolve, reject) => {
+          requestSignal.addEventListener("abort", () => {
+            reject(requestSignal.reason instanceof Error ? requestSignal.reason : abortError());
+          }, { once: true });
+        });
+      },
+    };
+  };
+
+  const operation = retrieveEntityCorePublicResearchPages(makeSources(1), parent.signal, {
+    fetchImpl,
+    safePublicUrl,
+  });
+  await jsonStarted;
+  assert.equal(requestSignal.aborted, false, "the body read must be pending before owner cancellation.");
+  parent.abort(ownerReason);
+
+  await assert.rejects(operation, (caught) => caught === ownerReason,
+    "an aborted response-body read must not be converted into a normal page-unavailable warning.");
+  assert.equal(requestSignal.aborted, true);
+});
+
 test("a page timeout aborts its fetch and degrades to a bounded source warning", async () => {
   let fetchSignal;
   const fetchImpl = (_path, options) => new Promise((_resolve, reject) => {
