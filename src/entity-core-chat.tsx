@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
+import { normalizeEntityCorePublicSearchQuery } from "./entity-core-public-search-query.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
@@ -605,11 +606,12 @@ async function retrievePublicResearchPages(
   });
 }
 async function runPublicResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  const searchQuery = normalizeEntityCorePublicSearchQuery(query);
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
   try {
     searchResult = await runWithTimeout(async () => {
-      const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
+      const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(searchQuery.query), {
         headers: { Accept: "application/json" },
         cache: "no-store",
         signal: linkedAbort.controller.signal,
@@ -670,8 +672,13 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
   return {
     ...result,
     retrievedAt: searchRetrievedAt,
-    warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
-      .filter(Boolean).join(" ") || null,
+    warning: [
+      result.warning,
+      typeof data.warning === "string" ? data.warning.slice(0, 220) : null,
+      searchQuery.truncated
+        ? "The public-search query was shortened to 220 characters; the full request was retained for synthesis."
+        : null,
+    ].filter(Boolean).join(" ") || null,
   };
 }
 
@@ -6120,6 +6127,13 @@ export function EntityCoreChat() {
             "Matched terms: " + item.matchedTerms.join(", "),
             item.memory.content.slice(0, 1_200),
           ].join("\n")).join("\n\n")
+        : "";
+      const dataScoutSynthesis = research.dataScoutSynthesis;
+      const dataScoutSynthesisContext = dataScoutSynthesis
+        ? dataScoutSynthesis.status === "completed" && typeof dataScoutSynthesis.reportText === "string"
+          ? "Data Scout source-linked synthesis (intermediate model output; publisher claims remain unverified):\\n"
+            + dataScoutSynthesis.reportText
+          : "Data Scout model synthesis status: " + dataScoutSynthesis.message
         : "";
       const context = [
         "User request:\n" + userText,
