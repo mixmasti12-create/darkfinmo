@@ -990,7 +990,12 @@ export function MissionControl() {
       await refresh();
       setNotice("The shared " + selectedModel.label + " model is loaded locally. The storage preflight is not a GPU-memory guarantee; device load qualification remains separate. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (caught instanceof Error && caught.name === "AbortError") {
+        setError("");
+        setNotice("Browser model loading stopped. No model was loaded; cached model files remain available.");
+      } else {
+        setError(errorMessage(caught));
+      }
     } finally { setModelLoadBusy(false); }
   }, [browserModelOwnerConsent, loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
@@ -1041,6 +1046,17 @@ export function MissionControl() {
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setModelLoadBusy(false); }
   }, [api, modelLoadBusy, refresh, sharedModelStatus.loaded, sharedModelStatus.modelId, snapshot?.agents]);
+
+  const cancelSharedBrowserModelLoad = useCallback(async () => {
+    try {
+      const modelKernel = await loadBrowserModelKernel();
+      if (!modelKernel.cancelLoad()) {
+        setError("No active shared browser model load was available to cancel.");
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+  }, [loadBrowserModelKernel]);
 
   const unloadSharedBrowserModel = useCallback(async () => {
     if (modelLoadBusy) return;
@@ -2349,6 +2365,7 @@ export function MissionControl() {
                 )}
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : browserModelPreflight?.download.requiresOwnerConsent && !browserModelOwnerConsent ? "Recheck preflight" : "Download and load selected model"}</button>
+                  {sharedModelStatus.loading && <button className="btn" type="button" onClick={() => void cancelSharedBrowserModelLoad()}>Stop model load</button>}
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
                   <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
                 </div>
