@@ -142,7 +142,8 @@ export async function readBrowserDeviceCapabilitySnapshot({
   const workerRead = safeRead(globalObject, "Worker");
   const indexedDbNavigatorRead = safeRead(nav, "indexedDB");
   const indexedDbGlobalRead = safeRead(globalObject, "indexedDB");
-  const indexedDbRead = indexedDbNavigatorRead.readable && indexedDbNavigatorRead.value !== undefined
+  const indexedDbRead = indexedDbNavigatorRead.readable
+    && indexedDbNavigatorRead.value !== undefined && indexedDbNavigatorRead.value !== null
     ? indexedDbNavigatorRead : indexedDbGlobalRead;
   const indexedDbValue = indexedDbRead.value;
   const indexedDbReadable = indexedDbRead.readable;
