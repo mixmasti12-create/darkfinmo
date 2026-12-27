@@ -135,10 +135,28 @@ try {
     });
     const inaccurateProfile = await inaccurateProfiler.capture();
 
+    const indeterminateSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: { indexedDB: undefined },
+      globalObject: Object.defineProperties({
+        Worker: function Worker() {},
+        crypto: { subtle: {} },
+        WebAssembly: null,
+      }, {
+        indexedDB: { get() { throw new Error("global IndexedDB getter blocked"); } },
+      }),
+      applicationVersion: "ci-indeterminate-global-api",
+    });
+    const indeterminateProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => indeterminateSnapshot,
+      clock: () => new Date("2026-12-25T00:00:02.000Z"),
+    });
+    const indeterminateProfile = await indeterminateProfiler.capture();
+
     return {
       profile,
       throwingProfile,
       inaccurateProfile,
+      indeterminateProfile,
       permissionQueries: window.__deviceProfilePermissionQueries,
       sensitiveApiCalls: window.__deviceProfileSensitiveApiCalls,
       expectedSchema: ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA,
@@ -232,6 +250,13 @@ try {
   assert.equal(inaccurateProfile.network.effectiveType.value, null,
     "Unrecognized network categories must remain unknown.");
   assert.equal(inaccurateProfile.network.saveData.value, null);
+
+  const indeterminateProfile = result.indeterminateProfile;
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.indexeddb.value, null,
+    "A readable-but-absent navigator property plus a throwing global getter must remain unknown.");
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.indexeddb.confidence, "unknown");
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.wasm.value, false,
+    "A null WebAssembly namespace must not be reported as an available API.");
 
   const serialized = JSON.stringify(profile);
   for (const forbidden of ["userAgent", "deviceId", "serialNumber", "screenWidth", "screenHeight", "platformVersion"]) {
