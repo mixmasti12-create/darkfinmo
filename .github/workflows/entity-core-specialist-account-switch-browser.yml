@@ -16,6 +16,7 @@ on:
       - fix/ci-main-only-publisher-clean-20261222
     paths:
       - ".qa/entity-core-specialist-account-switch-browser.mjs"
+      - ".github/workflows/entity-core-specialist-account-switch-browser.yml"
       - "src/entity-core-specialist-runtime-bridge.mjs"
       - "src/entity-core-specialist-factory.mjs"
   workflow_dispatch:
