@@ -114,6 +114,7 @@ function normalizeSnapshot(snapshot, capturedAt) {
  */
 export async function readBrowserDeviceCapabilitySnapshot({
   navigatorObject = globalThis.navigator,
+  globalObject = globalThis,
   applicationVersion = null,
 } = {}) {
   const nav = navigatorObject && typeof navigatorObject === "object" ? navigatorObject : {};
@@ -138,15 +139,16 @@ export async function readBrowserDeviceCapabilitySnapshot({
   const webgpuApiAvailable = !gpuRead.readable || !gpuRequestAdapterRead.readable
     ? undefined
     : typeof gpuRequestAdapterRead.value === "function";
-  const workerRead = safeRead(globalThis, "Worker");
+  const workerRead = safeRead(globalObject, "Worker");
   const indexedDbNavigatorRead = safeRead(nav, "indexedDB");
-  const indexedDbGlobalRead = safeRead(globalThis, "indexedDB");
-  const indexedDbValue = indexedDbNavigatorRead.readable && indexedDbNavigatorRead.value !== undefined
-    ? indexedDbNavigatorRead.value : indexedDbGlobalRead.value;
-  const indexedDbReadable = indexedDbNavigatorRead.readable || indexedDbGlobalRead.readable;
-  const cryptoRead = safeRead(globalThis, "crypto");
+  const indexedDbGlobalRead = safeRead(globalObject, "indexedDB");
+  const indexedDbRead = indexedDbNavigatorRead.readable && indexedDbNavigatorRead.value !== undefined
+    ? indexedDbNavigatorRead : indexedDbGlobalRead;
+  const indexedDbValue = indexedDbRead.value;
+  const indexedDbReadable = indexedDbRead.readable;
+  const cryptoRead = safeRead(globalObject, "crypto");
   const cryptoSubtleRead = safeRead(cryptoRead.value, "subtle");
-  const wasmRead = safeRead(globalThis, "WebAssembly");
+  const wasmRead = safeRead(globalObject, "WebAssembly");
   const serviceWorkerRead = safeRead(nav, "serviceWorker");
   const hardwareConcurrencyRead = safeRead(nav, "hardwareConcurrency");
   const deviceMemoryRead = safeRead(nav, "deviceMemory");
@@ -170,7 +172,7 @@ export async function readBrowserDeviceCapabilitySnapshot({
       indexeddb: indexedDbReadable ? Boolean(indexedDbValue) : undefined,
       webcrypto: cryptoRead.readable && cryptoSubtleRead.readable ? Boolean(cryptoSubtleRead.value) : undefined,
       serviceworker: serviceWorkerRead.readable ? Boolean(serviceWorkerRead.value) : undefined,
-      wasm: wasmRead.readable ? typeof wasmRead.value === "object" : undefined,
+      wasm: wasmRead.readable ? Boolean(wasmRead.value) && typeof wasmRead.value === "object" && !Array.isArray(wasmRead.value) : undefined,
     },
     permissions: {},
     resources: {
