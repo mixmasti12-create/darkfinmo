@@ -340,7 +340,7 @@ export class BrowserModelKernel {
           message: cancelled
             ? "Browser model loading cancelled. Reload it from Model Centre when ready."
             : "Browser model could not be loaded.",
-          lastError: message,
+          lastError: cancelled ? null : message,
         });
         throw failure;
       }
@@ -363,6 +363,7 @@ export class BrowserModelKernel {
       ? reason.trim().slice(0, 500)
       : "Browser model loading was cancelled by the owner.";
     const error = new Error(message);
+    error.name = "AbortError";
     controller.abort(error);
 
     const client = this.loadingWorkerClient;
@@ -382,7 +383,7 @@ export class BrowserModelKernel {
         agentOsCalls: this.status.agentOsCalls,
         lastInferenceAt: this.status.lastInferenceAt,
         message: "Browser model loading cancelled. Reload it from Model Centre when ready.",
-        lastError: message,
+        lastError: null,
       });
     }
     return true;

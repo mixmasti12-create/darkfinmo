@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { raceBrowserModelLoadWithAbort } from "../src/browser-model-load-cancellation.mjs";
 import { BrowserModelKernel, DEFAULT_SHARED_BROWSER_MODEL_ID } from "../src/browser-model-kernel.ts";
 
@@ -123,14 +124,18 @@ test("owner cancellation disposes the real browser model kernel worker and clear
     assert.equal(kernel.getStatus().loading, true);
 
     assert.equal(kernel.cancelLoad("Browser model loading was cancelled by the owner test."), true);
-    await assert.rejects(loading, /cancelled by the owner test/);
+    await assert.rejects(loading, (error) => {
+      assert.equal(error.name, "AbortError", "owner cancellation must have a distinct non-error UI disposition");
+      assert.match(error.message, /cancelled by the owner test/);
+      return true;
+    });
 
     assert.equal(worker.terminated, true, "cancelling must terminate the actual worker, not only reject the UI wait");
     assert.equal(kernel.getStatus().loading, false);
     assert.equal(kernel.getStatus().loaded, false);
     assert.equal(kernel.getStatus().modelAttestation, null);
     assert.match(kernel.getStatus().message, /loading cancelled/i);
-    assert.match(kernel.getStatus().lastError, /cancelled by the owner test/);
+    assert.equal(kernel.getStatus().lastError, null, "expected owner cancellation must not populate the Model Centre error field");
     assert.equal(kernel.cancelLoad(), false, "a completed cancellation cannot be applied twice");
   } finally {
     await kernel.unload().catch(() => undefined);
@@ -233,5 +238,98 @@ test("cancelling an inference request queued behind another task does not stop t
     assert.equal(kernel.getStatus().loaded, true, "the active task must leave the shared model loaded");
   } finally {
     await kernel.unload().catch(() => undefined);
+  }
+});
+
+
+test("Mission Control presents owner model-load cancellation as a neutral stopped state", async () => {
+  const missionControl = await readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8");
+  const start = missionControl.indexOf("const loadSharedBrowserModel = useCallback");
+  const end = missionControl.indexOf("const testSharedBrowserModel = useCallback", start);
+  assert.ok(start >= 0 && end > start, "the shared model load handler must remain available");
+  const handler = missionControl.slice(start, end);
+  assert.match(handler, /caught instanceof Error && caught\.name === "AbortError"/);
+  assert.match(handler, /setError\(""\)/, "owner cancellation must clear the error banner");
+  assert.match(handler, /Browser model loading stopped/);
+  assert.match(handler, /setError\(errorMessage\(caught\)\)/, "non-cancellation failures must remain visible");
+});
+
+
+test("owner cancellation during prior-model unload disposes the old worker and prevents replacement startup", async () => {
+  const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  let replacementWorkerConstructions = 0;
+  class UnexpectedReplacementWorker {
+    constructor() {
+      replacementWorkerConstructions += 1;
+    }
+  }
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    writable: true,
+    value: UnexpectedReplacementWorker,
+  });
+
+  let markUnloadStarted;
+  const unloadStarted = new Promise((resolve) => { markUnloadStarted = resolve; });
+  let rejectUnload;
+  let disposedReason = null;
+  let previousWorkerTerminated = false;
+  const previousEngine = {
+    chat: { completions: { create: async () => ({}) } },
+    unload: () => new Promise((_resolve, reject) => {
+      rejectUnload = reject;
+      markUnloadStarted();
+    }),
+    interruptGenerate() {},
+    dispose(reason) {
+      disposedReason = reason ?? null;
+      rejectUnload?.(reason instanceof Error ? reason : new Error("Previous model engine disposed."));
+    },
+  };
+  const previousWorker = {
+    terminate() {
+      previousWorkerTerminated = true;
+    },
+  };
+  const kernel = new BrowserModelKernel();
+  kernel.engine = previousEngine;
+  kernel.worker = previousWorker;
+  kernel.status = {
+    ...kernel.getStatus(),
+    loaded: true,
+    loading: false,
+    modelId: DEFAULT_SHARED_BROWSER_MODEL_ID,
+  };
+
+  try {
+    const replacement = kernel.load("SmolLM2-360M-Instruct-q4f32_1-MLC");
+    await unloadStarted;
+    assert.equal(kernel.getStatus().loading, true,
+      "the model replacement must show as loading while the prior model unload is pending");
+
+    assert.equal(kernel.cancelLoad("Owner stopped model replacement during prior unload."), true);
+    await assert.rejects(replacement, (error) => {
+      assert.equal(error.name, "AbortError");
+      assert.match(error.message, /stopped model replacement during prior unload/i);
+      return true;
+    });
+
+    assert.equal(disposedReason?.name, "AbortError",
+      "cancellation must dispose the prior engine whose unload operation was still pending");
+    assert.equal(previousWorkerTerminated, true,
+      "the prior shared worker must be terminated after its unload is cancelled");
+    assert.equal(replacementWorkerConstructions, 0,
+      "a cancelled replacement must not create a new browser model worker");
+    assert.equal(kernel.getStatus().loading, false);
+    assert.equal(kernel.getStatus().loaded, false);
+    assert.equal(kernel.getStatus().lastError, null,
+      "owner cancellation during replacement remains a neutral stopped state");
+  } finally {
+    await kernel.unload().catch(() => undefined);
+    if (originalWorkerDescriptor) {
+      Object.defineProperty(globalThis, "Worker", originalWorkerDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
   }
 });
