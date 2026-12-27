@@ -116,6 +116,18 @@ function artifactBytes(artifact, index) {
   if (typeof artifact.content !== "string") {
     fail("invalid_request", "Artifact content must be UTF-8 text.");
   }
+  // UTF-8 byte length is never smaller than JavaScript UTF-16 code-unit length.
+  // Reject oversized strings before scanning every code unit or allocating a Buffer.
+  if (artifact.content.length > MAX_ARTIFACT_BYTES) {
+    fail("invalid_request", "Artifact byte length is invalid or exceeds 128 KiB.");
+  }
+  // Code-unit length is only a lower bound: multibyte UTF-8 text can exceed
+  // the byte ceiling while remaining below the code-unit ceiling. byteLength
+  // computes the encoded size without allocating the Buffer used for storage.
+  const contentByteLength = Buffer.byteLength(artifact.content, "utf8");
+  if (contentByteLength > MAX_ARTIFACT_BYTES) {
+    fail("invalid_request", "Artifact byte length is invalid or exceeds 128 KiB.");
+  }
   for (let index = 0; index < artifact.content.length; index += 1) {
     const code = artifact.content.charCodeAt(index);
     if (code >= 0xd800 && code <= 0xdbff) {
