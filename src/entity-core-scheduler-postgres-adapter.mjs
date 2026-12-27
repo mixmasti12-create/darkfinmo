@@ -9,6 +9,7 @@
  * No worker, poller, timer or background schedule is started here.
  */
 import { randomUUID } from "node:crypto";
+import { readEntityCoreSchedulerWorkerPrincipal } from "./entity-core-scheduler-worker-principal.mjs";
 import {
   normalizeEntityCoreScheduledWorkEnvelope,
   validateEntityCoreScheduleTransition,
@@ -365,6 +366,14 @@ async function currentTaskAndSidecar(client, ownerId, taskId) {
   if (row) validateSchedulerCounters(row);
   return row;
 }
+
+async function assertAuthenticatedWorkerOwnsLease(client, row) {
+  const principal = await readEntityCoreSchedulerWorkerPrincipal(client);
+  if (String(row.lease_worker_id ?? "").toLowerCase() !== principal.principalId || row.agent_id !== principal.agentId) {
+    throw fail("worker_lease_identity_mismatch", "The authenticated scheduler principal does not own this task lease.");
+  }
+  return principal;
+}
 function fenceMatches(row, fence, control, now) {
   const expectedVersion = safeInputInteger(fence.expectedTaskVersion, "fence.expectedTaskVersion");
   const expectedFence = safeInputInteger(fence.fencingToken, "fence.fencingToken");
@@ -630,10 +639,12 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
 
       async claimNextEligibleTask(command) {
         plainObject(command, "claim command");
-        const workerId = text(command.workerId, "workerId", 120);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(workerId)) {
-          throw fail("invalid_worker_id", "workerId must be a bounded opaque identifier, not free-form text.");
+        const principal = await readEntityCoreSchedulerWorkerPrincipal(client);
+        const expectedWorkerId = uuid(command.workerId, "workerId");
+        if (expectedWorkerId !== principal.principalId) {
+          throw fail("worker_identity_mismatch", "workerId must match the database-authenticated scheduler principal; caller labels cannot select an identity.");
         }
+        const workerId = principal.principalId;
         const nowIso = iso(command.now, "claim time");
         const nowMs = millis(nowIso);
         if (!Number.isSafeInteger(command.leaseDurationMs)
@@ -648,6 +659,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
           `SELECT s.task_id
              FROM public.entity_core_scheduler_task_state s
             WHERE s.user_id=$1
+              AND s.agent_id=$4
               AND s.deadline_at > $2
               AND s.not_before_at <= $2
               AND s.attempts < s.max_attempts
@@ -661,7 +673,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
               s.queued_at ASC, s.task_id ASC
             LIMIT 1
             FOR UPDATE OF s SKIP LOCKED`,
-          [ownerId, nowIso, control.controlEpoch],
+          [ownerId, nowIso, control.controlEpoch, principal.agentId],
         );
         if (!selected.rows[0]) return null;
         const taskId = String(selected.rows[0].task_id).toLowerCase();
@@ -707,6 +719,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const taskId = uuid(command.fence.taskId, "fence.taskId");
         const row = await currentTaskAndSidecar(client, ownerId, taskId);
         if (!row) return Object.freeze({ outcome: "not_found" });
+        if (ACTIVE.has(row.scheduler_status)) await assertAuthenticatedWorkerOwnsLease(client, row);
         const control = await ensureControl(client, ownerId);
         const nowMs = new Date(now()).getTime();
         if (!fenceMatches(row, command.fence, control, nowMs)) {
@@ -745,6 +758,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const taskId = uuid(command.fence.taskId, "checkpoint.fence.taskId");
         const row = await currentTaskAndSidecar(client, ownerId, taskId);
         if (!row) return Object.freeze({ outcome: "not_found" });
+        await assertAuthenticatedWorkerOwnsLease(client, row);
         const control = await ensureControl(client, ownerId);
         if (!fenceMatches(row, command.fence, control, new Date(now()).getTime())
           || row.scheduler_status !== "running") {
@@ -793,6 +807,7 @@ export function createEntityCoreSchedulerPostgresAdapter(options = {}) {
         const taskId = uuid(command.fence.taskId, "completion.fence.taskId");
         const row = await currentTaskAndSidecar(client, ownerId, taskId);
         if (!row) return Object.freeze({ outcome: "not_found" });
+        await assertAuthenticatedWorkerOwnsLease(client, row);
         const control = await ensureControl(client, ownerId);
         if (!fenceMatches(row, command.fence, control, new Date(now()).getTime())) {
           return Object.freeze({ outcome: "conflict", currentTaskVersion: Number(row.canonical_version) });
