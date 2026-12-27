@@ -180,7 +180,7 @@ test("Entity Core forwards task cancellation through public, finance and technic
   assert.match(chat, /async function runStockIntelligenceResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /async function runWorldBankResearch\(query: string, parentSignal\?: AbortSignal\)/);
   assert.match(chat, /retrievePublicResearchPages\(sources, parentSignal\)/);
-  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(pageRetrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
   assert.match(chat, /"entity-core-coding-assistance": \(input\) => \{/);
 });
 
@@ -1318,7 +1318,7 @@ test("chat delegates page retrieval to the bounded concurrent helper", async () 
   assert.match(retrieval, /sources\.slice\(0, MAX_ENTITY_CORE_RESEARCH_PAGE_FETCHES\)\.map\(async \(source\) =>/);
   assert.match(retrieval, /timeoutMs/);
   assert.match(retrieval, /onTimeout: \(\) => linkedAbort\.controller\.abort\(\)/);
-  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw caught;/);
+  assert.match(retrieval, /if \(parentSignal\?\.aborted\) throw parentSignal\.reason \?\? caught;/);
 });
 
 
