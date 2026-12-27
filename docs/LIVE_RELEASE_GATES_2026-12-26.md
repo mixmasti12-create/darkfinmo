@@ -1,3 +1,5 @@
+> **Current source of truth (27 December 2026):** [Current live state](CURRENT_LIVE_STATE_2026-12-27.md) supersedes older main, Render, PR-head and dependency status below where they conflict. Historical entries remain retained.
+
 # Live Release and Dependency Gate Snapshot — 26 December 2026
 
 Evidence was re-read from GitHub and Render on 26 December 2026 (Asia/Kolkata). This is a release-control snapshot, not a claim that the listed PR work is deployed or owner-accepted.
