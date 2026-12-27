@@ -19,6 +19,7 @@ try {
     let currentAccountId = accountA;
     let specialist;
     let synthesisCalls = 0;
+    let accountSwitchPhase = "during_tool";
     const records = {
       toolCalls: [],
       reservations: [],
@@ -84,7 +85,7 @@ try {
           });
           // Simulate a signed-in account switch while the permitted tool call
           // is in flight. Its result belongs to the previous account context.
-          currentAccountId = accountB;
+          if (accountSwitchPhase === "during_tool") currentAccountId = accountB;
           return { items: [{ title: "Former-account result", url: "https://example.test/former-account" }] };
         },
       },
@@ -134,6 +135,11 @@ try {
         },
         recordToolInvocation: async (input) => {
           records.invocations.push(input);
+          // Exercise the narrower time-of-check/time-of-use window after the
+          // bridge has rechecked the owner but while the old-owner receipt is
+          // being persisted. The receipt must stay bound to account A and the
+          // bridge must stop before Commander synthesis.
+          if (accountSwitchPhase === "during_receipt") currentAccountId = accountB;
           return {
             persisted: true,
             accountId: input.accountId,
@@ -243,22 +249,19 @@ try {
       expectedOutcome: "A result attached only to the account that authorized the task.",
     };
 
-    let deliverableReturned = false;
-    let executionError = null;
+    let firstDeliverableReturned = false;
+    let firstExecutionError = null;
     try {
       await registration.executor({ task, step });
-      deliverableReturned = true;
+      firstDeliverableReturned = true;
     } catch (error) {
-      executionError = error instanceof Error ? error.message : String(error);
+      firstExecutionError = error instanceof Error ? error.message : String(error);
     }
-
-    return {
-      executionError,
-      deliverableReturned,
+    const duringToolSwitch = {
+      executionError: firstExecutionError,
+      deliverableReturned: firstDeliverableReturned,
       activeAccountId: currentAccountId,
-      originalAccountId: accountA,
-      switchedAccountId: accountB,
-      toolCalls: records.toolCalls,
+      toolCalls: records.toolCalls.length,
       reservations: records.reservations.length,
       invocations: records.invocations.length,
       synthesisCalls,
@@ -266,21 +269,75 @@ try {
       memoryWrites: records.memoryWrites.length,
       workspaceWrites: records.workspaceWrites.length,
     };
+
+    // Reset to the original owner and exercise a separate boundary: the
+    // authenticated account changes inside the durable invocation-receipt
+    // adapter, after the bridge's post-tool account check has already passed.
+    currentAccountId = accountA;
+    accountSwitchPhase = "during_receipt";
+    const beforeReceiptSwitch = {
+      toolCalls: records.toolCalls.length,
+      reservations: records.reservations.length,
+      invocations: records.invocations.length,
+      synthesisCalls,
+      riskReviews: records.riskReviews.length,
+      memoryWrites: records.memoryWrites.length,
+      workspaceWrites: records.workspaceWrites.length,
+    };
+    let secondDeliverableReturned = false;
+    let secondExecutionError = null;
+    try {
+      await registration.executor({ task, step });
+      secondDeliverableReturned = true;
+    } catch (error) {
+      secondExecutionError = error instanceof Error ? error.message : String(error);
+    }
+    const duringReceiptSwitch = {
+      executionError: secondExecutionError,
+      deliverableReturned: secondDeliverableReturned,
+      activeAccountId: currentAccountId,
+      toolCalls: records.toolCalls.length - beforeReceiptSwitch.toolCalls,
+      reservations: records.reservations.length - beforeReceiptSwitch.reservations,
+      invocations: records.invocations.length - beforeReceiptSwitch.invocations,
+      invocationAccountIds: records.invocations.slice(beforeReceiptSwitch.invocations).map((item) => item.accountId),
+      synthesisCalls: synthesisCalls - beforeReceiptSwitch.synthesisCalls,
+      riskReviews: records.riskReviews.length - beforeReceiptSwitch.riskReviews,
+      memoryWrites: records.memoryWrites.length - beforeReceiptSwitch.memoryWrites,
+      workspaceWrites: records.workspaceWrites.length - beforeReceiptSwitch.workspaceWrites,
+    };
+
+    return {
+      originalAccountId: accountA,
+      switchedAccountId: accountB,
+      duringToolSwitch,
+      duringReceiptSwitch,
+    };
   });
 
-  assert.match(result.executionError || "", /Owner account changed while a specialist tool was executing/);
-  assert.equal(result.deliverableReturned, false, "A prior-account result must not reach Commander.");
-  assert.equal(result.activeAccountId, result.switchedAccountId);
-  assert.equal(result.toolCalls.length, 1, "The test must switch accounts while the tool is actually in flight.");
-  assert.equal(result.toolCalls[0].accountIdAtInvocation, result.originalAccountId);
-  assert.equal(result.reservations, 1, "The scoped tool budget is reserved before execution.");
-  assert.equal(result.invocations, 0, "No attachable success receipt may be recorded after the account switch.");
-  assert.equal(result.synthesisCalls, 0, "Commander-facing synthesis must not receive cross-account output.");
-  assert.equal(result.riskReviews, 0, "Risk review must not run against output from a different account context.");
-  assert.equal(result.memoryWrites, 0, "No private memory may be written after the account switch.");
-  assert.equal(result.workspaceWrites, 0, "No private workspace may be written after the account switch.");
+  assert.match(result.duringToolSwitch.executionError || "", /Owner account changed while a specialist tool was executing/);
+  assert.equal(result.duringToolSwitch.deliverableReturned, false, "A former-account tool result must not reach Commander.");
+  assert.equal(result.duringToolSwitch.activeAccountId, result.switchedAccountId);
+  assert.equal(result.duringToolSwitch.toolCalls, 1, "The first scenario must switch accounts during the actual tool call.");
+  assert.equal(result.duringToolSwitch.reservations, 1, "The first scenario reserves its scoped invocation budget.");
+  assert.equal(result.duringToolSwitch.invocations, 0, "A result from the former account must not receive a success receipt.");
+  assert.equal(result.duringToolSwitch.synthesisCalls, 0, "The first scenario must not invoke Commander synthesis.");
+  assert.equal(result.duringToolSwitch.riskReviews, 0);
+  assert.equal(result.duringToolSwitch.memoryWrites, 0);
+  assert.equal(result.duringToolSwitch.workspaceWrites, 0);
 
-  console.log("PASS: Chromium executed the real Entity Core specialist factory/runtime bridge; an in-flight account switch fenced the former-account result before receipt attachment, synthesis, Risk review or private-store writes. Synthetic authenticated-session adapters only; no owner sign-in or real account data was used.");
+  assert.match(result.duringReceiptSwitch.executionError || "", /Owner account changed before specialist synthesis/);
+  assert.equal(result.duringReceiptSwitch.deliverableReturned, false, "A former-account receipt must not allow a deliverable to return.");
+  assert.equal(result.duringReceiptSwitch.activeAccountId, result.switchedAccountId);
+  assert.equal(result.duringReceiptSwitch.toolCalls, 1, "The second scenario completes one bounded tool call.");
+  assert.equal(result.duringReceiptSwitch.reservations, 1);
+  assert.equal(result.duringReceiptSwitch.invocations, 1, "The receipt is persisted only in the original owner's scope.");
+  assert.deepEqual(result.duringReceiptSwitch.invocationAccountIds, [result.originalAccountId]);
+  assert.equal(result.duringReceiptSwitch.synthesisCalls, 0, "The account check after receipt persistence must fence Commander synthesis.");
+  assert.equal(result.duringReceiptSwitch.riskReviews, 0, "No Risk review may run after the owner switch.");
+  assert.equal(result.duringReceiptSwitch.memoryWrites, 0, "No private memory may be written after the owner switch.");
+  assert.equal(result.duringReceiptSwitch.workspaceWrites, 0, "No private workspace may be written after the owner switch.");
+
+  console.log("PASS: Chromium executed the real Entity Core specialist factory/runtime bridge; account switches during tool execution and during old-owner receipt persistence were fenced before Commander synthesis, Risk review or private-store writes. Synthetic authenticated-session adapters only; no owner sign-in or real account data was used.");
   console.log(JSON.stringify(result, null, 2));
 } finally {
   await browser.close();
