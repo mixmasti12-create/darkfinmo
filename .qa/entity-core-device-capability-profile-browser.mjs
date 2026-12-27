@@ -152,11 +152,23 @@ try {
     });
     const indeterminateProfile = await indeterminateProfiler.capture();
 
+    const indexedDbFallbackSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: { indexedDB: null },
+      globalObject: { indexedDB: {} },
+      applicationVersion: "ci-indexeddb-global-fallback",
+    });
+    const indexedDbFallbackProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => indexedDbFallbackSnapshot,
+      clock: () => new Date("2026-12-25T00:00:03.000Z"),
+    });
+    const indexedDbFallbackProfile = await indexedDbFallbackProfiler.capture();
+
     return {
       profile,
       throwingProfile,
       inaccurateProfile,
       indeterminateProfile,
+      indexedDbFallbackProfile,
       permissionQueries: window.__deviceProfilePermissionQueries,
       sensitiveApiCalls: window.__deviceProfileSensitiveApiCalls,
       expectedSchema: ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA,
@@ -257,6 +269,8 @@ try {
   assert.equal(indeterminateProfile.capabilities.browserFeatures.indexeddb.confidence, "unknown");
   assert.equal(indeterminateProfile.capabilities.browserFeatures.wasm.value, false,
     "A null WebAssembly namespace must not be reported as an available API.");
+  assert.equal(result.indexedDbFallbackProfile.capabilities.browserFeatures.indexeddb.value, true,
+    "A null navigator IndexedDB value must fall back to a readable global IndexedDB API.");
 
   const serialized = JSON.stringify(profile);
   for (const forbidden of ["userAgent", "deviceId", "serialNumber", "screenWidth", "screenHeight", "platformVersion"]) {
