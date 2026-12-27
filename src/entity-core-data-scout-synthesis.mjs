@@ -8,8 +8,8 @@ export function normalizeDataScoutResearchQuery(value) {
     throw new TypeError("Data Scout research request must be text.");
   }
   const normalized = value
-    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
   if (!normalized) {
     throw new Error("Data Scout research request must contain at least one character.");
