@@ -866,7 +866,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.deepEqual(authorizationPurposes, ["read_task_payload", "execute_task"]);
       assert.equal(result.record.riskReviewReceipt.reviewerAgentId, "risk-auditor");
       assert.notEqual(result.record.riskReviewReceipt.riskReviewTaskId, taskC.taskId);
-      assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, "postgres-risk-auditor-manual-runner-test");
+      assert.equal(result.record.riskReviewReceipt.reviewerWorkerId, RISK_WORKER_PRINCIPAL_ID);
+      assert.notEqual(result.record.riskReviewReceipt.reviewerWorkerId, WORKER_PRINCIPAL_ID);
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/read_task_payload"));
       assert.ok(result.record.evidenceRefs.includes("evidence://permission/execute_task"));
       assert.ok(result.record.evidenceRefs.includes("evidence://manual-runner/deliverable"));
