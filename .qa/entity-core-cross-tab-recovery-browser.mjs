@@ -92,7 +92,25 @@ try {
     };
 
     const currentState = createCompletedTask(runtime.createInitialEntityState(), "task-existing");
-    const backupState = createCompletedTask(currentState, "task-from-backup");
+    let backupState = createCompletedTask(currentState, "task-from-backup");
+    backupState = runtime.appendEntityAgentMemories(backupState, "data-scout", [{
+      title: "RBI source coverage memory",
+      content: "Data Scout retained source coverage notes for the RBI policy task.",
+      source: "entity-core.recovery.acceptance",
+      evidenceRefs: [],
+    }], fixtureTime, () => "private-memory-from-backup", ownerAccountId);
+    backupState = runtime.recordEntityAgentWorkspaceArtifacts(backupState, {
+      agentId: "data-scout",
+      taskId: "task-from-backup",
+      traceId: "trace-task-from-backup",
+      stepId: "collect-finance-evidence",
+      entries: [{
+        title: "Official policy source index",
+        content: "RBI policy release and implementation notice were indexed.",
+        evidenceRefs: [],
+      }],
+      accountId: ownerAccountId,
+    }, timestamp, () => "workspace-artifact-from-backup");
     const invocation = {
       invocationId: "model-invocation-from-backup",
       agentId: "data-scout",
@@ -130,12 +148,19 @@ try {
       currentTasks: currentState.tasks.map((task) => task.taskId),
       backupTasks: snapshot.state.tasks.map((task) => task.taskId),
       backupInvocations: snapshot.state.modelInvocations.map((item) => item.invocationId),
+      backupPrivateMemoryIds: (snapshot.state.agentMemories?.["data-scout"] ?? []).map((item) => item.id),
+      backupWorkspaceArtifactIds: (snapshot.state.agentWorkspaces ?? []).flatMap((workspace) =>
+        workspace.artifacts.map((artifact) => artifact.id)),
     };
   }, { ownerAccountId, fixtureTime });
 
   assert.deepEqual(seeded.currentTasks, ["task-existing"]);
   assert.deepEqual(seeded.backupTasks, ["task-existing", "task-from-backup"]);
   assert.deepEqual(seeded.backupInvocations, ["model-invocation-from-backup"]);
+  assert.deepEqual(seeded.backupPrivateMemoryIds, ["private-memory-from-backup"],
+    "The encrypted snapshot must include account-owned private employee memory.");
+  assert.deepEqual(seeded.backupWorkspaceArtifactIds, ["workspace-artifact-from-backup"],
+    "The encrypted snapshot must include the task-linked agent workspace artifact.");
 
   const peerBeforeRestore = await secondPage.evaluate(async () => {
     const runtime = globalThis.__darkfinmoEntityCoreCrossTabRecoveryAcceptance;
@@ -165,6 +190,9 @@ try {
             taskIds: (state?.tasks ?? []).map((task) => task.taskId),
             restoredTaskStatus: state?.tasks?.find((task) => task.taskId === "task-from-backup")?.status ?? null,
             modelInvocationIds: modelInvocations.map((item) => item.invocationId),
+            privateMemoryIds: Object.values(state?.agentMemories ?? {}).flat().map((item) => item.id).sort(),
+            workspaceArtifactIds: (state?.agentWorkspaces ?? []).flatMap((workspace) =>
+              workspace.artifacts.map((artifact) => artifact.id)).sort(),
           };
         } catch (error) {
           window.__darkfinmoPeerRefreshError = String(error?.message ?? error);
@@ -246,6 +274,10 @@ try {
     "The imported terminal task must remain terminal and must not be re-executed.");
   assert.deepEqual(peerAfterRestore.state.modelInvocationIds, ["model-invocation-from-backup"],
     "The separate Entity Core model-invocation ledger must be restored with the task.");
+  assert.deepEqual(peerAfterRestore.state.privateMemoryIds, ["private-memory-from-backup"],
+    "Peer tabs must observe restored account-owned private memory after cross-tab invalidation.");
+  assert.deepEqual(peerAfterRestore.state.workspaceArtifactIds, ["workspace-artifact-from-backup"],
+    "Peer tabs must observe restored task workspace artifacts after cross-tab invalidation.");
 
   await secondPage.evaluate(() => {
     window.__darkfinmoPeerUnsubscribe?.();
@@ -294,21 +326,47 @@ try {
         summary: "Destination-only task retained across recovery import.",
         evidenceMemoryIds: [],
       }, timestamp, (prefix) => prefix + "-completed-" + taskId);
-      const ownedState = {
+      let ownedState = {
         ...next,
         tasks: next.tasks.map((task) => task.taskId === taskId
           ? { ...task, canonicalAccountId: ownerAccountId }
           : task),
       };
+      ownedState = runtime.appendEntityAgentMemories(ownedState, "commander", [{
+        title: "Destination-only private memory",
+        content: "This local Commander memory must remain after importing another profile's backup.",
+        source: "entity-core.destination-profile.acceptance",
+        evidenceRefs: [],
+      }], fixtureTime, () => "private-memory-local-profile", ownerAccountId);
+      ownedState = runtime.recordEntityAgentWorkspaceArtifacts(ownedState, {
+        agentId: "commander",
+        taskId,
+        traceId: "trace-" + taskId,
+        stepId: "destination-review",
+        entries: [{
+          title: "Destination-only workspace artifact",
+          content: "This local workspace must remain after backup merge.",
+          evidenceRefs: [],
+        }],
+        accountId: ownerAccountId,
+      }, timestamp, () => "workspace-artifact-local-profile");
       const saved = await runtime.saveEntityState(ownedState);
       if (!saved.supported || saved.backend !== "indexeddb") {
         throw new Error("The independent profile's local task was not persisted to its own IndexedDB.");
       }
       const state = await runtime.loadEntityState();
-      return (state?.tasks ?? []).map((task) => task.taskId);
+      return {
+        taskIds: (state?.tasks ?? []).map((task) => task.taskId),
+        privateMemoryIds: Object.values(state?.agentMemories ?? {}).flat().map((item) => item.id).sort(),
+        workspaceArtifactIds: (state?.agentWorkspaces ?? []).flatMap((workspace) =>
+          workspace.artifacts.map((artifact) => artifact.id)).sort(),
+      };
     }, { ownerAccountId, fixtureTime });
-    assert.deepEqual(destinationSeed, ["task-independent-profile-local"],
-      "The second browser context must begin with its own isolated IndexedDB state.");
+    assert.deepEqual(destinationSeed, {
+      taskIds: ["task-independent-profile-local"],
+      privateMemoryIds: ["private-memory-local-profile"],
+      workspaceArtifactIds: ["workspace-artifact-local-profile"],
+    }, "The second browser context must begin with isolated tasks, private memory and workspace state.");
 
     await independentPage.evaluate(() => {
       const input = document.createElement("input");
@@ -356,6 +414,9 @@ try {
         taskIds: (state?.tasks ?? []).map((task) => task.taskId),
         restoredTaskStatus: state?.tasks?.find((task) => task.taskId === "task-from-backup")?.status ?? null,
         modelInvocationIds: modelInvocations.map((item) => item.invocationId),
+        privateMemoryIds: Object.values(state?.agentMemories ?? {}).flat().map((item) => item.id).sort(),
+        workspaceArtifactIds: (state?.agentWorkspaces ?? []).flatMap((workspace) =>
+          workspace.artifacts.map((artifact) => artifact.id)).sort(),
       };
     }, {
       ownerAccountId,
@@ -377,6 +438,10 @@ try {
       "A terminal task imported into another profile must remain terminal and must not be re-executed.");
     assert.deepEqual(imported.modelInvocationIds, ["model-invocation-from-backup"],
       "The separate Entity Core model-invocation evidence must travel with the encrypted backup.");
+    assert.deepEqual(imported.privateMemoryIds, ["private-memory-from-backup", "private-memory-local-profile"],
+      "Encrypted recovery must restore source private memory while preserving destination private memory.");
+    assert.deepEqual(imported.workspaceArtifactIds, ["workspace-artifact-from-backup", "workspace-artifact-local-profile"],
+      "Encrypted recovery must restore source task workspaces while preserving destination workspace artifacts.");
   } finally {
     await independentContext.close();
   }
