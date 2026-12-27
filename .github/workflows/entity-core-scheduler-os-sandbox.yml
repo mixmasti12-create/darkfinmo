@@ -89,8 +89,7 @@ jobs:
           sudo systemd-run --wait --pipe \
             --unit="darkfinmo-s3-qualification-${GITHUB_RUN_ID}" \
             --property="Delegate=cpu memory pids" \
-            --property=DelegateSubgroup=manager \
-            --property=MemoryMax=1G \
+                      --property=MemoryMax=1G \
             --property=MemorySwapMax=0 \
             --property=TasksMax=128 \
             --property=CPUQuota=200% \
@@ -99,15 +98,17 @@ jobs:
               set -euo pipefail
               test "$(id -u)" -eq 0
               group="$(cut -d: -f3 /proc/self/cgroup)"
-              case "$group" in */manager) ;; *) echo "systemd did not place the service process in the manager subgroup: $group"; exit 1 ;; esac
-              manager_group="$group"
-              manager_cgroup="/sys/fs/cgroup$manager_group"
-              service_cgroup="${manager_cgroup%/manager}"
-              test -d "$manager_cgroup"
+              test -n "$group"
+              service_cgroup="/sys/fs/cgroup$group"
               test -d "$service_cgroup"
-              case "$manager_cgroup" in "$service_cgroup"/manager) ;; *) echo "manager cgroup is not the delegated service subgroup"; exit 1 ;; esac
+              manager_cgroup="$service_cgroup/manager"
+              # systemd v255 on Ubuntu 24.04 does not support DelegateSubgroup.
+              # Move this shell into a child cgroup ourselves, leaving the delegated
+              # service cgroup empty before enabling domain controllers.
+              mkdir "$manager_cgroup"
+              printf '%s' "$BASHPID" > "$manager_cgroup/cgroup.procs"
               if ! grep -qw "$BASHPID" "$manager_cgroup/cgroup.procs"; then
-                echo "qualification process is not running in the systemd manager subgroup"
+                echo "qualification process could not be moved into its manager subgroup"
                 exit 1
               fi
               echo "DELEGATED_SERVICE_CONTROLLERS=$(cat "$service_cgroup/cgroup.controllers")"
