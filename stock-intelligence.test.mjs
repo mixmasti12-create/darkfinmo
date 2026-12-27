@@ -211,6 +211,29 @@ test("financial topic search does not require a stock ticker and uses web source
   assert.equal(calls.search[0].query, "RBI repo rate");
 });
 
+test("preserves public-search relevance warnings and withheld-result counts in financial research", async () => {
+  const { service, calls } = createDeps({
+    rows: [],
+    searchResult: {
+      provider: "Free public HTML search",
+      searchNode: "Public search adapters",
+      retrievedAt: "2026-12-22T06:40:00.000Z",
+      results: [],
+      withheldLowRelevanceCount: 3,
+      warning: "No public result met the relevance threshold; all 3 low-relevance results were withheld. No search lead was passed to Entity Core.",
+    },
+  });
+
+  const result = await service.research("RBI repo rate");
+  assert.equal(calls.search.length, 1);
+  assert.equal(result.research.status, "no_results");
+  assert.deepEqual(result.research.results, []);
+  assert.equal(result.research.withheldLowRelevanceCount, 3);
+  assert.match(result.research.warning, /unverified source-discovery material/i);
+  assert.match(result.research.warning, /no public result met the relevance threshold/i);
+  assert.match(result.research.warning, /no search lead was passed to Entity Core/i);
+});
+
 test("five year data is reported as not connected when the adapter only provides a small derived summary", async () => {
   const { service } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
   const result = await service.research("AAPL");
