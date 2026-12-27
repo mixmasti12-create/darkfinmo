@@ -106,7 +106,7 @@ jobs:
               test -d "$manager_cgroup"
               test -d "$service_cgroup"
               case "$manager_cgroup" in "$service_cgroup"/manager) ;; *) echo "manager cgroup is not the delegated service subgroup"; exit 1 ;; esac
-              if ! grep -qw "$" "$manager_cgroup/cgroup.procs"; then
+              if ! grep -qw "$BASHPID" "$manager_cgroup/cgroup.procs"; then
                 echo "qualification process is not running in the systemd manager subgroup"
                 exit 1
               fi
