@@ -736,6 +736,33 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         /Risk review task payload does not bind the exact source evidence references/,
       );
 
+      await admin.query(
+        "UPDATE public.entity_core_scheduler_worker_principals SET active=false, revoked_at=$2::timestamptz WHERE principal_id=$1",
+        [RISK_WORKER_PRINCIPAL_ID, NOW],
+      );
+      const revokedRiskEvent = {
+        eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
+        sequence: checkpoint.record.eventSequence + 1,
+        taskVersion: checkpoint.record.schedulerVersion + 1,
+        eventType: "task_completed", occurredAt: NOW, payloadDigest: DIGEST,
+      };
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.completeTaskAndAppendEvidence({
+          fence: completionFence,
+          deliverableDigest: DIGEST,
+          evidenceRefs: targetEvidenceRefs,
+          requiresRiskReview: true,
+          riskReviewTaskId: reviewTask.taskId,
+          event: revokedRiskEvent,
+        })),
+        /active, separately registered database worker principals/,
+        "revoking a Risk Auditor principal must invalidate a previously completed review",
+      );
+      await admin.query(
+        "UPDATE public.entity_core_scheduler_worker_principals SET active=true, revoked_at=NULL WHERE principal_id=$1",
+        [RISK_WORKER_PRINCIPAL_ID],
+      );
+
       const completionEvent = {
         eventId: randomUUID(), ownerId: OWNER, taskId: taskA.taskId,
         sequence: checkpoint.record.eventSequence + 1,
@@ -757,7 +784,8 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       assert.equal(completed.record.riskReviewReceipt.riskReviewTaskId, reviewTask.taskId);
       assert.equal(completed.record.riskReviewReceipt.reviewerWorkerId, RISK_WORKER_PRINCIPAL_ID);
       assert.notEqual(completed.record.riskReviewReceipt.reviewerWorkerId, WORKER_PRINCIPAL_ID);
-      assert.notEqual(completed.record.riskReviewReceipt.reviewerWorkerId, "postgres-test-worker");
+      assert.equal(typeof completed.record.riskReviewReceipt.reviewerCompletionEventId, "string");
+      assert.ok(Number.isSafeInteger(completed.record.riskReviewReceipt.reviewerCompletionEventSequence));
 
       const canonical = await admin.query(
         "SELECT status,version,event_sequence,checkpoint_sequence,evidence_refs,completed_at FROM public.entity_core_tasks WHERE task_id=$1",
