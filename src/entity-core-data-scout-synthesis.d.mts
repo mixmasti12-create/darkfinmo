@@ -25,6 +25,7 @@ export function createDataScoutSynthesisRequest(input: {
   messages: Array<{ role: "system" | "user"; content: string }>;
   responseSchema: Record<string, unknown>;
   sourceRefs: string[];
+  queryTruncated: boolean;
 };
 export function normalizeDataScoutSynthesis(
   value: unknown,
