@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -101,7 +102,7 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.ok(publicResearchStart >= 0 && stockResearchStart > publicResearchStart,
     "general and finance research must keep separate search adapters");
   const publicResearchAdapter = chat.slice(publicResearchStart, stockResearchStart);
-  assert.match(publicResearchAdapter, /warning: \[result\.warning, typeof data\.warning === "string"/,
+  assert.match(publicResearchAdapter, /warning:\s*\[\s*result\.warning,\s*typeof data\.warning === "string"/,
     "public-search relevance warnings must reach Entity Core's ResearchResponse");
   assert.match(chat, /if \(!sources\.length\) \{[\s\S]*?status: "no_sources"/,
     "empty or fully withheld search results must not trigger local-model synthesis");
@@ -1325,4 +1326,40 @@ test("chat progress label does not misrepresent research and orchestration activ
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.ok(chat.includes("<small>Working on your request…</small>"));
   assert.ok(!chat.includes("<small>Generating locally…</small>"));
+});
+
+test("public research bounds search requests and carries Data Scout synthesis into Commander context", async () => {
+  const compact = normalizeEntityCorePublicSearchQuery("  Research the latest RBI policy " + String.fromCharCode(10) + " circulars   and implementation guidance.  ");
+  assert.equal(compact.truncated, false);
+  assert.equal(compact.query, "Research the latest RBI policy circulars and implementation guidance.");
+
+  const longRequest = "Research the latest official public RBI policy circulars and implementation guidance, including effective dates, scope, affected institutions, implementation deadlines, and the regulator's original notice. ".repeat(3);
+  const bounded = normalizeEntityCorePublicSearchQuery(longRequest);
+  assert.equal(bounded.truncated, true);
+  assert.ok(bounded.query.length <= 220);
+  assert.ok(bounded.query.length >= 120);
+  assert.ok(longRequest.length > bounded.query.length);
+
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const adapterStart = chat.indexOf("async function runPublicResearch(");
+  const adapterEnd = chat.indexOf("async function runStockIntelligenceResearch(", adapterStart);
+  assert.ok(adapterStart >= 0 && adapterEnd > adapterStart);
+  const adapter = chat.slice(adapterStart, adapterEnd);
+  assert.match(adapter, /normalizeEntityCorePublicSearchQuery\(query\)/);
+  assert.match(adapter, /encodeURIComponent\(searchQuery\.query\)/);
+  assert.match(adapter, /The public-search query was shortened to 220 characters/);
+  assert.match(adapter, /full request was retained for synthesis/);
+
+  const synthesisStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const synthesisEnd = chat.indexOf("const executeLocalDocumentCapability = async", synthesisStart);
+  assert.ok(synthesisStart >= 0 && synthesisEnd > synthesisStart);
+  const synthesisPipeline = chat.slice(synthesisStart, synthesisEnd);
+  assert.match(synthesisPipeline, /Data Scout source-linked synthesis/);
+  assert.match(synthesisPipeline, /dataScoutSynthesis\.reportText/);
+  assert.match(synthesisPipeline, /dataScoutSynthesisContext/);
+  const promptContextStart = synthesisPipeline.indexOf("const context = [", synthesisPipeline.indexOf("const dataScoutSynthesisContext"));
+  const promptContextEnd = synthesisPipeline.indexOf("].filter(Boolean).join", promptContextStart);
+  assert.ok(promptContextStart >= 0 && promptContextEnd > promptContextStart);
+  assert.ok(synthesisPipeline.slice(promptContextStart, promptContextEnd).includes("dataScoutSynthesisContext"),
+    "Commander must receive the persisted Data Scout synthesis rather than only raw source snippets.");
 });

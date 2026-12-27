@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createDataScoutSynthesisRequest,
+  normalizeDataScoutResearchQuery,
   normalizeDataScoutSynthesis,
 } from "../src/entity-core-data-scout-synthesis.mjs";
 import {
@@ -47,6 +48,24 @@ test("Data Scout model prompt is bounded, source-indexed and forbids external fa
     request.responseSchema.properties.findings.items.properties.sourceRefs.items.enum,
     ["S1", "S2"],
   );
+});
+
+test("Data Scout bounds long synthesis requests and preserves an explicit truncation disposition", () => {
+  const compact = normalizeDataScoutResearchQuery("  Review issuer " + String.fromCharCode(10) + " disclosures.  ");
+  assert.deepEqual(compact, { query: "Review issuer disclosures.", truncated: false });
+
+  const longQuery = ("Review the regulator's original notice, effective date, affected entities, operational obligations, exceptions, reporting timeline and published implementation guidance. ").repeat(6);
+  const bounded = normalizeDataScoutResearchQuery(longQuery);
+  assert.equal(bounded.truncated, true);
+  assert.ok(bounded.query.length <= 500);
+  assert.ok(bounded.query.length >= 250);
+  assert.ok(longQuery.length > bounded.query.length);
+
+  const request = createDataScoutSynthesisRequest({ query: longQuery, sources });
+  const payload = JSON.parse(request.messages[1].content);
+  assert.equal(request.queryTruncated, true);
+  assert.ok(payload.request.length <= 500);
+  assert.equal(createDataScoutSynthesisRequest({ query: "Review issuer disclosures.", sources }).queryTruncated, false);
 });
 
 test("Data Scout synthesis accepts only findings grounded in the supplied source reference set", () => {
