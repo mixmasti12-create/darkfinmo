@@ -166,9 +166,10 @@ test("parent-task cancellation reaches both in-flight page requests and rejects 
     safePublicUrl,
   });
   await waitFor(() => signals.length === 2);
-  parent.abort(new Error("Owner cancelled the task."));
+  const ownerReason = new Error("Owner cancelled the task.");
+  parent.abort(ownerReason);
 
-  await assert.rejects(operation, { name: "AbortError" });
+  await assert.rejects(operation, (caught) => caught === ownerReason);
   assert.equal(signals.length, 2);
   assert.ok(signals.every((signal) => signal.aborted), "both in-flight page requests must receive cancellation");
 });
