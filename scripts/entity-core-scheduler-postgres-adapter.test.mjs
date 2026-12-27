@@ -9,6 +9,7 @@ import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
 const WORKER_PRINCIPAL_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const FORGED_WORKER_PRINCIPAL_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const DIGEST = "sha256:" + "a".repeat(64);
 const NOW = "2026-12-22T00:00:00.000Z";
 const ADMIN_URL = process.env.DARKFINMO_SCHEDULER_TEST_ADMIN_DATABASE_URL;
@@ -218,6 +219,29 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         (error) => error?.code === "worker_principal_unverified",
         "a caller-supplied UUID cannot turn the owner DB login into a worker principal",
       );
+    });
+
+    await t.test("a registered database login cannot claim under a forged worker label", async () => {
+      await assert.rejects(
+        tx(adapter, (transaction) => transaction.claimNextEligibleTask({ workerId: FORGED_WORKER_PRINCIPAL_ID, now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 0 })),
+        (error) => error?.code === "worker_identity_mismatch",
+        "a registered login may act only as its database-mapped principal",
+      );
+    });
+
+    await t.test("a worker login cannot modify the owner-administered principal registry", async () => {
+      const client = await workerPool.connect();
+      try {
+        await client.query("SET ROLE darkfinmo_entity_core_scheduler_service");
+        await assert.rejects(
+          client.query("UPDATE public.entity_core_scheduler_worker_principals SET active=false, revoked_at=now() WHERE principal_id=$1", [WORKER_PRINCIPAL_ID]),
+          (error) => error?.code === "42501",
+          "the scheduler service role must be read-only against principal registration",
+        );
+      } finally {
+        try { await client.query("RESET ROLE"); } catch { /* Preserve any earlier test failure. */ }
+        client.release();
+      }
     });
 
     await t.test("recovery reads execute inside a database-enforced serializable read-only transaction", async () => {

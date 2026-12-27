@@ -12,6 +12,8 @@ export async function readEntityCoreSchedulerWorkerPrincipal(client) {
     "p.principal_id::text AS principal_id, p.agent_id, p.active, " +
     "r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls, r.rolreplication, r.rolinherit, " +
     "pg_has_role(session_user, 'darkfinmo_entity_core_scheduler_service', 'MEMBER') AS service_member, " +
+    "EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid AND m.roleid=(SELECT oid FROM pg_roles WHERE rolname='darkfinmo_entity_core_scheduler_service') AND NOT m.admin_option AND NOT m.inherit_option AND m.set_option) AS service_membership_valid, " +
+    "NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid AND m.roleid<>(SELECT oid FROM pg_roles WHERE rolname='darkfinmo_entity_core_scheduler_service')) AS no_extra_memberships, " +
     "COALESCE((SELECT pg_has_role(session_user, x.oid, 'MEMBER') FROM pg_roles x WHERE x.rolname='neondb_owner'),false) AS owner_member, " +
     "COALESCE((SELECT pg_has_role(session_user, x.oid, 'MEMBER') FROM pg_roles x WHERE x.rolname='neon_superuser'),false) AS elevated_owner_member " +
     "FROM pg_roles r JOIN public.entity_core_scheduler_worker_principals p ON p.login_role=r.rolname " +
@@ -22,7 +24,8 @@ export async function readEntityCoreSchedulerWorkerPrincipal(client) {
   if (row.effective_role !== SERVICE_ROLE || typeof row.login_role !== "string" || !row.login_role
     || row.rolcanlogin !== true || row.rolsuper !== false || row.rolcreatedb !== false || row.rolcreaterole !== false
     || row.rolbypassrls !== false || row.rolreplication !== false || row.rolinherit !== false
-    || row.service_member !== true || row.owner_member !== false || row.elevated_owner_member !== false
+    || row.service_member !== true || row.service_membership_valid !== true || row.no_extra_memberships !== true
+    || row.owner_member !== false || row.elevated_owner_member !== false
     || row.active !== true || typeof row.principal_id !== "string" || !UUID.test(row.principal_id)
     || typeof row.agent_id !== "string" || !ALLOWED_AGENT_IDS.has(row.agent_id)) {
     throw reject("worker_principal_invalid", "The authenticated PostgreSQL session does not satisfy the restricted scheduler-principal contract.");
