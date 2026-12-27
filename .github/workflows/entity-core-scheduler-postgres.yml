@@ -5,6 +5,7 @@ on:
     paths:
       - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
       - "db/migrations/0025_entity_core_scheduler_worker_principals.sql"
+      - "db/migrations/0026_entity_core_scheduler_risk_provenance.sql"
       - "src/entity-core-scheduler-postgres-adapter.mjs"
       - "src/entity-core-scheduler-postgres-adapter.d.mts"
       - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"
@@ -18,6 +19,7 @@ on:
     paths:
       - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
       - "db/migrations/0025_entity_core_scheduler_worker_principals.sql"
+      - "db/migrations/0026_entity_core_scheduler_risk_provenance.sql"
       - "src/entity-core-scheduler-postgres-adapter.mjs"
       - "src/entity-core-scheduler-postgres-adapter.d.mts"
       - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"

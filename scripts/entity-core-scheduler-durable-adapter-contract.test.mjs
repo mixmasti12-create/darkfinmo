@@ -140,13 +140,16 @@ test("atomicity manifest binds enqueue, claim, checkpoint and completion writes"
   assert.ok(byOperation.system_control.atomicWrites.includes("control_epoch"));
 });
 
-test("durable invariants require owner isolation, fencing, append-only events and digest-bound review", () => {
+test("durable invariants require owner isolation, fencing, append-only events and persisted independent Risk tasks", () => {
   for (const invariant of [
     "owner_scope_is_enforced_in_every_read_and_write",
     "monotonic_fencing_tokens",
     "append_only_task_events",
     "absolute_deadline_is_enforced_inside_the_transaction",
-    "evidence_and_risk_receipt_are_bound_to_exact_task_and_digest",
+    "risk_review_requires_a_separate_persisted_risk_auditor_task",
+    "risk_review_task_must_bind_exact_target_task_and_deliverable_digest",
+    "risk_review_task_payload_hash_must_bind_exact_source_evidence_references",
+    "risk_review_task_must_have_distinct_persisted_worker_execution",
     "terminal_states_are_immutable",
   ]) assert.ok(ENTITY_CORE_SCHEDULER_DURABLE_TRANSACTION_INVARIANTS.includes(invariant));
 });
