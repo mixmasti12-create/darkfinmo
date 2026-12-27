@@ -1,6 +1,8 @@
 import {
+  appendEntityAgentMemories,
   createEntityTaskRecord,
   createInitialEntityState,
+  recordEntityAgentWorkspaceArtifacts,
   transitionEntityTaskRecord,
 } from "../src/autonomous-entity-core";
 import {
@@ -19,8 +21,10 @@ import { subscribeEntityCoreStateInvalidation } from "../src/entity-core-state-i
 
 Object.assign(globalThis, {
   __darkfinmoEntityCoreCrossTabRecoveryAcceptance: {
+    appendEntityAgentMemories,
     createEntityTaskRecord,
     createInitialEntityState,
+    recordEntityAgentWorkspaceArtifacts,
     transitionEntityTaskRecord,
     createEntityCoreRecoverySnapshot,
     encryptEntityCoreRecoverySnapshot,
