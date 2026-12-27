@@ -20,7 +20,7 @@ export interface EntityCoreSchedulerPostgresPool {
 }
 
 export interface EntityCoreSchedulerPostgresAdapterOptions {
-  /** A server-only node-postgres pool using a restricted login granted the scheduler service role. */
+  /** A server-only pool using a distinct restricted DB login registered as one scheduler principal. */
   pool: EntityCoreSchedulerPostgresPool;
   /** Must return the authenticated owner's UUID from a trusted server-side session verifier. */
   getOwnerId: () => string | Promise<string>;

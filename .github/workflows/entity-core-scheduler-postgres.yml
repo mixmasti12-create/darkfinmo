@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
+      - "db/migrations/0025_entity_core_scheduler_worker_principals.sql"
       - "src/entity-core-scheduler-postgres-adapter.mjs"
       - "src/entity-core-scheduler-postgres-adapter.d.mts"
       - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"
@@ -16,6 +17,7 @@ on:
       - "feat/entity-core-scheduler-postgres-adapter-s2-20261222"
     paths:
       - "db/migrations/0024_entity_core_scheduler_durable_state.sql"
+      - "db/migrations/0025_entity_core_scheduler_worker_principals.sql"
       - "src/entity-core-scheduler-postgres-adapter.mjs"
       - "src/entity-core-scheduler-postgres-adapter.d.mts"
       - "scripts/entity-core-scheduler-postgres-adapter.test.mjs"

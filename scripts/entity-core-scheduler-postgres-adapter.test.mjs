@@ -8,6 +8,7 @@ import { runOneEntityCoreScheduledWorkItem } from "../src/entity-core-scheduler-
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER_OWNER = "99999999-9999-4999-8999-999999999999";
+const WORKER_PRINCIPAL_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const DIGEST = "sha256:" + "a".repeat(64);
 const NOW = "2026-12-22T00:00:00.000Z";
 const ADMIN_URL = process.env.DARKFINMO_SCHEDULER_TEST_ADMIN_DATABASE_URL;
@@ -98,9 +99,11 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
   const admin = new Pool({ connectionString: ADMIN_URL, max: 2 });
   const pool = new Pool({ connectionString: SERVICE_URL, max: 8 });
   let adapter;
+  let workerPool;
   try {
     const fixture = await readFile(new URL("./fixtures/entity-core-scheduler-postgres-base.sql", import.meta.url), "utf8");
     const migration = await readFile(new URL("../db/migrations/0024_entity_core_scheduler_durable_state.sql", import.meta.url), "utf8");
+    const principalMigration = await readFile(new URL("../db/migrations/0025_entity_core_scheduler_worker_principals.sql", import.meta.url), "utf8");
     await admin.query(fixture);
     // Create a realistically over-privileged but non-superuser role through
     // neondb_owner itself. PostgreSQL grants the creator ADMIN OPTION on the
@@ -146,6 +149,15 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       // The migration itself temporarily switches into neon_superuser only
       // for role DDL, then must restore the original project-owner identity.
       await ownerClient.query(migration);
+      await ownerClient.query(principalMigration);
+      await ownerClient.query("SET ROLE neon_superuser");
+      await ownerClient.query("CREATE ROLE darkfinmo_scheduler_test_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD $$scheduler-test-worker-only$$");
+      await ownerClient.query("GRANT darkfinmo_entity_core_scheduler_service TO darkfinmo_scheduler_test_worker WITH INHERIT FALSE, SET TRUE, ADMIN FALSE");
+      await ownerClient.query("RESET ROLE");
+      await ownerClient.query(
+        "INSERT INTO public.entity_core_scheduler_worker_principals (principal_id, login_role, agent_id, active) VALUES ($1,$2,$3,true)",
+        [WORKER_PRINCIPAL_ID, "darkfinmo_scheduler_test_worker", "data-scout"],
+      );
       const restoredIdentity = await ownerClient.query(
         "SELECT current_user AS current_user, session_user AS session_user",
       );
@@ -189,10 +201,23 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       set_option: true,
     }], "neondb_owner must use explicit SET ROLE and must not inherit or delegate the service role");
 
+    workerPool = new Pool({
+      connectionString: "postgresql://darkfinmo_scheduler_test_worker:scheduler-test-worker-only@127.0.0.1:5432/darkfinmo_scheduler_test",
+      max: 8,
+    });
     adapter = createEntityCoreSchedulerPostgresAdapter({
-      pool,
+      pool: workerPool,
       getOwnerId: async () => OWNER,
       now: () => new Date(NOW),
+    });
+
+    await t.test("unregistered owner database sessions cannot claim work even when they supply a worker label", async () => {
+      const ownerAdapter = createEntityCoreSchedulerPostgresAdapter({ pool, getOwnerId: async () => OWNER, now: () => new Date(NOW) });
+      await assert.rejects(
+        tx(ownerAdapter, (transaction) => transaction.claimNextEligibleTask({ workerId: WORKER_PRINCIPAL_ID, now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 0 })),
+        (error) => error?.code === "worker_principal_unverified",
+        "a caller-supplied UUID cannot turn the owner DB login into a worker principal",
+      );
     });
 
     await t.test("recovery reads execute inside a database-enforced serializable read-only transaction", async () => {
@@ -318,7 +343,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
 
     await t.test("two concurrent claim transactions cannot receive the same task lease", async () => {
       const claim = () => tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "postgres-test-worker",
+        workerId: WORKER_PRINCIPAL_ID,
         now: NOW,
         leaseDurationMs: 60_000,
         expectedControlEpoch: 0,
@@ -461,7 +486,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       const authorizationPurposes = [];
       const result = await runOneEntityCoreScheduledWorkItem({
         adapter,
-        workerId: "postgres-manual-runner-test",
+        workerId: WORKER_PRINCIPAL_ID,
         leaseDurationMs: 60_000,
         now: () => NOW,
         monotonicNow: () => { monotonic += 5; return monotonic; },
@@ -524,7 +549,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       taskB = command.envelope;
       await tx(adapter, (transaction) => transaction.insertTaskAndReserveIdempotency(command));
       const claim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "scheduler-worker-cancel-test",
+        workerId: WORKER_PRINCIPAL_ID,
         now: NOW,
         leaseDurationMs: 60_000,
         expectedControlEpoch: 0,
@@ -577,7 +602,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       }));
       assert.deepEqual(paused, { controlEpoch: 1, paused: true, stopped: false });
       const deniedClaim = await tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-        workerId: "paused-worker", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 1,
+        workerId: WORKER_PRINCIPAL_ID, now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 1,
       }));
       assert.equal(deniedClaim, null);
       const stopped = await tx(adapter, (transaction) => transaction.compareAndSetControlState({
@@ -668,7 +693,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
       );
       await assert.rejects(
         tx(adapter, (transaction) => transaction.claimNextEligibleTask({
-          workerId: "scheduler-overflow-test", now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 3,
+          workerId: WORKER_PRINCIPAL_ID, now: NOW, leaseDurationMs: 60_000, expectedControlEpoch: 3,
         })),
         (error) => error?.code === "counter_exhausted",
         "the adapter must not issue a lease when a safe-integer fencing token cannot be incremented exactly",
@@ -751,6 +776,7 @@ test("PostgreSQL scheduler adapter passes durable conformance against a disposab
         Number(controlBefore.rows[0].control_epoch));
     });
   } finally {
+    if (workerPool) await workerPool.end();
     await pool.end();
     await admin.end();
   }
