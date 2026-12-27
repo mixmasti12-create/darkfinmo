@@ -102,7 +102,7 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.ok(publicResearchStart >= 0 && stockResearchStart > publicResearchStart,
     "general and finance research must keep separate search adapters");
   const publicResearchAdapter = chat.slice(publicResearchStart, stockResearchStart);
-  assert.match(publicResearchAdapter, /warning: \[result\.warning, typeof data\.warning === "string"/,
+  assert.match(publicResearchAdapter, /warning:\s*\[\s*result\.warning,\s*typeof data\.warning === "string"/,
     "public-search relevance warnings must reach Entity Core's ResearchResponse");
   assert.match(chat, /if \(!sources\.length\) \{[\s\S]*?status: "no_sources"/,
     "empty or fully withheld search results must not trigger local-model synthesis");
