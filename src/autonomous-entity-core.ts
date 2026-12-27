@@ -332,6 +332,8 @@ export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
+  /** Search-level retrieval timestamp, retained even when no eligible source record exists. */
+  retrievedAt?: string | null;
   evidenceMemoryIds?: string[];
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
@@ -1538,6 +1540,28 @@ const ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS = new Set([
   "limitations_and_no_trade_boundary_visible",
 ]);
 
+function normalizeCapabilityCheckpointRetrievedAt(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 80) return null;
+  const candidate = value.trim();
+  const match = candidate.match(/^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[.][0-9]{1,9})?(Z|([+-])([0-9]{2}):([0-9]{2}))$/i);
+  if (!match || match[5] === "-00:00") return null;
+  const [year, month, day] = match[1].split("-").map(Number);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return null;
+  const hour = Number(match[2]);
+  const minute = Number(match[3]);
+  const second = Number(match[4]);
+  const offsetHour = match[7] === undefined ? 0 : Number(match[7]);
+  const offsetMinute = match[8] === undefined ? 0 : Number(match[8]);
+  if (hour > 23 || minute > 59 || second > 59
+    || offsetHour > 14 || offsetMinute > 59
+    || (offsetHour === 14 && offsetMinute !== 0)) return null;
+  const timestamp = Date.parse(candidate);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
+
 function sanitizeCapabilityCheckpointOutput(
   value: EntityCapabilityCheckpointOutput | null | undefined,
 ): EntityCapabilityCheckpointOutput | null {
@@ -1922,6 +1946,9 @@ function sanitizeCapabilityCheckpointOutput(
     ...(Array.isArray(value.sources) ? { sources } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
+    ...(value.retrievedAt === null || typeof value.retrievedAt === "string"
+      ? { retrievedAt: normalizeCapabilityCheckpointRetrievedAt(value.retrievedAt) }
+      : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
