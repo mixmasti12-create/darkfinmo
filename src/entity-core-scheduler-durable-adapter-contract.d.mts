@@ -125,6 +125,7 @@ export interface EntityCoreSchedulerRecoveryQuery {
 
 export interface EntityCoreSchedulerDurableTransaction {
   isolationLevel: "serializable";
+  readOnly: boolean;
   readTask(scope: EntityCoreSchedulerDurableTaskScope): Promise<Readonly<EntityCoreScheduledWorkRecord> | null>;
   readTaskEvents(scope: EntityCoreSchedulerDurableTaskScope): Promise<readonly EntityCoreSchedulerDurableTaskEvent[]>;
   insertTaskAndReserveIdempotency(command: EntityCoreSchedulerEnqueueCommand): Promise<EntityCoreSchedulerDurableMutationResult>;
@@ -141,11 +142,20 @@ export interface EntityCoreSchedulerDurableTransaction {
   listRecoverableTasks(query: EntityCoreSchedulerRecoveryQuery): Promise<readonly Readonly<EntityCoreScheduledWorkRecord>[]>;
 }
 
+export interface EntityCoreSchedulerDurableReadTransaction {
+  isolationLevel: "serializable";
+  readOnly: true;
+  readTask(scope: EntityCoreSchedulerDurableTaskScope): Promise<Readonly<EntityCoreScheduledWorkRecord> | null>;
+  readTaskEvents(scope: EntityCoreSchedulerDurableTaskScope): Promise<readonly EntityCoreSchedulerDurableTaskEvent[]>;
+  readControlState(): Promise<Readonly<EntityCoreSchedulerControlState>>;
+  listRecoverableTasks(query: EntityCoreSchedulerRecoveryQuery): Promise<readonly Readonly<EntityCoreScheduledWorkRecord>[]>;
+}
+
 export interface EntityCoreSchedulerDurableAdapter {
   schema: "entity-core.scheduler-durable-adapter.v1";
   transaction<T>(
     callback: (transaction: EntityCoreSchedulerDurableTransaction) => Promise<T>,
-    options: { isolationLevel: "serializable"; readOnly: false },
+    options: { isolationLevel: "serializable"; readOnly: boolean },
   ): Promise<T>;
 }
 
@@ -155,7 +165,14 @@ export declare function assertEntityCoreSchedulerDurableAdapter<T extends Entity
 export declare function assertEntityCoreSchedulerDurableTransaction<T extends EntityCoreSchedulerDurableTransaction>(
   transaction: T,
 ): T;
+export declare function assertEntityCoreSchedulerDurableReadTransaction(
+  transaction: EntityCoreSchedulerDurableTransaction,
+): EntityCoreSchedulerDurableReadTransaction;
 export declare function withEntityCoreSchedulerDurableTransaction<T>(
   adapter: EntityCoreSchedulerDurableAdapter,
   operation: (transaction: EntityCoreSchedulerDurableTransaction) => Promise<T>,
+): Promise<T>;
+export declare function withEntityCoreSchedulerDurableReadTransaction<T>(
+  adapter: EntityCoreSchedulerDurableAdapter,
+  operation: (transaction: EntityCoreSchedulerDurableReadTransaction) => Promise<T>,
 ): Promise<T>;
