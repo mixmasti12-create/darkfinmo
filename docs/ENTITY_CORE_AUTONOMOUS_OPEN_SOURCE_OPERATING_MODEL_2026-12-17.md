@@ -4,6 +4,20 @@
 **Applies to:** the existing DarkFinMo website, Entity Core, Universal Agent Runtime, six digital employees, Model Centre, Business Capability Layer, Node Agent OS and Browser Agent OS.  
 **Status:** authoritative design direction; implementation and commissioning remain evidence-gated.
 
+
+## Current live verification — 27 December 2026
+
+This section supersedes the dated adoption snapshot in §12 for present-state reporting. It is a read-only verification snapshot; re-query GitHub and Render at the start of each later run.
+
+- GitHub `main`: `6636e98b62a636d0e28b8202db2234c0204fe38e` (27 December 2026).
+- Main push workflows for this exact SHA: DarkFinMo CI, browser smoke, Android Companion and GitLab backup mirror completed successfully. Render production service `darkfinmo-production` is live on the same SHA, deployment `dep-dco7du142hec73d0jmcg`, using the existing free Singapore plan.
+- The autonomous operating model is present on `main`; PR #710 itself was closed unmerged on 21 December, so its branch is no longer the authoritative source when the document exists on main.
+- Current open PRs returned by the repository query: #805 and #808. PR #805 head `06ea89f9ac6081d985a10b8ebfa7f493b7019dea` has successful exact-head DarkFinMo CI, PostgreSQL scheduler conformance, browser smoke and CircleCI, but is 6 commits behind current main and has no independent review. It modifies scheduler migration/adapter code (T2); the caller-supplied worker label still does not authenticate a distinct trusted runtime principal. Do not merge or commission it until rebased, revalidated, independently reviewed and the authenticated worker-principal gap is closed.
+- PR #808 is a draft documentation reconciliation PR with exact-head CI success but no independent review. It must be checked against the current main and its actual PR head before any integration; stale historical SHAs inside its body are not live evidence.
+- Repository rulesets query returned an empty list. The branch-protection endpoint was inaccessible to the connected integration (HTTP 403), so branch protection is not independently confirmed through that endpoint. The latest PR #798 audit recorded main as unprotected; keep merges blocked until protection, required checks/reviews and rollback/canary controls are configured and verified.
+- No product-native scheduler/worker, Engineering Agent code runner, recurring application job, or continuous 24/7 execution is commissioned. No production migration, secret/credential change, paid service or worker activation occurred in this verification.
+
+
 **Current-main alignment (21 December 2026):** This operating model supplements the current Digital Workforce Charter and Entity Core execution plan; it does not authorize production automation. The audit facts in §12 are a dated 17 December snapshot, not current commit, pull-request or deployment evidence. Refresh those facts against the exact current main commit and verified deployment data before relying on them. The current project remains one DarkFinMo website with Entity Core and the Universal Agent Runtime. No continuously scheduled in-product Engineering Agent, production scheduler worker or recurring job is commissioned by this document.
 
 ## 1. Purpose
