@@ -4,6 +4,7 @@ import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
 import { retrieveEntityCorePublicResearchPages } from "./entity-core-public-page-retrieval.mjs";
+import { readEntityCoreResearchResponseJson } from "./entity-core-research-response.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
@@ -611,7 +612,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
-      const body: unknown = await response.json().catch(() => null);
+      const body: unknown = await readEntityCoreResearchResponseJson(response, parentSignal);
       return { response, body };
     }, {
       timeoutMs: 25_000,
@@ -622,6 +623,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
     linkedAbort.cleanup();
   }
   const { response, body } = searchResult;
+  if (parentSignal?.aborted) throw parentSignal.reason ?? new Error("Parent task cancelled public research.");
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
@@ -669,7 +671,7 @@ async function runStockIntelligenceResearch(query: string, parentSignal?: AbortS
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
-      const body: unknown = await response.json().catch(() => null);
+      const body: unknown = await readEntityCoreResearchResponseJson(response, parentSignal);
       return { response, body };
     }, {
       timeoutMs: 45_000,
@@ -680,6 +682,7 @@ async function runStockIntelligenceResearch(query: string, parentSignal?: AbortS
     linkedAbort.cleanup();
   }
   const { response, body } = searchResult;
+  if (parentSignal?.aborted) throw parentSignal.reason ?? new Error("Parent task cancelled financial research.");
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
   }
@@ -983,7 +986,7 @@ async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): 
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
-      const body: unknown = await response.json().catch(() => null);
+      const body: unknown = await readEntityCoreResearchResponseJson(response, parentSignal);
       return { response, body };
     }, {
       timeoutMs: 25_000,
@@ -994,6 +997,7 @@ async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): 
     linkedAbort.cleanup();
   }
   const { response, body } = searchResult;
+  if (parentSignal?.aborted) throw parentSignal.reason ?? new Error("Parent task cancelled macro research.");
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("World Bank macro data returned HTTP " + response.status + ".");
   }
