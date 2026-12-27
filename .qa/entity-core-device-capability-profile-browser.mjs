@@ -96,8 +96,79 @@ try {
     });
     const profile = await profiler.capture();
 
+    const throwingNavigator = Object.defineProperties({}, {
+      storage: { get() { throw new Error("storage getter blocked"); } },
+      connection: { get() { throw new Error("connection getter blocked"); } },
+      gpu: { get() { throw new Error("GPU getter blocked"); } },
+      hardwareConcurrency: { get() { throw new Error("CPU getter blocked"); } },
+      deviceMemory: { get() { throw new Error("memory getter blocked"); } },
+      onLine: { get() { throw new Error("network getter blocked"); } },
+      serviceWorker: { get() { throw new Error("service-worker getter blocked"); } },
+      indexedDB: { get() { throw new Error("IndexedDB getter blocked"); } },
+    });
+    const throwingSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: throwingNavigator,
+      applicationVersion: "ci-throwing-api",
+    });
+    const throwingProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => throwingSnapshot,
+      clock: () => new Date("2026-12-25T00:00:00.000Z"),
+    });
+    const throwingProfile = await throwingProfiler.capture();
+
+    const inaccurateSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: {
+        storage: { estimate: async () => ({ quota: -1, usage: "not-a-number" }) },
+        connection: { effectiveType: "wifi-7", saveData: "false" },
+        gpu: { requestAdapter: async () => null },
+        hardwareConcurrency: -2,
+        deviceMemory: Infinity,
+        onLine: "online",
+        serviceWorker: false,
+        indexedDB: false,
+      },
+      applicationVersion: "ci-inaccurate-api",
+    });
+    const inaccurateProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => inaccurateSnapshot,
+      clock: () => new Date("2026-12-25T00:00:01.000Z"),
+    });
+    const inaccurateProfile = await inaccurateProfiler.capture();
+
+    const indeterminateSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: { indexedDB: undefined },
+      globalObject: Object.defineProperties({
+        Worker: function Worker() {},
+        crypto: { subtle: {} },
+        WebAssembly: null,
+      }, {
+        indexedDB: { get() { throw new Error("global IndexedDB getter blocked"); } },
+      }),
+      applicationVersion: "ci-indeterminate-global-api",
+    });
+    const indeterminateProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => indeterminateSnapshot,
+      clock: () => new Date("2026-12-25T00:00:02.000Z"),
+    });
+    const indeterminateProfile = await indeterminateProfiler.capture();
+
+    const indexedDbFallbackSnapshot = await readBrowserDeviceCapabilitySnapshot({
+      navigatorObject: { indexedDB: null },
+      globalObject: { indexedDB: {} },
+      applicationVersion: "ci-indexeddb-global-fallback",
+    });
+    const indexedDbFallbackProfiler = createEntityCoreDeviceCapabilityProfiler({
+      readSnapshot: () => indexedDbFallbackSnapshot,
+      clock: () => new Date("2026-12-25T00:00:03.000Z"),
+    });
+    const indexedDbFallbackProfile = await indexedDbFallbackProfiler.capture();
+
     return {
       profile,
+      throwingProfile,
+      inaccurateProfile,
+      indeterminateProfile,
+      indexedDbFallbackProfile,
       permissionQueries: window.__deviceProfilePermissionQueries,
       sensitiveApiCalls: window.__deviceProfileSensitiveApiCalls,
       expectedSchema: ENTITY_CORE_DEVICE_CAPABILITY_PROFILE_SCHEMA,
@@ -160,6 +231,47 @@ try {
     assert.equal(profile.resources.storageQuotaBytes.value, null);
     assert.equal(profile.resources.storageUsageBytes.value, null);
   }
+  const throwingProfile = result.throwingProfile;
+  assert.equal(throwingProfile.runtime.applicationVersion.value, "ci-throwing-api");
+  assert.equal(throwingProfile.capabilities.browserFeatures.webgpu.value, null,
+    "A throwing WebGPU getter must stay unknown, not crash the capture or imply no hardware.");
+  assert.equal(throwingProfile.resources.hardwareConcurrency.value, null);
+  assert.equal(throwingProfile.resources.approximateDeviceMemoryGiB.value, null);
+  assert.equal(throwingProfile.resources.storageQuotaBytes.value, null);
+  assert.equal(throwingProfile.resources.storageUsageBytes.value, null);
+  assert.equal(throwingProfile.network.online.value, null);
+  assert.equal(throwingProfile.network.effectiveType.value, null);
+  assert.equal(throwingProfile.capabilities.browserFeatures.webworkers.value, true,
+    "An unrelated supported API must remain observable when other getters fail.");
+  assert.equal(throwingProfile.capabilities.browserFeatures.wasm.value, true);
+
+  const inaccurateProfile = result.inaccurateProfile;
+  assert.equal(inaccurateProfile.capabilities.browserFeatures.webgpu.value, true,
+    "WebGPU API presence must not be confused with a successful GPU adapter.");
+  assert.equal(inaccurateProfile.resources.gpu.value, null);
+  assert.equal(inaccurateProfile.resources.hardwareConcurrency.value, null,
+    "Out-of-range processor counts must remain unknown.");
+  assert.equal(inaccurateProfile.resources.approximateDeviceMemoryGiB.value, null,
+    "Non-finite memory estimates must remain unknown.");
+  assert.equal(inaccurateProfile.resources.storageQuotaBytes.value, null,
+    "Negative storage quotas must remain unknown.");
+  assert.equal(inaccurateProfile.resources.storageUsageBytes.value, null,
+    "Non-numeric storage usage must remain unknown.");
+  assert.equal(inaccurateProfile.network.online.value, null,
+    "Non-boolean network observations must remain unknown.");
+  assert.equal(inaccurateProfile.network.effectiveType.value, null,
+    "Unrecognized network categories must remain unknown.");
+  assert.equal(inaccurateProfile.network.saveData.value, null);
+
+  const indeterminateProfile = result.indeterminateProfile;
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.indexeddb.value, null,
+    "A readable-but-absent navigator property plus a throwing global getter must remain unknown.");
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.indexeddb.confidence, "unknown");
+  assert.equal(indeterminateProfile.capabilities.browserFeatures.wasm.value, false,
+    "A null WebAssembly namespace must not be reported as an available API.");
+  assert.equal(result.indexedDbFallbackProfile.capabilities.browserFeatures.indexeddb.value, true,
+    "A null navigator IndexedDB value must fall back to a readable global IndexedDB API.");
+
   const serialized = JSON.stringify(profile);
   for (const forbidden of ["userAgent", "deviceId", "serialNumber", "screenWidth", "screenHeight", "platformVersion"]) {
     assert.equal(serialized.includes(forbidden), false,
