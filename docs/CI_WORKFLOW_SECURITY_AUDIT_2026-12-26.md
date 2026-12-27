@@ -1,3 +1,5 @@
+> **Current source of truth (27 December 2026):** [Current live state](CURRENT_LIVE_STATE_2026-12-27.md) supersedes older main, Render, PR-head and dependency status below where they conflict. Historical entries remain retained.
+
 # GitHub Actions Workflow Security Audit — 26 December 2026
 
 ## Scope and method
