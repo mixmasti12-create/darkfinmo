@@ -100,12 +100,28 @@ jobs:
               test "$(id -u)" -eq 0
               group="$(cut -d: -f3 /proc/self/cgroup)"
               case "$group" in */manager) ;; *) echo "systemd did not place the service process in the manager subgroup: $group"; exit 1 ;; esac
-              parent="/sys/fs/cgroup"
-              test -d "$parent"
-              echo "DELEGATED_PARENT_CONTROLLERS=$(cat "$parent/cgroup.controllers")"
-              echo "DELEGATED_PARENT_SUBTREE=$(cat "$parent/cgroup.subtree_control")"
-              mkdir "$parent/tasks"
-              export DARKFINMO_OS_CGROUP_ROOT="$parent/tasks"
+              manager_group="$group"
+              manager_cgroup="/sys/fs/cgroup$manager_group"
+              service_cgroup="${manager_cgroup%/manager}"
+              test -d "$manager_cgroup"
+              test -d "$service_cgroup"
+              case "$manager_cgroup" in "$service_cgroup"/manager) ;; *) echo "manager cgroup is not the delegated service subgroup"; exit 1 ;; esac
+              if ! grep -qw "$" "$manager_cgroup/cgroup.procs"; then
+                echo "qualification process is not running in the systemd manager subgroup"
+                exit 1
+              fi
+              echo "DELEGATED_SERVICE_CONTROLLERS=$(cat "$service_cgroup/cgroup.controllers")"
+              echo "DELEGATED_SERVICE_SUBTREE_BEFORE=$(cat "$service_cgroup/cgroup.subtree_control")"
+              # The manager process stays in the manager sibling. Enable controllers
+              # in the delegated service cgroup so the isolated task subtree can be
+              # created as its sibling without writing to the host cgroup root.
+              for controller in cpu memory pids; do
+                if ! grep -qw "$controller" "$service_cgroup/cgroup.subtree_control"; then
+                  printf '+%s' "$controller" > "$service_cgroup/cgroup.subtree_control"
+                fi
+              done
+              mkdir "$service_cgroup/tasks"
+              export DARKFINMO_OS_CGROUP_ROOT="$service_cgroup/tasks"
               test -d "$DARKFINMO_OS_CGROUP_ROOT"
               echo "AVAILABLE_TASK_CONTROLLERS=$(cat "$DARKFINMO_OS_CGROUP_ROOT/cgroup.controllers")"
               for controller in cpu memory pids; do
