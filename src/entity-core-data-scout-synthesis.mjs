@@ -3,6 +3,26 @@ const MAX_QUERY_CHARS = 500;
 const MAX_SOURCE_TEXT_CHARS = 1_400;
 const SOURCE_REF_PATTERN = /^S[1-6]$/;
 
+export function normalizeDataScoutResearchQuery(value) {
+  if (typeof value !== "string") {
+    throw new TypeError("Data Scout research request must be text.");
+  }
+  const normalized = value
+    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  if (!normalized) {
+    throw new Error("Data Scout research request must contain at least one character.");
+  }
+  if (normalized.length <= MAX_QUERY_CHARS) {
+    return Object.freeze({ query: normalized, truncated: false });
+  }
+  const prefix = normalized.slice(0, MAX_QUERY_CHARS);
+  const boundary = prefix.lastIndexOf(" ");
+  const query = (boundary >= MAX_QUERY_CHARS / 2 ? prefix.slice(0, boundary) : prefix).trim();
+  return Object.freeze({ query, truncated: true });
+}
+
 function cleanText(value, field, max) {
   if (typeof value !== "string") throw new TypeError(field + " must be text.");
   const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
@@ -39,7 +59,7 @@ export function createDataScoutSynthesisRequest(input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError("Data Scout synthesis input must be an object.");
   }
-  const query = cleanText(input.query, "Data Scout research request", MAX_QUERY_CHARS);
+  const { query, truncated: queryTruncated } = normalizeDataScoutResearchQuery(input.query);
   if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > MAX_SOURCES) {
     throw new Error("Data Scout synthesis requires one to six already-retrieved source records.");
   }
@@ -115,7 +135,7 @@ export function createDataScoutSynthesisRequest(input = {}) {
       content: JSON.stringify({ request: query, sources }),
     },
   ];
-  return Object.freeze({ messages, responseSchema, sourceRefs: allowedRefs });
+  return Object.freeze({ messages, responseSchema, sourceRefs: allowedRefs, queryTruncated });
 }
 
 /** Accept only a compact report whose every factual finding cites a supplied source reference. */
