@@ -310,7 +310,7 @@ test("rejects malformed identity, path names, digest and inconsistent byte lengt
 
 test("rejects oversized multibyte UTF-8 artifact text before Buffer allocation", async () => {
   const h = makeHarness();
-  const content = "\\u0800".repeat(Math.floor((128 * 1024) / 3) + 1);
+  const content = "\u0800".repeat(Math.floor((128 * 1024) / 3) + 1);
   assert.ok(content.length < 128 * 1024,
     "the regression input must pass the UTF-16 code-unit early bound");
   const byteLength = Buffer.byteLength(content, "utf8");
