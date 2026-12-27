@@ -13,6 +13,20 @@ function jsonResponse(payload) {
   ).join("");
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
+function bodyReadFailureResponse(contentType) {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
+    body: {
+      getReader: () => ({
+        read: async () => { throw new Error("Upstream socket closed before the response body completed."); },
+        cancel: async () => {},
+        releaseLock: () => {},
+      }),
+    },
+  };
+}
 test("searches a no-key public metasearch node and normalizes results safely", async () => {
   const requested = [];
   const service = createFreeWebSearchService({
@@ -710,3 +724,214 @@ test("withholds every low-relevance result when no provider returns a strong can
   assert.match(result.warning, /no search lead was passed to Entity Core/i);
 });
 
+
+
+test("cancelling while public search response bodies are streaming aborts active readers and skips RSS fallback", async () => {
+  const controller = new AbortController();
+  const bodyReaders = [];
+  let markReadersStarted;
+  const readersStarted = new Promise((resolve) => { markReadersStarted = resolve; });
+  let rssRequests = 0;
+  let bodyAbortCount = 0;
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const hostname = new URL(rawUrl).hostname;
+      if (hostname === "news.google.com") {
+        rssRequests += 1;
+        throw new Error("RSS fallback must not run after owner cancellation.");
+      }
+      const signal = options.signal;
+      assert.ok(signal instanceof AbortSignal, "each upstream response must receive its bounded request signal");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+        body: {
+          getReader() {
+            let rejectRead;
+            const pendingRead = new Promise((_resolve, reject) => { rejectRead = reject; });
+            signal.addEventListener("abort", () => {
+              bodyAbortCount += 1;
+              rejectRead(signal.reason instanceof Error ? signal.reason : new Error("Upstream body was aborted."));
+            }, { once: true });
+            bodyReaders.push({ signal, pendingRead });
+            if (bodyReaders.length === 2) markReadersStarted();
+            return {
+              read: () => pendingRead,
+              cancel: async () => {},
+              releaseLock: () => {},
+            };
+          },
+        },
+      };
+    },
+  });
+
+  const pending = service.search("cancel while reading upstream response bodies", {
+    signal: controller.signal,
+  });
+  await readersStarted;
+  assert.equal(bodyReaders.length, 2, "both parallel providers must have entered response-body streaming");
+  controller.abort(new Error("Owner cancelled during public search body streaming."));
+
+  await assert.rejects(pending, /Owner cancelled during public search body streaming/);
+  assert.ok(bodyReaders.every(({ signal }) => signal.aborted),
+    "cancellation after headers arrive must still abort both body-read signals");
+  assert.equal(bodyAbortCount, 2, "both active response bodies must observe cancellation");
+  assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
+});
+
+test("SearXNG body-read failures are recorded as unavailable rather than no results", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        return bodyReadFailureResponse("text/html; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return jsonResponse({ results: [{
+          title: "RBI repo rate policy update",
+          url: "https://policy.example.test/rbi-repo-rate",
+          content: "Reserve Bank of India repo rate policy update.",
+        }] });
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI repo rate policy");
+  const source = result.searchSources.find((item) => item.id.startsWith("searxng-"));
+  const health = service.status().sourceRegistry.find((item) => item.id.startsWith("searxng-"));
+  assert.equal(source?.status, "unavailable",
+    "a truncated or failed upstream body is not evidence that the search provider found zero results");
+  assert.equal(health?.health.lastStatus, "unavailable",
+    "provider health must preserve the upstream body-read failure");
+  assert.ok(result.results.some((item) => item.url === "https://policy.example.test/rbi-repo-rate"),
+    "other usable public providers may still return valid leads");
+});
+
+test("Google News RSS body-read failures remain unavailable instead of becoming a false empty search", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        return bodyReadFailureResponse("text/html; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        throw new Error("DuckDuckGo is unreachable.");
+      }
+      if (url.hostname === "news.google.com") {
+        return bodyReadFailureResponse("application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("RBI repo rate policy"),
+    (error) => error?.code === "search_unavailable",
+    "failed response streams from every provider must surface source unavailability, not an empty-result success",
+  );
+  const status = service.status();
+  assert.equal(status.sourceRegistry.find((item) => item.id.startsWith("searxng-"))?.health.lastStatus, "unavailable");
+  assert.equal(status.sourceRegistry.find((item) => item.id === "duckduckgo-html")?.health.lastStatus, "unavailable");
+  assert.equal(status.fallbackAdapters.find((item) => item.id === "google-news-rss")?.health.lastStatus, "unavailable");
+});
+
+
+test("Google News RSS fallback preserves the requested time range and receives the request cancellation signal", async () => {
+  const requests = [];
+  const rss = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI repo rate policy decision</title>'
+    + '<link>https://publisher.example.test/rbi-policy</link>'
+    + '<description>Reserve Bank of India repo rate policy decision.</description>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      requests.push({ url, signal: options.signal });
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+          text: async () => "<html><body></body></html>",
+        };
+      }
+      if (url.hostname === "news.google.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "application/rss+xml; charset=utf-8" : null },
+          text: async () => rss,
+        };
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI repo rate policy India", { timeRange: "day" });
+  const rssRequest = requests.find(({ url }) => url.hostname === "news.google.com");
+  assert.ok(rssRequest, "the news-only fallback is attempted after all HTML sources return no results");
+  assert.equal(rssRequest.url.searchParams.get("q"), "RBI repo rate policy India when:1d",
+    "the requested time range must reach Google News RSS rather than being lost in positional arguments");
+  assert.ok(rssRequest.signal instanceof AbortSignal,
+    "the bounded fallback request must receive its own AbortSignal");
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].url, "https://publisher.example.test/rbi-policy");
+});
+
+
+test("cancelling during the Google News RSS fallback aborts that in-flight request and preserves the cancellation reason", async () => {
+  const controller = new AbortController();
+  let markFallbackStarted;
+  const fallbackStarted = new Promise((resolve) => { markFallbackStarted = resolve; });
+  let fallbackSignal;
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    timeoutMs: 1_000,
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null },
+          text: async () => "<html><body></body></html>",
+        };
+      }
+      if (url.hostname === "news.google.com") {
+        fallbackSignal = options.signal;
+        markFallbackStarted();
+        return new Promise((_resolve, reject) => {
+          fallbackSignal.addEventListener("abort", () => {
+            reject(fallbackSignal.reason instanceof Error
+              ? fallbackSignal.reason
+              : new Error("RSS fallback request was aborted."));
+          }, { once: true });
+        });
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const pending = service.search("RBI repo rate policy India", {
+    timeRange: "day",
+    signal: controller.signal,
+  });
+  await fallbackStarted;
+  assert.ok(fallbackSignal instanceof AbortSignal,
+    "the active RSS fetch must receive the bounded child signal");
+  controller.abort(new Error("Owner stopped the in-flight Google News fallback."));
+  await assert.rejects(pending, /Owner stopped the in-flight Google News fallback/);
+  assert.equal(fallbackSignal.aborted, true,
+    "cancelling the parent search must abort the in-flight RSS fallback request");
+});
