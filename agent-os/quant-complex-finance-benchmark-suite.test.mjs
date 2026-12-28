@@ -115,7 +115,7 @@ function outputs() {
 const fixtures = [
   { suite: NODE_COMPLEX, evaluate: evaluateNode, providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama" },
   { suite: BROWSER_COMPLEX, evaluate: evaluateBrowser, providerId: "browser-webgpu", providerKind: "browser_webllm" },
-  { suite: ENTITY_COMPLEX, evaluate: evaluateEntity, providerId: "browser-webgpu", providerKind: "browser_webllm" },
+  { suite: ENTITY_COMPLEX, evaluate: evaluateEntity, providerId: "local-agent-os-companion", providerKind: "local_agent_os" },
 ];
 
 function profileFor(fixture) {
