@@ -1,5 +1,42 @@
 # DarkFinMo verified live state — 28 December 2026
 
+## Latest verification refresh — 28 December 2026, 15:35 UTC
+
+This section supersedes earlier snapshots below where they conflict. Re-query GitHub and Render before any subsequent release, migration, provider enablement or commissioning decision.
+
+### GitHub main, exact-head CI and Render production
+
+- GitHub `main`: `5f1b4714355f76d0fba74b70fb60aff506d8f571`; PR [#849](https://github.com/mixmasti12-create/darkfinmo/pull/849) merged the privacy-safe per-source public-search outcome telemetry and empty RSS status correction.
+- Exact main workflow [DarkFinMo CI #52325963686](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52325963686) passed, including typecheck, tests/smokes, Node Agent OS SIGKILL recovery, production build, built-server/API smoke, full browser regression, isolated Agent OS Function bundle validation and main-only publisher.
+- [GitLab backup mirror #52325963746](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52325963746) passed; [real-source/five-specialist/Evolution acceptance #52325963824](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52325963824) passed; CircleCI `ci/circleci: verify` passed.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on this exact SHA in deployment [`dep-dcp820m1egvs73chc620`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g), completed at 15:33:58 UTC. App logs at 15:33:51 UTC confirm `server.mjs` is listening on port 10000.
+- GitHub branch API still reports `main.protected: false`; no required status-check protection or ruleset is enabled. Issue [#844](https://github.com/mixmasti12-create/darkfinmo/issues/844) remains open; current connector exposes inspection but not the repository-admin write action. Manual self-review and merge checks do not substitute for GitHub-enforced branch protection.
+
+### P0 research/search status after telemetry deployment
+
+- PR [#841](https://github.com/mixmasti12-create/darkfinmo/pull/841) parser classification correction remains deployed. PR [#849](https://github.com/mixmasti12-create/darkfinmo/pull/849) now adds a bounded `sourceOutcomes` projection (sanitized adapter ID, `ok|no_results|unavailable`, bounded result count) without query text, titles, URLs, snippets, provider display names or raw errors.
+- Post-deploy Render application/request-log inspection from 15:33:58–15:35:00 UTC found no `public_search_request` or `sourceOutcomes` records. The instrumentation is live but has not yet been exercised by a real request.
+- General-web search is **not verified as restored**. Earlier pre-#849 telemetry recorded six attempts followed by the news-only Google RSS fallback with 0–3 results. No successful originating-chat general-web query has been evidenced after deployment.
+- Source inspection confirms the public research route forwards only query and date-range option into the public search adapter, not the full Entity Core chat transcript.
+- Issue [#842](https://github.com/mixmasti12-create/darkfinmo/issues/842) remains open. You.com keyless Search MCP is only a conditional free candidate; its AUP requires appropriate end-user terms, data safeguards, moderation, rate limits, attribution and content-use restrictions. Owner/legal/provider approval, written confirmation of server-side public-app use and Render-network quality/quota testing are still absent. No new provider/config/API key was enabled.
+- Keep issue [#843](https://github.com/mixmasti12-create/darkfinmo/issues/843) open until owner-approved user-facing Terms, Privacy and provider disclosure controls exist. Do not forward sensitive transcript content to candidate providers.
+
+### Model Centre artifact-identity gate
+
+- Issue [#558](https://github.com/mixmasti12-create/darkfinmo/issues/558) remains open. Current main has immutable revisions for all four model variants, 58 pinned tensor-shard SHA-256/size entries, config/tokenizer Git-blob identities and pinned WASM SHA-256/SRI; a dedicated worker checks network and Cache API paths and attests complete byte coverage after verification.
+- Remaining gaps are the custom worker-scope fetch/cache integration rather than an upstream-supported per-shard callback, no full browser-level positive test through the actual WebLLM worker/load/registry path, synthetic attestation unit fixtures that copy manifest expected digests into their test records, and no load-generation/nonce-bound one-shot registration capability.
+- Static pins remain `weightsContentVerified:false`, `benchmarkEligible:false`, `modelDigest:null`. No benchmark-eligible browser model was promoted. Keep [#553](https://github.com/mixmasti12-create/darkfinmo/issues/553) and [#554](https://github.com/mixmasti12-create/darkfinmo/issues/554) blocked.
+
+### Other open acceptance gates
+
+- [#555](https://github.com/mixmasti12-create/darkfinmo/issues/555): encrypted backup/profile restore has useful coverage; hard process-kill during active Risk Auditor review and exact same-review lineage restore remain unproven.
+- [#556](https://github.com/mixmasti12-create/darkfinmo/issues/556): production Neon scheduler migration/tables/routines/triggers and safe recurring worker commissioning remain unobserved; no production migration or scheduler was activated.
+- [#557](https://github.com/mixmasti12-create/darkfinmo/issues/557): independent real-work Evolution outcome cohorts remain open; one real-source QA mission does not close sustained learning quality.
+- The only pre-existing open PR remains draft [#808](https://github.com/mixmasti12-create/darkfinmo/pull/808), stale/diverged (28 ahead, 86 behind at last comparison); do not merge or wholesale-rebase it. Reconcile useful plan sections selectively.
+- No provider activation, API key, production Neon migration, scheduler/worker trigger, recovery executor, model-host transition, broker integration, trading capability or autonomy-level increase was made. `liveTrading: false` remains a hard boundary.
+
+---
+
 ## Latest verification refresh — 28 December 2026, 15:08 UTC
 
 This section supersedes all earlier snapshots in this file where they conflict. Re-query GitHub and Render before any later merge, deployment, migration or commissioning decision.
