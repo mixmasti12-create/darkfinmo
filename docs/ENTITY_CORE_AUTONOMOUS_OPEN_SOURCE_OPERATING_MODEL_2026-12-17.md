@@ -1,3 +1,7 @@
+## Authoritative live-state pointer — 28 December 2026
+
+The latest verified GitHub main SHA, merged work, exact-head CI results, Render production deployment, public-research quality findings, active pull requests, and production boundaries are recorded in [docs/CURRENT_LIVE_STATE_2026-12-28.md](docs/CURRENT_LIVE_STATE_2026-12-28.md). This snapshot supersedes earlier statements below that describe a then-current main SHA, PR status, workflow state, or Render deployment. Keep earlier dated records as historical evidence; re-query GitHub and Render before later merge, release, or commissioning decisions.
+
 # Entity Core — Autonomous Open-Source Operating Model
 
 **Direction adopted:** 17 December 2026  
