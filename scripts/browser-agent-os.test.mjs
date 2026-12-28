@@ -139,7 +139,7 @@ test("Browser standard Quant benchmark persists same-runtime Risk receipts and v
   assert.match(runtime, /taskRunId: runId/);
   assert.match(runtime, /independent Risk Auditor verification/);
   assert.match(mission, /Run standard Quant benchmark \+ Risk review/);
-  assert.ok(mission.includes("activeRegisteredModel?.benchmarkEligible === true"));
+  assert.match(mission, /activeRegisteredModel(?:\\?\\.|\\.)benchmarkEligible === true/);
   assert.match(mission, /activeModelBenchmarkQualified = Boolean/);
   assert.match(mission, /&& activeModelBenchmarkQualified/);
   assert.match(mission, /pinned weight verification and explicit manifest qualification must pass/);
