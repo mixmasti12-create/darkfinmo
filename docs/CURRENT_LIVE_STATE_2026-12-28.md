@@ -1,5 +1,47 @@
 # DarkFinMo verified live state — 28 December 2026
 
+## Latest verification refresh — after 14:38 UTC, 28 December 2026
+
+This section supersedes the 19:48 IST / 14:18 UTC snapshot below. GitHub main, exact-head PR checks and Render were re-read after PR #846 merged. Re-query all mutable sources before later merge, deployment, migration or commissioning decisions.
+
+### Current GitHub main and production deployment
+
+- GitHub `main`: `7b9178dfe9472bda9386f0e41a7bcb38db92aa41`.
+- PR [#846](https://github.com/mixmasti12-create/darkfinmo/pull/846) merged as this commit. It is documentation-only.
+- Main DarkFinMo CI [52314946401](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52314946401) passed; GitLab backup mirror [52314946450](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52314946450) passed; CircleCI `ci/circleci: verify` passed on the same SHA.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on the exact same SHA via deployment [`dep-dcp750s9v7es73ecbf60`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g), completed at 14:32:27 UTC. The PR #846 merge changed no application/runtime code or Render setting.
+- The application-code baseline remains `5c684fd30278daba882f06c25097c1c5b575ccd7`; it includes PR #841's parser-state correction. True empty result pages map to `no_results`; blocked, access/interstitial or unrecognized pages map to `unavailable`. This is parser accuracy, not restored upstream provider availability.
+
+### Same-chat research and provider status
+
+- The originating Entity Core chat/result/persistence path remains integrated through #827–#835: search progress, source timestamps/provenance, warnings and limitations return in the same conversation; persisted results are required before saved/completed state; duplicate requests coalesce and distinct concurrency is bounded.
+- **General-web search remains unproven from production.** Current production adapters are still the existing SearXNG and DuckDuckGo HTML adapters plus Google News RSS (news-only). No paid/keyed provider was enabled and no new provider was deployed.
+- Issue [#842](https://github.com/mixmasti12-create/darkfinmo/issues/842) now records two more provider reviews:
+  - Tavily is a conditional candidate only: its 2 November Help Center guidance says customer-facing commercial applications and the free Researcher plan are permitted when API use is server-side, but the 4 May Platform Terms retain an internal-business-purpose clause. Written clarification, exact quota/rate terms, privacy review, query minimization and the website AUP/Terms/Privacy/consent/age-access surface are prerequisites. No API key or keyless endpoint was activated.
+  - MIT-licensed FreeSearch was rejected as a drop-in provider: its default engine set includes search-page scraping and it documents browser fingerprint/proxy rotation around blocking/CAPTCHAs. Its code licence does not grant upstream search-page reuse or anti-bot permission. Provider-neutral design patterns may be independently adopted; the service itself was not copied or deployed.
+- No provider may be enabled until it meets #842 acceptance, terms/privacy gates in [#843](https://github.com/mixmasti12-create/darkfinmo/issues/843), and real Render-network quality/latency testing.
+
+### Current PR queue and sequencing
+
+- **#829 — Model Centre active-kernel registration attestation:** current branch head at this snapshot is `07d4176ddd9af6f95f073d2339867b7b76e14551`; base is `5c684fd30278daba882f06c25097c1c5b575ccd7`; GitHub reports mergeable. Exact-head PR CI [52317181488](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52317181488) and PR browser/workspace smoke [52317181414](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52317181414), plus push CI [52317171646](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52317171646), were in progress when checked; CircleCI was green on this head. A prior full-suite failure on superseded head `b76ca84` was a stale source-text assertion and was corrected by `07d4176`; do not use superseded results for final merge decisions.
+- #829's implementation is limited to the supported BrowserAgentOSClient registration path; it is not a sandbox against arbitrary same-origin script execution. Current model manifest still leaves pinned weight-content verification and benchmark eligibility disabled (issue #558). Keep P0–P10 ahead of P11/P12; do not treat #829 as completing model-byte integrity or owner acceptance.
+- **#826** is stale and must not be merged as-is: its base is `a5c8bf6`, compare to current main is 69 commits behind, and GitHub reports it not mergeable. Its P0–P12 plan is being reconstructed on current main in a clean documentation branch. **#808** remains a stale draft and must not be merged.
+- **#846** is merged; the authoritative current status is this file, not a PR discussion snapshot.
+
+### P0–P10 acceptance, recovery and scheduler boundaries
+
+- P0 originating-chat behavior and its deterministic browser acceptance are integrated, but external general-web provider usefulness is still open.
+- P1 implementation queue #798–#824 is integrated; PR #841 parser correction is merged/deployed. This does not prove all owner-acceptance or production-commissioning gates.
+- P2 provider availability, lawful source use and quality remains open (#842/#843).
+- P6 browser model artifact byte-level weight verification remains incomplete (#558); no Quant benchmark promotion is justified from metadata-only model identity.
+- Issue [#555](https://github.com/mixmasti12-create/darkfinmo/issues/555): current main CI proves Node Agent OS SQLite recovery after SIGKILL and browser reload/cross-tab recovery in one Chromium context. It does **not** yet prove an interruption during the Risk Auditor review operation or independent physical-device/profile restoration. Entity Core's browser persistence is local-profile scoped; separate-device canonical restore is not established.
+- Issue [#556](https://github.com/mixmasti12-create/darkfinmo/issues/556): repository main contains the pool-backed PostgreSQL scheduler adapter, migrations 0024–0026 and disposable-Postgres conformance tests. Production Neon main was read-only inspected: no `entity_core_scheduler_*` tables, no public routines matching `%scheduler%`, and no triggers. No production migration or worker/trigger was activated.
+- Issue [#844](https://github.com/mixmasti12-create/darkfinmo/issues/844): GitHub branch API still reports `main.protected=false`; no repository rulesets were found. The connected GitHub tools expose read-only inspection but no administrative ruleset/branch-protection write action. Owner-side settings are still required.
+- No production database migration, provider configuration/key, service setting, worker, recurring schedule, recovery executor, model-host transition, broker integration, real-money or paper-trading capability, or autonomy-level increase was performed. `liveTrading:false` remains a hard boundary.
+
+---
+
+
 **Latest verification refresh: 28 December 2026, 19:48 IST (14:18 UTC).** This section supersedes the 13:58 UTC and 12:35 UTC snapshots below. It records only the latest source evidence available in this continuation. Re-query GitHub and Render before any subsequent merge, deployment, migration or commissioning decision.
 
 ## Current GitHub main and production release
