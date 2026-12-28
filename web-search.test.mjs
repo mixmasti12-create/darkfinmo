@@ -116,7 +116,7 @@ test("passes a validated time range to public metasearch and returns the request
   const metasearchUrl = requestedUrls.find(url => url.startsWith("https://search.example.test/"));
   assert.equal(new URL(metasearchUrl).searchParams.get("time_range"), "day");
   assert.equal(result.timeRange, "day");
-  assert.match(result.timeRangeFiltering, /depends on enabled engines/);
+  assert.match(result.timeRangeFiltering, /known publication dates were checked against the requested day window/i);
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
 });
 test("excludes known out-of-range publication dates and flags undated leads as unverified", async () => {
@@ -393,6 +393,51 @@ test("falls back to Google News RSS after all public HTML search pages fail", as
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
   assert.match(result.warning, /News-only fallback/);
 });
+test("Google News RSS fallback excludes stories outside the requested publication window", async () => {
+  const now = Date.parse("2026-12-28T12:00:00.000Z");
+  const rss = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel>'
+    + '<item><title>RBI repo rate policy statement - Current Finance</title>'
+    + '<link>https://news.google.com/rss/articles/current-rbi-policy</link>'
+    + '<pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>Reserve Bank of India repo rate policy update.</description>'
+    + '<source url="https://current.example.test/">Current Finance</source></item>'
+    + '<item><title>RBI repo rate policy statement - Stale Finance</title>'
+    + '<link>https://news.google.com/rss/articles/stale-rbi-policy</link>'
+    + '<pubDate>Tue, 27 Oct 2026 07:00:00 GMT</pubDate>'
+    + '<description>Reserve Bank of India repo rate policy update.</description>'
+    + '<source url="https://stale.example.test/">Stale Finance</source></item>'
+    + '</channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "offline.example.test" || url.hostname === "html.duckduckgo.com") {
+        throw new Error("HTML search source unavailable");
+      }
+      if (url.hostname === "news.google.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/rss+xml; charset=utf-8" },
+          text: async () => rss,
+        };
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+    now: () => now,
+  });
+
+  const result = await service.search("RBI repo rate policy", { timeRange: "month" });
+
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/current-rbi-policy");
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.withheldOutOfRangeDateCount, 1);
+  assert.match(result.warning, /1 public search result\(s\) were withheld because their publication dates were outside the requested month window/i);
+});
+
 test("reports an empty news-only fallback when no usable web pages or RSS stories exist", async () => {
   const service = createFreeWebSearchService({
     instances: ["https://offline.example.test"],
