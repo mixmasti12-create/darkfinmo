@@ -13,10 +13,10 @@ function jsonResponse(payload) {
   ).join("");
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
-function textResponse(body, contentType = "text/html; charset=utf-8") {
+function textResponse(body, contentType = "text/html; charset=utf-8", status = 200) {
   return {
-    ok: true,
-    status: 200,
+    ok: status >= 200 && status < 300,
+    status,
     headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
     text: async () => body,
   };
@@ -1208,16 +1208,17 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
   assert.equal(status.fallbackAdapters[0].health.lastStatus, "no_results");
 });
 
-test("unrecognized successful HTML pages are unavailable rather than false no-result responses", async () => {
+test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-results", async () => {
   const accessPage = '<html><head><title>Access check</title></head><body>'
     + '<h1>One more step</h1><p>Access check failed.</p></body></html>';
+  const duckDuckGoAnomalyPage = '<html><body><div class="anomaly-modal__box">'
+    + 'Bots use DuckDuckGo too. Please try again later.</div></body></html>';
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
-      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
-        return textResponse(accessPage);
-      }
+      if (url.hostname === "search.example.test") return textResponse(accessPage);
+      if (url.hostname === "html.duckduckgo.com") return textResponse(duckDuckGoAnomalyPage, "text/html; charset=utf-8", 202);
       if (url.hostname === "news.google.com") {
         throw new Error("The news fallback is unavailable in this test.");
       }
