@@ -6,12 +6,12 @@
 >
 # DarkFinMo Master Execution Plan — Backend-First Entity Core
 
-**Plan version:** 2.0  
-**Date:** 22 December 2026  
+**Plan version:** 2.1  
+**Date:** 28 December 2026  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Product boundary:** the existing DarkFinMo website only  
 **Primary product:** Entity Core — the owner's central intelligence, command and governance surface  
-**Status:** authoritative integrated execution plan proposed for review; implementation status must be revalidated against GitHub `main`, exact-head checks and production evidence at every continuation.
+**Status:** current strategic execution plan; implementation, acceptance and commissioning status must be revalidated against the live-state record and exact evidence at every continuation.
 
 > **Supersession rule:** This document unifies and supersedes conflicting execution-order statements in earlier Entity Core plans. It does not erase accepted implementation, historical evidence, the Digital Workforce Charter, the Business Capability Layer, or the independent acceptance requirements. Older documents remain useful as detailed evidence registers, but this is the single current plan for priority, dependencies and completion.
 
@@ -374,7 +374,7 @@ Parallelism is allowed only among work that belongs to the **existing P0–P10 r
 | Workstream | Scope | Dependency / sequence |
 |---|---|---|
 | A — Chat/search correctness | Transcript result pipeline, relevance, bounded retrieval, cancellation, reload and answer-first browser acceptance | P0; integrated on main via #798/#799/#800/#809/#811/#812/#816/#821/#824; live-provider and owner acceptance remain |
-| B — Current scheduler and safe execution | PostgreSQL S2, Risk provenance, object storage, read-only S4 and Linux sandbox | P1 dependency chain #798 → #801 → #803/#805 → #806 → #807 |
+| B — Current scheduler and safe execution | PostgreSQL scheduler, authenticated worker principals, separate Risk Auditor tasks, object storage, read-only S4 and Linux sandbox | P1 implementation integrated on main; production database rehearsal, principal provisioning and target-host commissioning remain in P8 |
 | C — Free/public research | Provider-neutral public discovery/page retrieval, timestamp semantics, source rights and independent corroboration | P2; can proceed alongside stable P0/P1 interfaces |
 | D — Entity Core runtime and BCL | Intent planning, task lifecycle, capability registry, bounded dependencies, progress, cancellation and verification | P3; depends on canonical chat/task/evidence contracts |
 | E — Specialist factory | Reviewed templates, isolated identities/workspaces, permissions, budgets and expiry | P4; depends on runtime identity and permission contract |
@@ -395,18 +395,18 @@ Use separate branches for independent changes, avoid concurrent edits to shared 
 |---|---|---|
 | Website and Entity Core | website-native command surface, task/chat lineage and shared runtime | end-to-end owner acceptance across command, assignment, monitoring and governance |
 | Six employees | canonical roles, tool paths, identity/provenance tests and selected workflows | real task cohorts for every role/runtime/task type |
-| Chat/search | answer-first presentation and bounded public search work are in main; #799 improves relevance/retrieval | current exact-head merge, real owner usefulness and truthful degraded modes |
+| Chat/search | answer-first originating-chat research path, bounded retrieval, cancellation, timestamp/error provenance, Risk-gated publication and reload persistence are in main | live-provider availability across external sources, real owner usefulness and truthful degraded modes |
 | Browser model | WebLLM worker, artifact manifest/attestation, preflight, explicit loading and cancellation branch | no longer the primary required path once backend parity is accepted |
 | Node Model Centre | local Ollama/llama.cpp adapters, loopback enforcement, model inventory and inference plumbing | central authenticated backend service, managed download/load lifecycle, remote-private connectivity and host qualification |
 | Model quality | task/model provenance and benchmark scaffolding | real settled cohorts for exact runtime/model/role/task combinations |
-| Scheduler | in-memory S0/S1 and transaction contract; #801 proposes PostgreSQL S2 | exact-head review, isolated schema rehearsal, production-like durability proof |
-| Evidence storage | bounded object-store adapter proposal #803 | private bucket policy, atomic ledger binding/reconciliation and security review |
-| Independent Risk | separate Risk role and persisted provenance proposals | authenticated distinct reviewer principal, spoof/replay test and review acceptance |
-| Sandboxing | #780 contains Linux namespace/cgroup/security test work | current-base integration, per-task enforcement, production-host proof, independent review |
-| Recovery | browser reload/process recovery coverage and read-only S4 proposal | durable recovery, power-loss/cross-device restore and recovery exercise |
+| Scheduler | PostgreSQL durable adapter, lease fencing, authenticated database worker principals, separate persisted Risk Auditor task and PostgreSQL 18 conformance are integrated on main | isolated production-Neon schema rehearsal, least-privilege production role/principal provisioning, credential lifecycle, production-host qualification and explicit commissioning |
+| Evidence storage | bounded object-store adapter is integrated on main and covered by tests | verify private bucket policy and owner authorization, atomic evidence-ledger binding/reconciliation, production credentials and isolated production rehearsal |
+| Independent Risk | separate persisted Risk Auditor task, distinct authenticated PostgreSQL principals, database-backed attestation and deterministic resolver tests are integrated on main | production principal provisioning, revocation/rotation rehearsal, actual least-privilege review and independent commissioning assessment |
+| Sandboxing | Linux namespace, secret-denial, hard-kill and scheduler sandbox qualification are integrated and passed in CI | qualify the actual target production host, verify per-task resource enforcement and complete independent security review |
+| Recovery | browser reload, Node Agent OS SIGKILL recovery, private-memory/workspace restore and read-only S4 assessment are integrated and tested | production backup/restore exercise, power-loss/cross-device recovery acceptance and separately authorized recovery executor commissioning |
 | Evolution | advisory owner-triggered proposals and outcome projections | measured before/after improvement against settled outcomes |
 | Autonomy | L1 and selected L2 workflows | broad L2 evidence first; L3/L4 independent governance and commissioning |
-| Production | current website deployment | confirm each merged SHA's exact post-merge checks and live Render SHA; no PR is deployed automatically before merge |
+| Production | Render deployment is live on current main `a5c8bf62`; all observed main checks passed | external owner-operated browser/API acceptance; Render has no configured explicit health-check path; do not infer a health-probe pass from deploy status |
 
 **Current verified repository/deployment baseline (28 December 2026):** GitHub `main` is `a5c8bf627052608a8281b9becc7afd963a29cc9d`. Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on that exact SHA via deployment `dep-dcoth1h42hec73dqinh0`. The service remains the existing Free Singapore web service, auto-deploying after checks pass. Render has no configured explicit health-check path; deployment state is verified, but this is not a substitute for owner-operated browser acceptance. This baseline is a source/deployment fact, not proof that all acceptance stages are complete.
 
