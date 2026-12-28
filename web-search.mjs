@@ -5,7 +5,7 @@ const DEFAULT_INSTANCES = Object.freeze([
   "https://priv.au",
   "https://searx.be",
   "https://searx.tiekoetter.com",
-  "https://search.sapti.me"
+  "https://baresearch.org"
 ]);
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 3_500;
