@@ -138,7 +138,7 @@ test("oversized reports disclose omission and preserve the complete evidence and
 
 test("report bounding never leaves a split UTF-16 surrogate before the truncation notice", () => {
   const body = "Evidence " + "😀".repeat(500);
-  for (const maxChars of [220, 221, 222, 223]) {
+  for (const maxChars of [270, 271, 272, 273]) {
     const report = boundEntityCoreReportText(body, requiredReportFooter, maxChars);
     assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(report));
     assert.ok(!/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(report));
