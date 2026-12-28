@@ -1,3 +1,7 @@
+## Implementation-state pointer — 28 December 2026
+
+This charter remains the permanent architectural and governance direction. For the latest verified implementation state, merged changes, exact-head CI evidence, Render production release, open pull requests, and outstanding acceptance gaps, see [docs/CURRENT_LIVE_STATE_2026-12-28.md](CURRENT_LIVE_STATE_2026-12-28.md). The snapshot does not change this charter or authorize production commissioning.
+
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
