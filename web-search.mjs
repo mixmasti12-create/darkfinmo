@@ -128,6 +128,7 @@ function isExplicitNoResultsHtml(html) {
   const text = cleanText(html, 12_000);
   return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
     || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
+    || /\bwe\s+(?:didn['’]t|did not)\s+find\s+any\s+results\b/i.test(text)
     || /\byour search (?:did not|does not) match any documents\b/i.test(text)
     || /\bno search results (?:were|are) found\b/i.test(text);
 }
