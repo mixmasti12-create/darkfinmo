@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createBrowserModelLoaderAttestation } from "../src/browser-agent-os/model-artifact-identity.mjs";
+import { getBrowserModelIntegrityFiles } from "../src/browser-model-artifact-manifest.ts";
 import {
   DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
   evaluateDataScoutStandardBenchmarkCase,
@@ -219,6 +221,42 @@ async function buildValidReceipt(suite) {
     },
   };
 }
+
+
+test("Entity Core browser WebLLM receipts require manifest-qualified model weight identity", async () => {
+  const fixture = await buildValidReceipt(ENTITY_QUANT);
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const files = getBrowserModelIntegrityFiles(modelId).map((file) => ({
+    ...file,
+    actualGitBlobSha1: file.algorithm === "git-sha1" ? file.expected : null,
+    actualSha256: file.algorithm === "sha256" ? file.expected : null,
+  }));
+  const attestation = await createBrowserModelLoaderAttestation(
+    modelId,
+    files,
+    "2026-12-10T00:00:00.000Z",
+  );
+
+  fixture.receipt.artifact.modelName = modelId;
+  fixture.receipt.artifact.modelDigest = attestation.modelDigest;
+  fixture.receipt.artifact.providerId = "browser-webgpu";
+  fixture.receipt.artifact.providerKind = "browser_webllm";
+  fixture.receipt.artifact.modelAttestation = attestation;
+  fixture.receipt.riskReview.targetArtifactHash = await hashTaskBenchmarkArtifact(fixture.receipt.artifact);
+  const profile = {
+    ...fixture.profile,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelName: modelId,
+    modelDigest: attestation.modelDigest,
+  };
+
+  assert.equal(attestation.weightsContentVerified, false);
+  assert.equal(attestation.benchmarkEligible, false);
+  const result = await reviewTaskBenchmarkReceipt(fixture.receipt, profile, { now: NOW });
+  assert.equal(result.qualified, false);
+  assert.equal(result.checks.entityCoreBrowserModelQualificationValid, false);
+});
 
 test("the receipt registry exposes only exact BCL-owned standard benchmark profiles", () => {
   assert.equal(TASK_BENCHMARK_SUITE_PROFILES.length, 4);

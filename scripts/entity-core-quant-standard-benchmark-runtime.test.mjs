@@ -219,7 +219,7 @@ test("Entity Core Quant benchmark executes five synthetic model calls and binds 
     && row.accountId === ACCOUNT_ID), true);
 });
 
-test("Risk Auditor uses a separate same-run invocation and the deterministic replay must pass", async () => {
+test("Risk Auditor blocks standard Quant qualification while browser model weights remain unverified", async () => {
   const attestation = await createModelAttestation();
   const modelCentre = makeModelCentre(attestation);
   const listModelInvocations = makeInvocationLister(modelCentre);
@@ -261,14 +261,14 @@ test("Risk Auditor uses a separate same-run invocation and the deterministic rep
   assert.equal(modelCentre.calls, 6);
   assert.equal(modelCentre.rows.filter((row) => row.agentId === "quant-strategist").length, 5);
   assert.equal(modelCentre.rows.filter((row) => row.agentId === "risk-auditor").length, 1);
-  assert.equal(riskResult.taskDisposition, "completed");
-  assert.equal(riskResult.quantStandardBenchmarkRiskReview.status, "passed");
+  assert.equal(riskResult.taskDisposition, "blocked");
+  assert.equal(riskResult.quantStandardBenchmarkRiskReview.status, "failed");
+  assert.equal(riskResult.quantStandardBenchmarkRiskReview.passed, false);
   assert.equal(riskResult.quantStandardBenchmarkRiskReview.reviewScope, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE);
-  assert.deepEqual(ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS.map((id) =>
-    riskResult.quantStandardBenchmarkRiskReview.response.checks.find((item) => item.checkId === id)?.status),
-  Array(ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS.length).fill("passed"));
-  assert.equal(verification.verificationStatus, "passed");
-  assert.equal(verification.reviewChecks.every((item) => item.status === "passed"), true);
+  assert.equal(verification.verificationStatus, "failed");
+  assert.equal(verification.checks.attested_model_digest_matches, false);
+  assert.equal(verification.reviewChecks.some((item) =>
+    item.checkId === "attested_model_digest_matches" && item.status === "failed"), true);
 });
 
 test("benchmark and Risk review fail closed on missing account, unloaded model, or altered output", async () => {
@@ -331,7 +331,7 @@ test("benchmark and Risk review fail closed on missing account, unloaded model, 
   assert.equal(rejected.checks.benchmark_artifact_hash_matches, false);
 });
 
-test("a passing synthetic Entity Core Risk receipt qualifies only for the exact standard Quant profile", async () => {
+test("an unqualified Entity Core browser model cannot qualify a standard Quant Risk receipt", async () => {
   const attestation = await createModelAttestation();
   const modelCentre = makeModelCentre(attestation);
   const listModelInvocations = makeInvocationLister(modelCentre);
@@ -423,9 +423,9 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
     now: new Date(Date.now() + 60_000),
     maxAgeDays: 30,
   });
-  assert.equal(qualification.status, "qualified");
-  assert.equal(qualification.qualified, true);
-  assert.equal(qualification.checksPassed, qualification.checksTotal);
+  assert.equal(qualification.qualified, false);
+  assert.equal(qualification.checks.entityCoreBrowserModelQualificationValid, false);
+  assert.ok(qualification.checksPassed < qualification.checksTotal);
 
   const wrongRuntime = await reviewTaskBenchmarkReceipt(receipt, {
     ...expectedProfile,

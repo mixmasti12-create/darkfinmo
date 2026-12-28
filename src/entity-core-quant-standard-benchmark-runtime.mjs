@@ -11,7 +11,7 @@ import {
   evaluateQuantStandardBenchmarkCase,
   reviewQuantStandardBenchmarkArtifact,
 } from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
-import { BROWSER_MODEL_LOADER_ATTESTATION_VERSION, verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import { BROWSER_MODEL_LOADER_ATTESTATION_VERSION, isBrowserModelBenchmarkEligible, verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
 export const ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS = Object.freeze([
@@ -294,7 +294,7 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
   let attestationMatches = false;
   try {
     const verified = await verifyBrowserModelLoaderAttestation(artifact?.modelAttestation, artifact?.modelName);
-    attestationMatches = verified.modelDigest === artifact?.modelDigest;
+    attestationMatches = isBrowserModelBenchmarkEligible(verified) && verified.modelDigest === artifact?.modelDigest;
   } catch { attestationMatches = false; }
   const suiteExact = Boolean(artifact
     && artifact.suiteId === SUITE.suiteId && artifact.suiteVersion === SUITE.version

@@ -27,6 +27,7 @@ import {
   reviewQuantComplexBenchmarkArtifact as reviewEntityCoreQuantComplexArtifact,
 } from "../src/entity-core-quant-complex-finance-benchmark-suite.mjs";
 import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
+import { isBrowserModelBenchmarkEligible, verifyBrowserModelLoaderAttestation } from "../src/browser-agent-os/model-artifact-identity.mjs";
 
 export const TASK_BENCHMARK_RECEIPT_CONTRACT_VERSION = 1;
 export const TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE = "model_task_benchmark_artifact_integrity";
@@ -181,6 +182,25 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
   const artifact = object(record?.artifact);
   const riskReview = object(record?.riskReview);
 
+  const requiresEntityCoreBrowserModelQualification = Boolean(
+    profile?.sourceRuntime === "entity-core"
+    && expected?.providerId === "browser-webgpu"
+    && expected?.providerKind === "browser_webllm",
+  );
+  let entityCoreBrowserModelQualificationValid = !requiresEntityCoreBrowserModelQualification;
+  if (requiresEntityCoreBrowserModelQualification) {
+    try {
+      const attestation = await verifyBrowserModelLoaderAttestation(
+        artifact?.modelAttestation,
+        artifact?.modelName,
+      );
+      entityCoreBrowserModelQualificationValid = isBrowserModelBenchmarkEligible(attestation)
+        && attestation.modelDigest === artifact?.modelDigest;
+    } catch {
+      entityCoreBrowserModelQualificationValid = false;
+    }
+  }
+
   const checks = {
     receiptIsObject: Boolean(record),
     suiteIsRegistered: Boolean(registration),
@@ -218,6 +238,7 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
       && artifact?.modelDigest === expected.modelDigest),
     artifactProviderMatches: Boolean(expected && artifact?.providerId === expected.providerId
       && artifact?.providerKind === expected.providerKind),
+    entityCoreBrowserModelQualificationValid,
     modelPassedAllCases: artifact?.modelPassed === true,
     benchmarkTaskIdentityValid: typeof record?.benchmarkTaskId === "string"
       && record.benchmarkTaskId.trim().length > 0 && record.benchmarkTaskId.length <= 240
