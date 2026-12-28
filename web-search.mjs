@@ -124,14 +124,23 @@ function snippetAfter(html, offset) {
   const match = tail.match(/<(?:a|div|p|span|td)\b[^>]*(?:class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["']|data-result=["']snippet["'])[^>]*>([\s\S]*?)<\/(?:a|div|p|span|td)>/i);
   return match ? cleanText(match[1], 700) : "";
 }
+function isExplicitNoResultsHtml(html) {
+  const text = cleanText(html, 12_000);
+  return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
+    || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
+    || /\byour search (?:did not|does not) match any documents\b/i.test(text)
+    || /\bno search results (?:were|are) found\b/i.test(text);
+}
+function unparseableSearchHtmlError(html, sourceName) {
+  return isExplicitNoResultsHtml(html)
+    ? makeError("search_node_no_results", sourceName + " explicitly reported no results.")
+    : makeError("search_node_unavailable", sourceName + " returned an unrecognized or unparseable HTML response.");
+}
+
 function parseBraveSearchResults(html) {
   if (typeof html !== "string") return [];
   const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
     .filter((match) => /(?:^|\s)result-header(?:\s|$)/i.test(readAnchorAttribute(match[1], "class")));
-  const titleElements = [...html.matchAll(/<(span|div)\b([^>]*)>([\s\S]*?)<\/\1>/gi)]
-    .filter((match) => /(?:snippet-title|search-snippet-title)/i.test(readAnchorAttribute(match[2], "class")));
-  const descriptions = [...html.matchAll(/<(p|div)\b([^>]*)>([\s\S]*?)<\/\1>/gi)]
-    .filter((match) => /snippet-description/i.test(readAnchorAttribute(match[2], "class")));
   const results = [];
   const seen = new Set();
 
@@ -143,12 +152,18 @@ function parseBraveSearchResults(html) {
     if (parsedUrl.hostname === "search.brave.com" || parsedUrl.hostname.endsWith(".search.brave.com")) continue;
     if (seen.has(url)) continue;
 
-    const titleElement = titleElements[index];
-    const title = titleElement
-      ? (readAnchorAttribute(titleElement[2], "title") || cleanText(titleElement[3], 240))
-      : cleanText(anchor[2], 240);
+    const titleElement = anchor[2].match(/<(span|div)\b([^>]*)>([\s\S]*?)<\/\1>/i);
+    const hasKnownTitleClass = titleElement
+      && /(?:^|\s)(?:snippet-title|search-snippet-title)(?:\s|$)/i.test(readAnchorAttribute(titleElement[2], "class"));
+    const titleAttribute = hasKnownTitleClass ? readAnchorAttribute(titleElement[2], "title") : "";
+    const title = cleanText(titleAttribute || (hasKnownTitleClass ? titleElement[3] : anchor[2]), 240);
     if (!title) continue;
-    const snippet = descriptions[index] ? cleanText(descriptions[index][3], 700) : "";
+
+    const anchorEnd = (anchor.index ?? 0) + anchor[0].length;
+    const nextResultStart = anchors[index + 1]?.index ?? (anchorEnd + 2200);
+    const snippetRegion = html.slice(anchorEnd, Math.min(nextResultStart, anchorEnd + 2200));
+    const snippet = snippetAfter(snippetRegion, 0);
+
     seen.add(url);
     results.push({
       title,
@@ -187,7 +202,7 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   // Keep support for HTML search themes where the result link is not wrapped in h2/h3.
   if (results.length < MAX_RESULTS) {
     for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      if (!/result__a/i.test(readAnchorAttribute(match[1], "class"))) continue;
+      if (!/(?:^|\s)(?:result__a|result__title|result-title|result_title|result_header|result-link|result_link)(?:\s|$)/i.test(readAnchorAttribute(match[1], "class"))) continue;
       add(match[1], match[2], (match.index ?? 0) + match[0].length);
       if (results.length >= MAX_RESULTS) break;
     }
@@ -256,7 +271,7 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
-  if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
+  if (!results.length) throw unparseableSearchHtmlError(html, "SearXNG");
   return results;
 }
 async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
@@ -289,7 +304,7 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "DuckDuckGo's public HTML response was unavailable or exceeded the collection limit.");
   }
   const results = parseHtmlResults(html, "DuckDuckGo HTML");
-  if (!results.length) throw makeError("search_node_no_results", "DuckDuckGo returned no parseable HTML results.");
+  if (!results.length) throw unparseableSearchHtmlError(html, "DuckDuckGo");
   return results;
 }
 async function queryBraveSearch(fetchImpl, query, timeRange = "", signal) {
@@ -322,15 +337,7 @@ async function queryBraveSearch(fetchImpl, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "Brave's public HTML response was unavailable or exceeded the collection limit.");
   }
   const results = parseBraveSearchResults(html);
-  if (!results.length) {
-    const challenge = /captcha|verify (?:that )?you are human|unusual traffic|bot challenge|access denied|temporarily blocked/i.test(cleanText(html, 12000));
-    throw makeError(
-      challenge ? "search_node_unavailable" : "search_node_no_results",
-      challenge
-        ? "Brave returned a verification or anti-automation challenge page."
-        : "Brave's free HTML search page returned no parseable results.",
-    );
-  }
+  if (!results.length) throw unparseableSearchHtmlError(html, "Brave");
   return results;
 }
 
