@@ -862,11 +862,11 @@ export function createFreeWebSearchService(options = {}) {
       throw makeError("invalid_signal", "The public search cancellation signal is invalid.", 400);
     }
     throwIfSearchAborted(requestSignal);
-    const query = rawQuery.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
+    const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
     const timeRange = normalizeTimeRange(searchOptions?.timeRange);
-    const key = timeRange + "\\n" + query.toLowerCase();
+    const key = timeRange + "\n" + query.toLowerCase();
     const cached = cache.get(key);
     if (cached && now() - cached.cachedAt < cacheTtlMs) {
       return searchInternal(rawQuery, { timeRange }, requestSignal);
