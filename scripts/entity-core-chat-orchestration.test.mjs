@@ -1540,7 +1540,7 @@ test("chat result publication requires a confirmed local save before recording t
     < persistBody.indexOf("setCurrent(normalized)"),
   "the active transcript must not expose a result until IndexedDB confirms the write");
   assert.match(chat, /const persistTaskResult = async \(message: EntityChatMessage\): Promise<void>/);
-  assert.match(chat, /if \(!await persist\(working\)\)/);
+  assert.match(chat, /working = await persistEntityChatTaskResult\(working, message, persist\)/);
   const publishStart = chat.indexOf("const executePublicResearchPublishCapability = async");
   const publishEnd = chat.indexOf("const readSelectedConnectorFresh = async", publishStart);
   assert.ok(publishStart >= 0 && publishEnd > publishStart);
