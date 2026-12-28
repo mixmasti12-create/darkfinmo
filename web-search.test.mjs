@@ -679,6 +679,154 @@ test("a shared public search aborts upstream only after its final subscriber dis
   assert.equal(calls, 1);
 });
 
+test("distinct public searches respect the active-search ceiling while duplicates share a slot", async () => {
+  const calls = [];
+  let markAlphaStarted;
+  const alphaStarted = new Promise((resolve) => { markAlphaStarted = resolve; });
+  let resolveAlpha;
+  const service = createFreeWebSearchService({
+    maxConcurrentSearches: 1,
+    sourceAdapters: [{
+      id: "bounded-public-index", name: "Bounded public index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: ({ query }) => {
+        calls.push(query);
+        if (query.toLowerCase() === "alpha research") {
+          markAlphaStarted();
+          return new Promise((resolve) => { resolveAlpha = resolve; });
+        }
+        return [{
+          title: query + " result",
+          url: "https://public.example/" + encodeURIComponent(query),
+          snippet: "Public result.",
+        }];
+      },
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not run after a source result."); },
+  });
+
+  const first = service.search("alpha research");
+  await alphaStarted;
+  const duplicate = service.search("  ALPHA   RESEARCH  ");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(calls.length, 1, "an equivalent query must join the occupied unique-search slot");
+  assert.equal(service.status().activeSearches, 1);
+  assert.equal(service.status().maxConcurrentSearches, 1);
+  assert.equal(service.status().searchConcurrencyScope,
+    "process-local; each server process enforces its own active-search ceiling");
+  await assert.rejects(
+    service.search("beta research"),
+    (error) => error.code === "search_busy" && error.statusCode === 503,
+    "a distinct query must be rejected with a retryable capacity error while the ceiling is reached",
+  );
+
+  resolveAlpha([{
+    title: "Alpha research result",
+    url: "https://public.example/alpha",
+    snippet: "Alpha source.",
+  }]);
+  const [firstResult, duplicateResult] = await Promise.all([first, duplicate]);
+  assert.equal(firstResult.results[0].url, "https://public.example/alpha");
+  assert.equal(duplicateResult.results[0].url, "https://public.example/alpha");
+  assert.equal(service.status().activeSearches, 0);
+
+  const beta = await service.search("beta research");
+  assert.equal(beta.results[0].url, "https://public.example/beta%20research");
+  assert.deepEqual(calls, ["alpha research", "beta research"]);
+  assert.equal(service.status().activeSearches, 0);
+});
+
+test("a fully cancelled unique search releases its concurrency slot for the next query", async () => {
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let upstreamSignal;
+  const service = createFreeWebSearchService({
+    maxConcurrentSearches: 1,
+    timeoutMs: 1_000,
+    sourceAdapters: [{
+      id: "slot-release-index", name: "Slot release index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: ({ query, signal }) => {
+        if (query === "cancel this search") {
+          upstreamSignal = signal;
+          markStarted();
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }
+        return [{
+          title: "Recovered next query",
+          url: "https://public.example/next-query",
+          snippet: "The slot was released.",
+        }];
+      },
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback must not run after a successful adapter."); },
+  });
+  const controller = new AbortController();
+  const cancelled = service.search("cancel this search", { signal: controller.signal });
+  await started;
+  assert.equal(service.status().activeSearches, 1);
+  controller.abort(new Error("The only requester disconnected."));
+  await assert.rejects(cancelled, /only requester disconnected/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(upstreamSignal.aborted, true);
+  assert.equal(service.status().activeSearches, 0,
+    "the cancelled unique search must release its slot after upstream cancellation settles");
+
+  const next = await service.search("next query");
+  assert.equal(next.results[0].url, "https://public.example/next-query");
+  assert.equal(service.status().activeSearches, 0);
+});
+
+test("a failed unique public search releases its concurrency slot for a later query", async () => {
+  let calls = 0;
+  const service = createFreeWebSearchService({
+    maxConcurrentSearches: 1,
+    sourceAdapters: [{
+      id: "failure-release-index", name: "Failure release index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async ({ query }) => {
+        calls += 1;
+        if (query === "provider failure query") {
+          const error = new Error("Public index temporarily unavailable.");
+          error.code = "search_node_unavailable";
+          throw error;
+        }
+        return [{
+          title: "Recovery query result",
+          url: "https://public.example/recovered",
+          snippet: "The recovery query was admitted and returned a matching public source.",
+        }];
+      },
+    }],
+    fetchImpl: async () => { throw new Error("The RSS fallback is also unavailable."); },
+  });
+
+  await assert.rejects(
+    service.search("provider failure query"),
+    (error) => error.code === "search_unavailable",
+  );
+  assert.equal(service.status().activeSearches, 0,
+    "a rejected provider/RSS fan-out must release its unique-search slot");
+  const next = await service.search("recovery query");
+  assert.equal(next.results[0].url, "https://public.example/recovered");
+  assert.equal(service.status().activeSearches, 0);
+  assert.equal(calls, 2);
+});
+
+test("public search concurrency limit rejects invalid configuration", () => {
+  assert.throws(
+    () => createFreeWebSearchService({ maxConcurrentSearches: 0 }),
+    /maxConcurrentSearches must be a positive integer/,
+  );
+  assert.throws(
+    () => createFreeWebSearchService({ maxConcurrentSearches: 1.5 }),
+    /maxConcurrentSearches must be a positive integer/,
+  );
+});
+
 test("DuckDuckGo HTML fallback enforces the upstream response cap before reading oversized bodies", async () => {
   let duckDuckGoBodyRead = false;
   let duckDuckGoBodyCancelled = false;
