@@ -124,6 +124,44 @@ function snippetAfter(html, offset) {
   const match = tail.match(/<(?:a|div|p|span|td)\b[^>]*(?:class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["']|data-result=["']snippet["'])[^>]*>([\s\S]*?)<\/(?:a|div|p|span|td)>/i);
   return match ? cleanText(match[1], 700) : "";
 }
+function parseBraveSearchResults(html) {
+  if (typeof html !== "string") return [];
+  const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)]
+    .filter((match) => /(?:^|\\s)result-header(?:\\s|$)/i.test(readAnchorAttribute(match[1], "class")));
+  const titleElements = [...html.matchAll(/<(span|div)\\b([^>]*)>([\\s\\S]*?)<\\/\\1>/gi)]
+    .filter((match) => /(?:snippet-title|search-snippet-title)/i.test(readAnchorAttribute(match[2], "class")));
+  const descriptions = [...html.matchAll(/<(p|div)\\b([^>]*)>([\\s\\S]*?)<\\/\\1>/gi)]
+    .filter((match) => /snippet-description/i.test(readAnchorAttribute(match[2], "class")));
+  const results = [];
+  const seen = new Set();
+
+  for (const [index, anchor] of anchors.entries()) {
+    const rawUrl = readAnchorAttribute(anchor[1], "href");
+    const url = resultUrl(rawUrl, "https://search.brave.com/");
+    if (!url) continue;
+    const parsedUrl = new URL(url);
+    if (parsedUrl.hostname === "search.brave.com" || parsedUrl.hostname.endsWith(".search.brave.com")) continue;
+    if (seen.has(url)) continue;
+
+    const titleElement = titleElements[index];
+    const title = titleElement
+      ? (readAnchorAttribute(titleElement[2], "title") || cleanText(titleElement[3], 240))
+      : cleanText(anchor[2], 240);
+    if (!title) continue;
+    const snippet = descriptions[index] ? cleanText(descriptions[index][3], 700) : "";
+    seen.add(url);
+    results.push({
+      title,
+      url,
+      snippet,
+      publishedDate: null,
+      searchProviders: ["Brave Search HTML"],
+      searchProviderCount: 1,
+    });
+  }
+  return results.slice(0, 12);
+}
+
 function parseHtmlResults(html, engineName = "Public HTML search") {
   if (typeof html !== "string") return [];
   const results = [];
@@ -254,6 +292,48 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
   if (!results.length) throw makeError("search_node_no_results", "DuckDuckGo returned no parseable HTML results.");
   return results;
 }
+async function queryBraveSearch(fetchImpl, query, timeRange = "", signal) {
+  const url = new URL("/search", "https://search.brave.com");
+  url.searchParams.set("q", query);
+  url.searchParams.set("source", "web");
+  url.searchParams.set("offset", "0");
+  url.searchParams.set("spellcheck", "1");
+  const timeFilters = { day: "pd", month: "pm", year: "py" };
+  if (timeRange) url.searchParams.set("tf", timeFilters[timeRange]);
+
+  let response;
+  try { response = await fetchWithSignal(fetchImpl, url.toString(), signal); }
+  catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "Brave's free HTML search page could not be reached.");
+  }
+  if (!response?.ok) throw makeError("search_node_unavailable", "Brave's free HTML search page did not return results.");
+  const contentType = response.headers?.get?.("content-type") || "";
+  if (!contentType.includes("html")) throw makeError("search_node_unavailable", "Brave returned an unsupported search format.");
+  let html = "";
+  try {
+    html = await readLimitedResponseText(
+      response,
+      MAX_UPSTREAM_RESPONSE_BYTES,
+      "Brave HTML search response exceeded the 1 MB collection limit.",
+    );
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "Brave's public HTML response was unavailable or exceeded the collection limit.");
+  }
+  const results = parseBraveSearchResults(html);
+  if (!results.length) {
+    const challenge = /captcha|verify (?:that )?you are human|unusual traffic|bot challenge|access denied|temporarily blocked/i.test(cleanText(html, 12000));
+    throw makeError(
+      challenge ? "search_node_unavailable" : "search_node_no_results",
+      challenge
+        ? "Brave returned a verification or anti-automation challenge page."
+        : "Brave's free HTML search page returned no parseable results.",
+    );
+  }
+  return results;
+}
+
 function decodeXml(value) {
   return String(value ?? "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -336,8 +416,8 @@ const ADAPTER_TYPES = new Set([
 ]);
 const MAX_SOURCE_ADAPTERS = 8;
 
-function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
-  return [
+function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs, includeBraveSearch = false) {
+  const adapters = [
     ...instances.map((base) => {
       const hostname = new URL(base).hostname;
       return {
@@ -358,6 +438,17 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
       run: ({ query, timeRange, signal }) => queryDuckDuckGoHtml(fetchImpl, query, timeRange, signal),
     },
   ];
+  if (includeBraveSearch) {
+    adapters.push({
+      id: "brave-html",
+      name: "Brave Search HTML",
+      type: "direct_public_search_page",
+      accessMode: "anonymous_public_http",
+      requiresApiKey: false,
+      run: ({ query, timeRange, signal }) => queryBraveSearch(fetchImpl, query, timeRange, signal),
+    });
+  }
+  return adapters;
 }
 
 /** Trusted server-code extension point; never construct this registry from request data. */
@@ -573,7 +664,7 @@ export function createFreeWebSearchService(options = {}) {
     .filter((url, index, list) => list.indexOf(url) === index)
     .slice(0, 5);
   const adapters = normalizeSourceAdapters(options.sourceAdapters,
-    createDefaultSourceAdapters(instances, fetchImpl, timeoutMs));
+    createDefaultSourceAdapters(instances, fetchImpl, timeoutMs, options.includeBraveSearch === true));
   const health = new Map(adapters.map((adapter) => [adapter.id, initialAdapterHealth()]));
   health.set("google-news-rss", initialAdapterHealth());
   const cache = new Map();
@@ -608,6 +699,7 @@ export function createFreeWebSearchService(options = {}) {
       multiSourceAggregationEnabled: true,
       duckDuckGoHtmlSearchEnabled: adapters.some((item) => item.id === "duckduckgo-html"),
       duckDuckGoHtmlFallbackConfigured: adapters.some((item) => item.id === "duckduckgo-html"),
+      braveSearchHtmlEnabled: adapters.some((item) => item.id === "brave-html"),
       googleNewsRssFallbackConfigured: true,
       searchPagesConfigured: adapters.length + 1,
       maxConcurrentSearches,
