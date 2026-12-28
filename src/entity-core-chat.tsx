@@ -3419,6 +3419,8 @@ export function EntityCoreChat() {
     let working: EntityChatConversation = existing;
     const persistRequired = async (next: EntityChatConversation): Promise<void> => {
       if (!await persist(next)) {
+        const lastCommitted = activeRef.current;
+        if (lastCommitted?.conversationId === next.conversationId) working = lastCommitted;
         throw new Error("Entity Core could not confirm this conversation update in local history. Execution was stopped to avoid continuing with an unsaved transcript.");
       }
     };
