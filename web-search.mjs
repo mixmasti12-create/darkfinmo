@@ -545,6 +545,7 @@ export function createFreeWebSearchService(options = {}) {
   const health = new Map(adapters.map((adapter) => [adapter.id, initialAdapterHealth()]));
   health.set("google-news-rss", initialAdapterHealth());
   const cache = new Map();
+  const inFlight = new Map();
   let windowStartedAt = 0;
   let callsInWindow = 0;
 
@@ -605,9 +606,9 @@ export function createFreeWebSearchService(options = {}) {
     };
   }
 
-  async function search(rawQuery, searchOptions = {}) {
+  async function searchInternal(rawQuery, searchOptions = {}, signalOverride) {
     if (typeof rawQuery !== "string") throw makeError("invalid_query", "Enter a search query.", 400);
-    const requestSignal = searchOptions?.signal;
+    const requestSignal = signalOverride === undefined ? searchOptions?.signal : signalOverride;
     if (requestSignal && (typeof requestSignal.addEventListener !== "function"
       || typeof requestSignal.removeEventListener !== "function"
       || typeof requestSignal.aborted !== "boolean")) {
@@ -622,7 +623,10 @@ export function createFreeWebSearchService(options = {}) {
     const currentMs = now();
     const cached = cache.get(key);
     if (cached && currentMs - cached.cachedAt < cacheTtlMs) {
-      return { ...cached.value, cache: { hit: true, ageSeconds: Math.floor((currentMs - cached.cachedAt) / 1000) } };
+      return {
+        ...cloneSearchResult(cached.value),
+        cache: { hit: true, ageSeconds: Math.floor((currentMs - cached.cachedAt) / 1000) },
+      };
     }
     if (currentMs - windowStartedAt >= 60_000 || currentMs < windowStartedAt) {
       windowStartedAt = currentMs;
@@ -796,6 +800,100 @@ export function createFreeWebSearchService(options = {}) {
     cache.set(key, { cachedAt: now(), value });
     if (cache.size > 100) cache.delete(cache.keys().next().value);
     return value;
+  }
+
+  function cloneSearchResult(value) {
+    return {
+      ...value,
+      searchSources: Array.isArray(value?.searchSources)
+        ? value.searchSources.map((source) => ({ ...source }))
+        : value?.searchSources,
+      results: Array.isArray(value?.results)
+        ? value.results.map((result) => ({
+          ...result,
+          searchProviderIds: Array.isArray(result.searchProviderIds) ? [...result.searchProviderIds] : result.searchProviderIds,
+          searchProviders: Array.isArray(result.searchProviders) ? [...result.searchProviders] : result.searchProviders,
+        }))
+        : value?.results,
+      cache: value?.cache && typeof value.cache === "object" ? { ...value.cache } : value?.cache,
+    };
+  }
+
+  function subscribeToInFlightSearch(entry, requestSignal) {
+    throwIfSearchAborted(requestSignal);
+    entry.subscribers += 1;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return false;
+        settled = true;
+        entry.subscribers = Math.max(0, entry.subscribers - 1);
+        requestSignal?.removeEventListener("abort", onAbort);
+        return true;
+      };
+      const onAbort = () => {
+        if (!finish()) return;
+        const reason = requestSignal?.reason instanceof Error
+          ? requestSignal.reason
+          : makeError("search_cancelled", "The public web search was cancelled by the requester.");
+        if (entry.subscribers === 0 && !entry.finished && !entry.controller.signal.aborted) {
+          entry.controller.abort(reason);
+        }
+        reject(reason);
+      };
+      requestSignal?.addEventListener("abort", onAbort, { once: true });
+      if (requestSignal?.aborted) {
+        onAbort();
+        return;
+      }
+      entry.promise.then((value) => {
+        if (!finish()) return;
+        resolve(cloneSearchResult(value));
+      }, (error) => {
+        if (!finish()) return;
+        reject(error);
+      });
+    });
+  }
+
+  async function search(rawQuery, searchOptions = {}) {
+    if (typeof rawQuery !== "string") throw makeError("invalid_query", "Enter a search query.", 400);
+    const requestSignal = searchOptions?.signal;
+    if (requestSignal && (typeof requestSignal.addEventListener !== "function"
+      || typeof requestSignal.removeEventListener !== "function"
+      || typeof requestSignal.aborted !== "boolean")) {
+      throw makeError("invalid_signal", "The public search cancellation signal is invalid.", 400);
+    }
+    throwIfSearchAborted(requestSignal);
+    const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
+    if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
+    const timeRange = normalizeTimeRange(searchOptions?.timeRange);
+    const key = timeRange + "\n" + query.toLowerCase();
+    const cached = cache.get(key);
+    if (cached && now() - cached.cachedAt < cacheTtlMs) {
+      return searchInternal(rawQuery, { timeRange }, requestSignal);
+    }
+
+    const current = inFlight.get(key);
+    if (current && !current.finished && !current.controller.signal.aborted) {
+      return subscribeToInFlightSearch(current, requestSignal);
+    }
+
+    if (current && inFlight.get(key) === current) inFlight.delete(key);
+    const entry = {
+      controller: new AbortController(),
+      subscribers: 0,
+      finished: false,
+      promise: null,
+    };
+    inFlight.set(key, entry);
+    entry.promise = searchInternal(rawQuery, { timeRange }, entry.controller.signal)
+      .finally(() => {
+        entry.finished = true;
+        if (inFlight.get(key) === entry) inFlight.delete(key);
+      });
+    return subscribeToInFlightSearch(entry, requestSignal);
   }
   return Object.freeze({ search, status });
 }
