@@ -1408,9 +1408,9 @@ test("chat task-result upsert is idempotent across publisher retries", () => {
   };
   const firstWrite = upsertEntityChatTaskResult(conversation, firstResult);
   assert.equal(firstWrite.messages.length, 3);
-  assert.equal(firstWrite.messages[1].messageId, "assistant-waiting");
-  assert.equal(firstWrite.messages[1].content, "Retrieval-only report.");
-  assert.equal(firstWrite.messages[2].messageId, "other-task-result");
+  assert.equal(firstWrite.messages[1].messageId, "other-task-result");
+  assert.equal(firstWrite.messages[2].messageId, "assistant-waiting");
+  assert.equal(firstWrite.messages[2].content, "Retrieval-only report.");
 
   const retryResult = {
     ...firstResult,
@@ -1421,9 +1421,10 @@ test("chat task-result upsert is idempotent across publisher retries", () => {
   const retriedWrite = upsertEntityChatTaskResult(firstWrite, retryResult);
   assert.equal(retriedWrite.messages.length, 3,
     "a publisher retry must replace the task's assistant result rather than append a duplicate");
-  assert.equal(retriedWrite.messages[1].messageId, "assistant-waiting",
-    "the stable transcript message identity must be retained across retries");
-  assert.equal(retriedWrite.messages[1].content, "Updated retrieval-only report.");
+  assert.equal(retriedWrite.messages[1].messageId, "other-task-result");
+  assert.equal(retriedWrite.messages[2].messageId, "assistant-waiting",
+    "the stable transcript message identity must be retained and the refreshed answer moved to the transcript tail");
+  assert.equal(retriedWrite.messages[2].content, "Updated retrieval-only report.");
   assert.equal(conversation.messages[1].content, "Research is still running.",
     "upserting must not mutate the caller's conversation snapshot");
 });
