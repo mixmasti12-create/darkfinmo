@@ -126,23 +126,27 @@ function snippetAfter(html, offset) {
 }
 function isExplicitNoResultsHtml(html, sourceName) {
   if (typeof html !== "string") return false;
+
   // DuckDuckGo's HTML endpoint has a dedicated empty-result marker. Do not
   // infer an empty result from arbitrary page text or an anomaly/interstitial.
-  if (sourceName === "DuckDuckGo"
-    && /<(?:div|p|section)\b[^>]*\bclass\s*=\s*(?:"[^"]*\bno-results__message\b[^"]*"|'[^']*\bno-results__message\b[^']*')[^>]*>/i.test(html)) {
-    return true;
+  if (sourceName === "DuckDuckGo") {
+    return /<(?:div|p|section)\b[^>]*\bclass\s*=\s*(?:"[^"]*\bno-results__message\b[^"]*"|'[^']*\bno-results__message\b[^']*')[^>]*>/i.test(html);
   }
+  if (sourceName !== "SearXNG") return false;
 
-  const text = cleanText(html, 12_000);
+  // SearXNG's simple theme places its explicit empty-result message in a
+  // dialog-error element. Text elsewhere in an access/challenge page is not
+  // sufficient evidence that the search completed with zero matches.
   const searxNoResultsAlert = html.match(
     /<([a-z][a-z0-9:-]*)\b(?=[^>]*\bclass\s*=\s*(?:"[^"]*\bdialog-error\b[^"]*"|'[^']*\bdialog-error\b[^']*'))[^>]*>([\s\S]*?)<\/\1>/i,
   );
-  const alertText = cleanText(searxNoResultsAlert?.[2] ?? "", 12_000);
-  return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
-    || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
+  if (!searxNoResultsAlert) return false;
+  const alertText = cleanText(searxNoResultsAlert[2], 12_000);
+  return /\bsorry!\s*no results (?:were|are) found\b/i.test(alertText)
+    || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(alertText)
     || /\bwe\s+(?:didn['’]t|did not)\s+find\s+any\s+results\b/i.test(alertText)
-    || /\byour search (?:did not|does not) match any documents\b/i.test(text)
-    || /\bno search results (?:were|are) found\b/i.test(text);
+    || /\byour search (?:did not|does not) match any documents\b/i.test(alertText)
+    || /\bno search results (?:were|are) found\b/i.test(alertText);
 }
 function unparseableSearchHtmlError(html, sourceName) {
   return isExplicitNoResultsHtml(html, sourceName)
