@@ -532,6 +532,11 @@ export function createFreeWebSearchService(options = {}) {
   const now = options.now || (() => Date.now());
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : TIMEOUT_MS;
   const cacheTtlMs = Number.isFinite(options.cacheTtlMs) && options.cacheTtlMs >= 0 ? options.cacheTtlMs : CACHE_TTL_MS;
+  const maxConcurrentSearches = options.maxConcurrentSearches === undefined
+    ? 6
+    : Number.isSafeInteger(options.maxConcurrentSearches) && options.maxConcurrentSearches >= 1
+      ? Math.min(options.maxConcurrentSearches, MAX_CALLS_PER_MINUTE)
+      : (() => { throw new RangeError("maxConcurrentSearches must be a positive integer."); })();
   const instances = (Array.isArray(options.instances) ? options.instances : DEFAULT_INSTANCES)
     .filter((raw) => {
       try { const url = new URL(raw); return url.protocol === "https:" && !url.username && !url.password; }
@@ -546,6 +551,7 @@ export function createFreeWebSearchService(options = {}) {
   health.set("google-news-rss", initialAdapterHealth());
   const cache = new Map();
   const inFlight = new Map();
+  let activeSearches = 0;
   let windowStartedAt = 0;
   let callsInWindow = 0;
 
@@ -577,6 +583,9 @@ export function createFreeWebSearchService(options = {}) {
       duckDuckGoHtmlFallbackConfigured: adapters.some((item) => item.id === "duckduckgo-html"),
       googleNewsRssFallbackConfigured: true,
       searchPagesConfigured: adapters.length + 1,
+      maxConcurrentSearches,
+      activeSearches,
+      searchConcurrencyScope: "process-local; each server process enforces its own active-search ceiling",
       sourceRegistry: adapters.map((adapter) => ({
         id: adapter.id, name: adapter.name, type: adapter.type,
         accessMode: adapter.accessMode, requiresApiKey: adapter.requiresApiKey,
@@ -881,6 +890,13 @@ export function createFreeWebSearchService(options = {}) {
     }
 
     if (current && inFlight.get(key) === current) inFlight.delete(key);
+    if (activeSearches >= maxConcurrentSearches) {
+      throw makeError(
+        "search_busy",
+        "DarkFinMo is handling the maximum number of distinct public searches. Retry shortly.",
+        503,
+      );
+    }
     const entry = {
       controller: new AbortController(),
       subscribers: 0,
@@ -888,9 +904,11 @@ export function createFreeWebSearchService(options = {}) {
       promise: null,
     };
     inFlight.set(key, entry);
+    activeSearches += 1;
     entry.promise = searchInternal(rawQuery, { timeRange }, entry.controller.signal)
       .finally(() => {
         entry.finished = true;
+        activeSearches = Math.max(0, activeSearches - 1);
         if (inFlight.get(key) === entry) inFlight.delete(key);
       });
     return subscribeToInFlightSearch(entry, requestSignal);
