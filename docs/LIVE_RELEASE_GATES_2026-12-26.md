@@ -1,4 +1,4 @@
-> **Historical record — 26 December 2026:** this document preserves the point-in-time security/release evidence from its stated date. It is not current deployment or PR status. Use [the 28 December live-state record](./CURRENT_LIVE_STATE_2026-12-28.md) and the [P0–P12 master plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-28.md) for current status and execution order. The PR #798 publisher-isolation fix is now merged on main.
+> **Historical record — 26 December 2026:** this document preserves the point-in-time security/release evidence from its stated date. It is not current deployment or PR status. Use [the 28 December live-state record](https://github.com/mixmasti12-create/darkfinmo/pull/825) and the [P0–P12 master plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-28.md) for current status and execution order. The PR #798 publisher-isolation fix is now merged on main.
 
 # Live Release and Dependency Gate Snapshot — 26 December 2026
 
