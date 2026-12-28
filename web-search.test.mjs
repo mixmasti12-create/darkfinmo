@@ -1180,8 +1180,10 @@ test("cancelling while public search response bodies are streaming aborts active
 });
 
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
-  const noResultsPage = '<html><body><div class="dialog-error"><h4>Sorry!</h4>'
-    + '<p>No results were found. You can try to:</p></div></body></html>';
+  const noResultsPage = '<html><body><div class="dialog-error" role="alert">'
+    + '<p><strong>Sorry!</strong></p>'
+    + "<p>we didn't find any results. Please use another query or search in more categories.</p>"
+    + '</div></body></html>';
   const emptyRss = '<rss><channel></channel></rss>';
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
@@ -1237,7 +1239,10 @@ test("parses scoped result-title class links outside h2 and h3 headings", async 
     + '<a class="result-title" href="https://finance.example.test/rbi-policy">RBI monetary policy</a>'
     + '<p class="content">Reserve Bank of India monetary policy decision and repo rate update.</p>'
     + '</article></body></html>';
-  const noResultsPage = '<html><body><p>Sorry! No results were found. You can try to:</p></body></html>';
+  const noResultsPage = '<html><body><div class="dialog-error" role="alert">'
+    + '<p><strong>Sorry!</strong></p>'
+    + "<p>we didn't find any results. Please use another query or search in more categories.</p>"
+    + '</div></body></html>';
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
