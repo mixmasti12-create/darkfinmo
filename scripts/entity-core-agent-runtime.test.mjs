@@ -32,6 +32,7 @@ function financeReportUxReceipt(reportSha256, evidenceRefs = ["memory-finance-1"
   };
 }
 import {
+  buildEntityCorePublicResearchRetrievalSummary,
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
@@ -2235,6 +2236,144 @@ test("Commander Finance & News report is published only after a persisted exact 
     item.reviewScope === "commander-output-integrity");
   assert.equal(failedReview.verificationStatus, "failed");
   assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
+});
+
+test("empty public search publishes a retrieval-only limitation report after exact Risk review", async () => {
+  let state = createInitialEntityState();
+  let publishCalls = 0;
+  const query = "Find current public information about a newly launched public policy.";
+  const retrievedAt = "2026-12-28T03:15:00.000Z";
+  const retrievalOnlyAnswer = buildEntityCorePublicResearchRetrievalSummary({
+    query,
+    sources: [],
+    retrievedAt,
+    warning: "The public search provider returned no eligible source leads.",
+  });
+  const commanderReport = {
+    draftAnswer: retrievalOnlyAnswer,
+    reportText: buildEntityCorePublicResearchReportText(retrievalOnlyAnswer, []),
+    evidenceRefs: [],
+    synthesisMode: "retrieval-only",
+  };
+  const executionPlan = {
+    version: 1,
+    route: "public-web-research",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [
+      { stepId: "collect-public-evidence", instruction: "Collect public source leads.", expectedOutcome: "Sources or an explicit no-source disposition.", agentId: "data-scout", executorId: "entity-core-public-research", dependsOn: [] },
+      { stepId: "audit-public-evidence", instruction: "Review the source-collection disposition.", expectedOutcome: "A provenance review or a completed no-source abstention.", agentId: "risk-auditor", executorId: "entity-core-public-research-risk-audit", dependsOn: ["collect-public-evidence"] },
+      { stepId: "synthesize-public-evidence", instruction: "Prepare a retrieval-only report when no usable sources exist.", expectedOutcome: "An unpublished report with explicit source limitations.", agentId: "commander", executorId: "entity-core-public-research-synthesis", dependsOn: ["audit-public-evidence"] },
+      { stepId: "audit-public-research-report", instruction: "Verify the exact retrieval-only Commander report.", expectedOutcome: "A persisted report-integrity review.", agentId: "risk-auditor", executorId: "entity-core-public-research-commander-risk-audit", dependsOn: ["synthesize-public-evidence"] },
+      { stepId: "publish-public-research-report", instruction: "Publish only after the report-integrity review passes.", expectedOutcome: "A published retrieval-only limitation report.", agentId: "commander", executorId: "entity-core-public-research-publish", dependsOn: ["audit-public-research-report"] },
+    ],
+  };
+  const reportChecks = [
+    "public_research_report_present",
+    "public_report_matches_deterministic_rebuild",
+    "public_evidence_refs_match_accepted_ledger",
+    "public_accepted_source_urls_present",
+    "public_source_truth_limits_preserved",
+  ].map((checkId) => ({ checkId, status: "passed" }));
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan,
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        sourceCount: 0,
+        sources: [],
+        retrievedAt,
+        summary: "Data Scout returned zero usable public source leads.",
+        evidenceRefs: [],
+      }),
+      "entity-core-public-research-risk-audit": async () => ({
+        taskDisposition: "completed",
+        sourceDisposition: "no_sources",
+        reviewedSourceCount: 0,
+        acceptedSourceCount: 0,
+        rejectedSourceCount: 0,
+        summary: "Risk Auditor recorded a no-source abstention. No source claims were verified.",
+        evidenceRefs: [],
+      }),
+      "entity-core-public-research-synthesis": async () => ({
+        taskDisposition: "completed",
+        summary: "Commander prepared a retrieval-only public-research report.",
+        evidenceRefs: [],
+        commanderReport,
+      }),
+      "entity-core-public-research-commander-risk-audit": async () => ({
+        taskDisposition: "completed",
+        summary: "Risk Auditor verified the exact retrieval-only report envelope.",
+        evidenceRefs: [],
+        commanderReportReview: { checks: reportChecks },
+      }),
+      "entity-core-public-research-publish": async () => {
+        publishCalls += 1;
+        const review = state.executionVerifications.find((item) =>
+          item.reviewedStepId === "synthesize-public-evidence"
+          && item.reviewerStepId === "audit-public-research-report");
+        assert.ok(review, "publication must follow a persisted exact report review");
+        assert.equal(review.verificationStatus, "passed");
+        assert.ok(review.reviewedToolInvocationId);
+        assert.ok(review.reviewerToolInvocationId);
+        assert.ok(review.reviewedToolOutputHash);
+        assert.ok(review.reviewerToolOutputHash);
+        assert.equal(state.executionVerifications.length, 1,
+          "the no-source abstention must not fabricate a source-provenance pass");
+        return { taskDisposition: "completed", summary: "Commander published the retrieval-only report.", evidenceRefs: [] };
+      },
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    authorize: async () => true,
+    loadSkills: async ({ agentId }) => {
+      const executors = {
+        "data-scout": ["entity-core-public-research"],
+        "risk-auditor": ["entity-core-public-research-risk-audit", "entity-core-public-research-commander-risk-audit"],
+        commander: ["entity-core-public-research-synthesis", "entity-core-public-research-publish"],
+      };
+      return [{
+        agentId,
+        skillId: "general.public-web-research",
+        requiredToolContracts: (executors[agentId] ?? []).map((executorId) => ({
+          executorId,
+          contractId: "entity-core:" + executorId,
+          permissionKeys: ["entity.research.read"],
+        })),
+      }];
+    },
+  });
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => executionPlan,
+    executors: bridge.executors,
+    authorize: async () => true,
+  });
+  const planned = orchestrator.plan({
+    query,
+    taskId: "public-empty-retrieval-task",
+    traceId: "public-empty-retrieval-trace",
+    executionRunId: "public-empty-retrieval-run",
+    conversationId: "public-empty-retrieval-conversation",
+  });
+  const result = await orchestrator.execute(planned.task, { userInitiated: true });
+
+  assert.equal(result.status, "completed", JSON.stringify({
+    error: result.task.error,
+    steps: result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })),
+  }));
+  assert.equal(publishCalls, 1);
+  assert.equal(state.executionToolInvocations.length, 5,
+    "each of the five planned steps must retain an exact completed invocation receipt");
+  assert.equal(state.executionVerifications.length, 1);
+  assert.match(commanderReport.reportText, /did not retrieve any usable public source leads/i);
+  assert.match(commanderReport.reportText, /Source status: No usable public source records/i);
+  assert.match(commanderReport.reportText, /Evidence boundary:/);
+  assert.doesNotMatch(commanderReport.reportText, /https:\/\//,
+    "a retrieval-only report must not imply that any source URL was accepted");
 });
 
 test("public-research report integrity binds its exact draft, accepted URLs and evidence references", () => {
