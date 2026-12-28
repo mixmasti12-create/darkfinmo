@@ -1,6 +1,6 @@
 # DarkFinMo verified live state — 28 December 2026
 
-**Snapshot time:** 28 December 2026, approximately 12:03 UTC. This is a point-in-time repository, CI, Render and public-search check. Re-query GitHub and Render before a later release or commissioning decision. Older dated checkpoints are historical evidence, not current runtime state.
+**Snapshot time:** 28 December 2026, approximately 12:06 UTC. This is a point-in-time repository, CI, Render and public-search check. Re-query GitHub and Render before a later release or commissioning decision. Older dated checkpoints are historical evidence, not current runtime state.
 
 ## Current mainline
 
@@ -38,7 +38,7 @@ A read-only RBI repo-rate query with `time_range=month` returned:
 
 This is a deliberate safety improvement over returning stale October/April stories, but it means general public search is **still degraded and not yet fit to be called healthy**. The endpoint's HTTP/service `status: ok` means the API handled the request; it does not mean useful research results were found.
 
-[PR #838](https://github.com/mixmasti12-create/darkfinmo/pull/838), head `b5cc6aef3574fe7943dcc8024151fc2d237269d6` on this main commit, is open and under fresh CI. It registers a no-key Brave HTML adapter in the production entrypoint and tests current `result-header`, `div.search-snippet-title` and legacy `span.snippet-title` markup, plus Brave's `pd/pm/py` time-filter flags. A separate public Brave RBI page lookup returned official RBI and December 2026 material, but the new DarkFinMo adapter has not yet been deployed or validated from Render. Do not treat #838 as merged or production-ready until exact-head CI passes and the deployed API returns usable, date-safe results.
+[PR #838](https://github.com/mixmasti12-create/darkfinmo/pull/838), corrected head `4b40d04276224338b1e63d4386dfe9b8309cc9aa` on this main commit, is open and under fresh push/PR CI. Its first CI attempt exposed only an ordering-dependent test assertion; the regression now locates the official RBI result by URL, independent of relevance ranking. The corrected exact-head validation has started and is not yet green. It registers a no-key Brave HTML adapter in the production entrypoint and tests current `result-header`, `div.search-snippet-title` and legacy `span.snippet-title` markup, plus Brave's `pd/pm/py` time-filter flags. A separate public Brave RBI page lookup returned official RBI and December 2026 material, but the new DarkFinMo adapter has not yet been deployed or validated from Render. Do not treat #838 as merged or production-ready until exact-head CI passes and the deployed API returns usable, date-safe results.
 
 No stale result from the above RBI month-window test was passed to Entity Core. Search excerpts remain unverified; open the original official/public source and check its publication date before relying on a claim.
 
