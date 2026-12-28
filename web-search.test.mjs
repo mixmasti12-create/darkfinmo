@@ -119,6 +119,61 @@ test("passes a validated time range to public metasearch and returns the request
   assert.match(result.timeRangeFiltering, /depends on enabled engines/);
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
 });
+test("excludes known out-of-range publication dates and flags undated leads as unverified", async () => {
+  const now = Date.parse("2026-12-28T12:00:00.000Z");
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "dated-public-index",
+      name: "Dated public index",
+      type: "public_metasearch_node",
+      accessMode: "anonymous_public_http",
+      requiresApiKey: false,
+      run: async () => [
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/current-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-12-10",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/stale-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-10-27",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/future-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-12-29",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/undated-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: null,
+        },
+      ],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback must not run when an adapter returns leads"); },
+    now: () => now,
+  });
+
+  const result = await service.search("RBI repo rate policy", { timeRange: "month" });
+
+  assert.deepEqual(result.results.map((item) => item.url), [
+    "https://news.example.test/current-rbi-policy",
+    "https://news.example.test/undated-rbi-policy",
+  ]);
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.results[1].timeRangeStatus, "publication_date_unverified");
+  assert.equal(result.withheldOutOfRangeDateCount, 2);
+  assert.equal(result.unverifiedPublicationDateCount, 1);
+  assert.match(result.timeRangeFiltering, /older and future results were excluded/i);
+  assert.match(result.warning, /2 public search result\(s\) were withheld/i);
+  assert.match(result.warning, /1 result\(s\) had no trustworthy publication date/i);
+});
+
 test("rejects unsupported time ranges rather than silently ignoring them", async () => {
   let calls = 0;
   const service = createFreeWebSearchService({
