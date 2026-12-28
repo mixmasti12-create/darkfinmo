@@ -1374,7 +1374,7 @@ test("chat execution refuses to continue when the originating transcript checkpo
     "the chat submit pipeline must have an explicit outer failure boundary");
   const submitBeforeFailure = chat.slice(submitStart, outerCatch);
   assert.match(submitBeforeFailure, /const persistRequired = async \(next: EntityChatConversation\): Promise<void>/);
-  assert.match(submitBeforeFailure, /if \(!await persist\(next\)\) \{[\s\S]*?throw new Error/);
+  assert.match(submitBeforeFailure, /if \(!await persist\(next\)\) \{[\s\S]*?const lastCommitted = activeRef\.current;[\s\S]*?working = lastCommitted;[\s\S]*?throw new Error/);
   assert.doesNotMatch(submitBeforeFailure, /await persist\(working\)/,
     "every user-message and intermediate transcript checkpoint before the failure handler must be checked");
   const userMessageAppend = submitBeforeFailure.indexOf("messages: [...existing.messages, userMessage].slice(-200)");
