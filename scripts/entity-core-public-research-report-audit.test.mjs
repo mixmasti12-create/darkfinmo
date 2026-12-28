@@ -5,6 +5,10 @@ import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
+import {
+  boundEntityCoreReportText,
+  MAX_ENTITY_CORE_REPORT_CHARS,
+} from "../src/entity-core-report-bounds.mjs";
 
 const baseSource = {
   title: "Official policy notice",
@@ -107,4 +111,45 @@ test("empty retrieval summaries omit invalid public-search timestamps", () => {
 
   assert.doesNotMatch(summary, /Public search results retrieved:/);
   assert.match(summary, /Data Scout did not retrieve any usable public source leads/);
+});
+
+const requiredReportFooter = [
+  "Evidence boundary",
+  "Source claims remain unverified.",
+  "No trade, broker order or external financial transaction was performed.",
+].join("\n");
+
+test("report output remains unchanged below its limit and uses the shared default bound", () => {
+  const body = "A complete bounded report.";
+  assert.equal(boundEntityCoreReportText(body, requiredReportFooter), body + "\n\n" + requiredReportFooter);
+  assert.equal(MAX_ENTITY_CORE_REPORT_CHARS, 10_000);
+});
+
+test("oversized reports disclose omission and preserve the complete evidence and transaction footer", () => {
+  const body = "Captured source details and analysis. ".repeat(2_000);
+  const report = boundEntityCoreReportText(body, requiredReportFooter, 320);
+
+  assert.ok(report.length <= 320, "the complete report must stay inside the configured output limit");
+  assert.ok(report.startsWith("Captured source details"));
+  assert.match(report, /Some report detail was omitted to fit the response limit/);
+  assert.ok(report.endsWith(requiredReportFooter), "the exact required evidence boundary must remain at the end");
+  assert.match(report, /No trade, broker order or external financial transaction was performed\./);
+});
+
+test("report bounding never leaves a split UTF-16 surrogate before the truncation notice", () => {
+  const body = "Evidence " + "😀".repeat(500);
+  for (const maxChars of [270, 271, 272, 273]) {
+    const report = boundEntityCoreReportText(body, requiredReportFooter, maxChars);
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(report));
+    assert.ok(!/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(report));
+    assert.ok(report.length <= maxChars);
+    assert.ok(report.endsWith(requiredReportFooter));
+  }
+});
+
+test("report bounding rejects invalid input and limits too small to keep the required footer", () => {
+  assert.throws(() => boundEntityCoreReportText(null, requiredReportFooter), /body must be text/);
+  assert.throws(() => boundEntityCoreReportText("body", " "), /footer must be non-empty/);
+  assert.throws(() => boundEntityCoreReportText("body", requiredReportFooter, 0), /positive safe integer/);
+  assert.throws(() => boundEntityCoreReportText("a long body", requiredReportFooter, 20), /too small to preserve/);
 });

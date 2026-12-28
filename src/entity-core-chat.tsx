@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "./entity-core-public-search-query.mjs";
+import { boundEntityCoreReportText } from "./entity-core-report-bounds.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
 import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
@@ -988,14 +989,13 @@ async function buildFinanceResearchAnswer(
       "This review checks response structure and safety gates only. It does not independently verify underlying market data, issuer facts or publisher claims.",
     );
   }
-  sections.push(
-    "",
+  const evidenceBoundary = [
     "Evidence boundary",
     "Search titles and excerpts are discovery leads, not verified facts. The report distinguishes source status and market-data availability; unavailable prices, fundamentals or forecasts are not inferred.",
     "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
-    "No trade, broker order or external financial transaction was performed."
-  );
-  return sections.filter(Boolean).join("\n").slice(0, 10_000);
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  return boundEntityCoreReportText(sections.filter(Boolean).join("\n"), evidenceBoundary);
 }
 async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
