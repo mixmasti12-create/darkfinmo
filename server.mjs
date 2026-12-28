@@ -1126,7 +1126,7 @@ export function createDarkFinmoServer(options = {}) {
             responseStatus = null;
             return;
           }
-          const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
+          const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_busy', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
           if (error && known.has(error.code)) {
             responseStatus = Number(error.statusCode) || 503;
             outcome = error.code;
