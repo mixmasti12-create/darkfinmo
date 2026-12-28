@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
+import { upsertEntityChatTaskResult } from "../src/entity-chat-store.ts";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -1363,3 +1364,108 @@ test("public research bounds search requests and carries Data Scout synthesis in
   assert.ok(synthesisPipeline.slice(promptContextStart, promptContextEnd).includes("dataScoutSynthesisContext"),
     "Commander must receive the persisted Data Scout synthesis rather than only raw source snippets.");
 });
+
+
+test("chat task-result upsert is idempotent across publisher retries", () => {
+  const conversation = {
+    conversationId: "chat-result-upsert",
+    title: "Research",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    updatedAt: "2026-12-28T00:00:00.000Z",
+    messages: [
+      {
+        messageId: "user-1",
+        role: "user",
+        content: "Research this topic.",
+        createdAt: "2026-12-28T00:00:01.000Z",
+      },
+      {
+        messageId: "assistant-waiting",
+        role: "assistant",
+        content: "Research is still running.",
+        createdAt: "2026-12-28T00:00:02.000Z",
+        taskId: "task-1",
+        taskStatus: "waiting-for-input",
+      },
+      {
+        messageId: "other-task-result",
+        role: "assistant",
+        content: "Unrelated completed result.",
+        createdAt: "2026-12-28T00:00:03.000Z",
+        taskId: "task-2",
+        taskStatus: "completed",
+      },
+    ],
+  };
+  const firstResult = {
+    messageId: "new-message-attempt-1",
+    role: "assistant",
+    content: "Retrieval-only report.",
+    createdAt: "2026-12-28T00:01:00.000Z",
+    taskId: "task-1",
+    taskStatus: "completed",
+    status: "complete",
+  };
+  const firstWrite = upsertEntityChatTaskResult(conversation, firstResult);
+  assert.equal(firstWrite.messages.length, 3);
+  assert.equal(firstWrite.messages[1].messageId, "assistant-waiting");
+  assert.equal(firstWrite.messages[1].content, "Retrieval-only report.");
+  assert.equal(firstWrite.messages[2].messageId, "other-task-result");
+
+  const retryResult = {
+    ...firstResult,
+    messageId: "new-message-attempt-2",
+    content: "Updated retrieval-only report.",
+    createdAt: "2026-12-28T00:02:00.000Z",
+  };
+  const retriedWrite = upsertEntityChatTaskResult(firstWrite, retryResult);
+  assert.equal(retriedWrite.messages.length, 3,
+    "a publisher retry must replace the task's assistant result rather than append a duplicate");
+  assert.equal(retriedWrite.messages[1].messageId, "assistant-waiting",
+    "the stable transcript message identity must be retained across retries");
+  assert.equal(retriedWrite.messages[1].content, "Updated retrieval-only report.");
+  assert.equal(conversation.messages[1].content, "Research is still running.",
+    "upserting must not mutate the caller's conversation snapshot");
+});
+
+test("chat task-result upsert rejects non-assistant or unbound messages", () => {
+  const conversation = {
+    conversationId: "chat-result-invalid",
+    title: "Research",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    updatedAt: "2026-12-28T00:00:00.000Z",
+    messages: [],
+  };
+  assert.throws(() => upsertEntityChatTaskResult(conversation, {
+    messageId: "user",
+    role: "user",
+    content: "not an assistant result",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    taskId: "task-1",
+  }), /assistant message with a task identity/);
+  assert.throws(() => upsertEntityChatTaskResult(conversation, {
+    messageId: "assistant",
+    role: "assistant",
+    content: "missing task",
+    createdAt: "2026-12-28T00:00:00.000Z",
+  }), /assistant message with a task identity/);
+});
+
+test("chat result publication requires a confirmed local save before recording task completion", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const persist = useCallback\(async \(next: EntityChatConversation\): Promise<boolean>/);
+  assert.match(chat, /await saveEntityChatConversation\(normalized\);[\s\S]*?return false;/);
+  assert.match(chat, /const persistTaskResult = async \(message: EntityChatMessage\): Promise<void>/);
+  assert.match(chat, /if \(!await persist\(working\)\)/);
+  const publishStart = chat.indexOf("const executePublicResearchPublishCapability = async");
+  const publishEnd = chat.indexOf("const readSelectedConnectorFresh = async", publishStart);
+  assert.ok(publishStart >= 0 && publishEnd > publishStart);
+  const publisher = chat.slice(publishStart, publishEnd);
+  const transcriptSave = publisher.indexOf("await persistTaskResult(message)");
+  const terminalState = publisher.indexOf('transitionEntityTaskRecord(\n            activeState,\n            activeTask.taskId,\n            "completed"');
+  assert.ok(transcriptSave >= 0 && terminalState > transcriptSave,
+    "the originating transcript must be saved before the task receives a completed state");
+  assert.doesNotMatch(publisher, /await persist\(working\)/,
+    "public-research publication must use the checked task-result persistence path");
+});
+
