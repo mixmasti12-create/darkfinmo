@@ -242,6 +242,12 @@ test("cached public search results are isolated from caller mutation", async () 
   assert.equal(cached.searchSources[0].status, "ok");
   assert.notEqual(cached.results, first.results);
   assert.notEqual(cached.searchSources, first.searchSources);
+  cached.results[0].title = "Mutated cached response";
+  cached.searchSources[0].status = "still-forged";
+  const nextRead = await service.search("central bank policy");
+  assert.equal(nextRead.results[0].title, "Central bank policy update",
+    "mutating one cache-hit response must not corrupt the cached canonical result");
+  assert.equal(nextRead.searchSources[0].status, "ok");
 });
 
 test("falls back to DuckDuckGo's free HTML search page when community nodes are down", async () => {
