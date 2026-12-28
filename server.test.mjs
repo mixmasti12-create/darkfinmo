@@ -785,7 +785,7 @@ test('public search emits request telemetry without query text or source content
     assert.deepEqual(successEvent.sourceOutcomes, [
       { id: 'searxng-alpha-example-test', status: 'unavailable', resultCount: 0 },
       { id: 'duckduckgo-html', status: 'ok', resultCount: 1 },
-    ], 'only allowlisted adapter IDs, outcome enums and bounded counts may enter request telemetry');
+    ], 'only sanitized adapter IDs, outcome enums and bounded counts may enter request telemetry');
     assert.equal(successEvent.cacheHit, false);
     assert.match(successEvent.requestId, /^[a-f0-9]{16}$/);
     assert.equal(Number.isFinite(Date.parse(successEvent.occurredAt)), true);
