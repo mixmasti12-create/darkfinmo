@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
-const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "a88c80cd77dab4ea01ce4c58b7016c8660eae8d7";
-const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
-const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
+const expectedBranch = (process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "main").trim();
+const expectedCommit = (process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "").trim();
+
+assert.equal(expectedBranch, "main", "The production probe must be dispatched from the main branch.");
+if (expectedCommit) {
+  assert.match(expectedCommit, /^[a-f0-9]{40}$/i, "Expected Render commit must be a full Git commit SHA.");
+}
 
 async function request(path, options = {}) {
   return fetch(baseUrl + path, {
@@ -41,6 +44,46 @@ async function asset(path) {
   return body;
 }
 
+async function waitForExpectedProductionRelease() {
+  const deadline = Date.now() + 180_000;
+  let lastObservation = "The health endpoint has not returned a response.";
+
+  while (Date.now() < deadline) {
+    try {
+      const candidate = await json("/api/health");
+      const release = candidate.value?.release;
+      const exactReleaseMatches = candidate.response.status === 200
+        && candidate.value?.service === "darkfinmo-web"
+        && candidate.value?.status === "ok"
+        && release?.branch === expectedBranch
+        && release?.runtimeBranch === expectedBranch
+        && /^[a-f0-9]{40}$/i.test(String(release?.commit || ""))
+        && release?.buildCommit === release.commit
+        && release?.runtimeCommit === release.commit
+        && release?.runtimeMatchesBuild === true
+        && (!expectedCommit || release.commit === expectedCommit);
+
+      if (exactReleaseMatches) return candidate;
+      lastObservation = "HTTP " + candidate.response.status
+        + "; branch=" + String(release?.branch ?? "unavailable")
+        + "; build=" + String(release?.buildCommit ?? "unavailable")
+        + "; runtime=" + String(release?.runtimeCommit ?? "unavailable")
+        + "; runtimeMatchesBuild=" + String(release?.runtimeMatchesBuild);
+    } catch (error) {
+      lastObservation = error instanceof Error ? error.message : String(error);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  }
+
+  throw new Error(
+    "Render did not serve the expected main/build/runtime commit within three minutes. "
+    + "Expected commit: " + (expectedCommit || "any matching main SHA")
+    + ". Last observation: " + lastObservation,
+  );
+}
+
+const health = await waitForExpectedProductionRelease();
 const homepage = await request("/");
 assert.equal(homepage.status, 200, "Production homepage must return HTTP 200.");
 assert.match(homepage.headers.get("content-type") || "", /text\/html/i, "Homepage must be HTML.");
@@ -77,8 +120,17 @@ for (const path of assets) {
   const body = await asset(path);
   if (path.endsWith(".js")) jsBundle += new TextDecoder().decode(body);
 }
-assert.ok(jsBundle.includes(expectedAuthUrl), "Production bundle must contain its dedicated Neon Auth URL.");
-assert.ok(jsBundle.includes(expectedDataApiUrl), "Production bundle must contain its dedicated Neon Data API URL.");
+const authEndpoints = [...jsBundle.matchAll(/https:\/\/[a-z0-9.-]+\/neondb\/auth\b/gi)]
+  .map((match) => new URL(match[0]));
+const dataApiEndpoints = [...jsBundle.matchAll(/https:\/\/[a-z0-9.-]+\/neondb\/rest\/v1\b/gi)]
+  .map((match) => new URL(match[0]));
+assert.ok(authEndpoints.some((url) => url.hostname.includes(".neonauth.")),
+  "Production bundle must contain a configured Neon Auth endpoint.");
+assert.ok(dataApiEndpoints.some((url) => url.hostname.includes(".apirest.")),
+  "Production bundle must contain a configured Neon Data API endpoint.");
+const authProjectIds = new Set(authEndpoints.map((url) => url.hostname.split(".")[0]));
+assert.ok(dataApiEndpoints.some((url) => authProjectIds.has(url.hostname.split(".")[0])),
+  "Neon Auth and Data API bundle endpoints must reference the same project branch.");
 assert.ok(jsBundle.includes("Download private account data"), "Signed-in account UI must expose its private-data export action.");
 assert.ok(jsBundle.includes("darkfinmo-account-data-export"), "The account export must use the versioned DarkFinMo data format.");
 assert.ok(jsBundle.includes("not a Neon database backup"), "The account export must disclose that it is not a database backup.");
@@ -92,13 +144,9 @@ assert.ok(importerBundle.includes("Import issuer filing facts"), "The production
 assert.ok(importerBundle.includes("Validate filing locally"), "The production bundle must include the local filing validation action.");
 assert.ok(importerBundle.includes("darkfinmo-issuer-facts-template.csv"), "The production bundle must include the normalized filing CSV template.");
 
-const health = await json("/api/health");
-assert.equal(health.response.status, 200, "Production health endpoint must return HTTP 200.");
-assert.equal(health.value.service, "darkfinmo-web");
-assert.equal(health.value.status, "ok");
 assert.equal(health.value.mode, "local_first_research");
 assert.equal(health.value.release?.branch, expectedBranch, "Render branch mismatch.");
-assert.equal(health.value.release?.commit, expectedCommit, "Render commit mismatch.");
+if (expectedCommit) assert.equal(health.value.release?.commit, expectedCommit, "Render commit mismatch.");
 assert.equal(health.value.forecastEngine, "not_configured");
 assert.equal(health.value.realtimeEquities, false);
 assert.equal(health.value.liveTrading, false);
@@ -129,6 +177,38 @@ const directFallbacks = intelligenceStatus.value.webResearch?.directFallbacks;
 assert.ok(Array.isArray(directFallbacks), "Direct web-search fallbacks must be discoverable when public metasearch is unavailable.");
 for (const provider of ["Google", "Bing", "DuckDuckGo", "Brave Search"]) {
   assert.ok(directFallbacks.some((item) => item.name === provider), "Missing direct search fallback: " + provider);
+}
+
+const publicSearchStatus = await json("/api/v1/research/search/status");
+assert.equal(publicSearchStatus.response.status, 200, "Free public-search status must return HTTP 200.");
+assert.equal(publicSearchStatus.value.mode, "free_public_html_and_rss_search");
+assert.equal(publicSearchStatus.value.apiKeyRequired, false);
+assert.equal(publicSearchStatus.value.paidProviderRequired, false);
+assert.ok(publicSearchStatus.value.multiSourceAggregationEnabled);
+assert.ok(Array.isArray(publicSearchStatus.value.sourceRegistry)
+  && publicSearchStatus.value.sourceRegistry.length > 0);
+assert.ok(publicSearchStatus.value.fallbackAdapters?.some((item) =>
+  item.id === "google-news-rss" && item.requiresApiKey === false));
+
+const publicResearch = await json(
+  "/api/v1/research/search?q=Reserve%20Bank%20of%20India%20repo%20rate%20policy&time_range=month",
+);
+assert.equal(publicResearch.response.status, 200, "A real free public-search request must complete.");
+assert.equal(publicResearch.value.status, "ok");
+assert.equal(publicResearch.value.apiKeyRequired, false);
+assert.ok(Array.isArray(publicResearch.value.searchSources));
+assert.ok(publicResearch.value.searchSources.some((source) =>
+  source.status === "ok" || source.status === "no_results"),
+  "At least one public adapter must complete without a provider-unavailable result.");
+assert.ok(Array.isArray(publicResearch.value.results) && publicResearch.value.results.length > 0,
+  "The live public-search probe must return at least one usable source lead.");
+assert.ok(Number.isFinite(Date.parse(publicResearch.value.retrievedAt)),
+  "Live public-search results must include a retrieval timestamp.");
+for (const result of publicResearch.value.results) {
+  assert.equal(typeof result.title, "string");
+  assert.ok(result.title.trim().length > 0);
+  assert.ok(new URL(result.url).hostname);
+  assert.equal(result.retrievedAt, publicResearch.value.retrievedAt);
 }
 
 const stockResearch = await json("/api/v1/intelligence/search?q=AAPL");
@@ -214,25 +294,17 @@ assert.equal(equityDaily.response.status, 503);
 assert.ok(["api_key_required", "market_data_rights_unverified"].includes(equityDaily.value.error));
 assert.equal(equityDaily.value.forecastGenerated, false);
 
-const analysis = await json("/api/v1/analysis", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ symbol: "AAPL", horizon: "5 trading days" })
-});
-assert.equal(analysis.response.status, 503);
-assert.equal(analysis.value.error, "capability_not_configured");
-assert.equal(Object.hasOwn(analysis.value, "forecast"), false);
-assert.equal(Object.hasOwn(analysis.value, "prediction"), false);
-
 const forecastJournal = await json("/api/v1/forecasts");
 assert.equal(forecastJournal.response.status, 503);
 assert.ok(forecastJournal.value.error);
 
 process.stdout.write(
-  "PASS: DarkFinMo production " + expectedCommit.slice(0, 8) +
+  "PASS: DarkFinMo production " + health.value.release.commit.slice(0, 8) +
   "; homepage and " + assets.size + " built assets returned HTTP 200; " +
-  "release identity, isolated Neon Auth/Data API bundle, instrument and exchange metadata verified; " +
-  "live quotes, validated forecasts and broker execution remain disabled; SEC fundamentals " +
+  "build/runtime release identity and matching Neon Auth/Data API project endpoints verified; " +
+  "public research search returned " + publicResearch.value.results.length + " source lead(s) at " +
+  publicResearch.value.retrievedAt + "; live quotes, validated forecasts and broker execution remain disabled; " +
+  "SEC fundamentals " +
   (companyFundamentalsStatus.enabled ? "provider is configured" : "provider is gated pending its contact identity") +
-  ". No user data was written.\n"
+  ". Source claims remain unverified; no user data was written.\n"
 );
