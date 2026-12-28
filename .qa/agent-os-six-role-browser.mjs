@@ -253,6 +253,7 @@ try {
     if (health.status !== "ok" || health.mode !== "browser_local") {
       throw new Error("Browser Agent OS worker did not initialize its local IndexedDB core.");
     }
+    await runtime.activateSyntheticKernelAttestation(modelId);
     await api("/models/register", "POST", { modelName: modelId });
     for (const agentId of ["commander", "data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName: modelId });
