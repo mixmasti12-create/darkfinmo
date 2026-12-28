@@ -1,3 +1,8 @@
+## Current verified-state pointer — 28 December 2026
+
+The authoritative repository, pull-request, CI, Render deployment, scheduler identity, and production-commissioning snapshot is [docs/CURRENT_LIVE_STATE_2026-12-28.md](docs/CURRENT_LIVE_STATE_2026-12-28.md). It supersedes earlier statements below that describe a then-current main SHA, open-PR state, workflow status, or Render deployment. Retain the older dated records as historical evidence; do not use them as current release state without a fresh GitHub and Render read.
+
+
 # Entity Core — Autonomous Open-Source Operating Model
 
 **Direction adopted:** 17 December 2026  
