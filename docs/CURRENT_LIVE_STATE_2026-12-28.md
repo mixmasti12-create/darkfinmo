@@ -1,5 +1,48 @@
 # DarkFinMo verified live state — 28 December 2026
 
+## Current verification refresh — after 13:58 UTC, 28 December 2026
+
+This update supersedes the 12:35 UTC point-in-time snapshot below. Re-query GitHub and Render before any later merge, deployment or commissioning decision.
+
+### GitHub main and release evidence
+
+- Current GitHub `main`: `fa3fffd2b07ffcb357e8f37c0ce0bbb00c789b29` (documentation refresh PR #845).
+- Main push DarkFinMo CI and GitLab backup mirror succeeded; CircleCI `ci/circleci: verify` also succeeded for this SHA.
+- The preceding application-code baseline remains `6246b597f554e74b98cf7119a47d180479159810` (mainline application work #827–#835). PR #845 is documentation-only; it does not change that app code.
+- **Render was not re-read in this continuation.** The last recorded live deployment is `dep-dcp54v142hec73e448j0` on application baseline `6246b597...`. This is historical production evidence, not a claim that the current Render service was freshly checked. The connected Render account lists one workspace, “My Workspace”, but has no active selected workspace; a user must confirm which workspace to inspect before service/deploy/log calls.
+
+### Public research and originating-chat result path
+
+- The Entity Core chat result/persistence path, request bounds, single-flight coalescing, six-request process concurrency ceiling, publication-date filtering and privacy-safe metadata telemetry are already merged through #827–#835.
+- General web search from Render remains **not verified as restored**. The last production probes recorded six HTML adapters returning no parsed leads on tested RBI searches; Google News RSS is a news-only fallback and does not constitute general-web search.
+- **PR #841** (parser/health-classification correction) is open at exact head `2d6d8394212cc8739cdfdbc397726b04c4e23ae0`, based on current main `fa3fffd...`, 8 commits ahead / 0 behind and GitHub reports mergeable. Only `web-search.mjs` and `web-search.test.mjs` differ.
+  - SearXNG empty state requires its `dialog-error` element and recognized message.
+  - DuckDuckGo empty state requires its separate `.no-results__message` marker; its HTTP 202 anomaly/interstitial remains unavailable.
+  - Generic “No results found” wording elsewhere on an access page does not prove a completed empty search.
+  - Exact-head push CI [52309419597](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52309419597), PR CI [52309422750](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52309422750) and CircleCI passed. The PR publisher is skipped for PRs, and isolated Agent OS Function bundle validation passed.
+  - **Merge is held:** no independent review submission or inline review thread exists. This fix changes parser/diagnostic classification only; it is not evidence of provider reachability or production search recovery.
+- Provider options remain gated. Issue #842 records Firecrawl/Mojeek exclusions and Tavily as a candidate pending written clarification of conflicting public-app vs “internal business purposes” terms. Issue #843 records the missing owner-approved public Terms/Privacy/consent/age-access controls and Tavily AUP duties. No provider, key, paid fallback or new service was enabled.
+
+### Current open PRs and validation
+
+- **#841:** above; all exact-head automated checks green; independent review outstanding; not merged or deployed.
+- **#829:** Model Centre active-kernel/registration-attestation security work, exact head `5e227a94dcdf131b72efb24336f4c80c912aa527`, based on current main, 4 ahead / 0 behind, mergeable. Push CI [52309564961](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52309564961) passed; additional PR browser/authentication qualification [52309573644](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52309573644) passed; PR main CI [52309573688](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52309573688) main job passed and isolated package validation was still running at this update; CircleCI passed. No independent review submission or inline review thread. This remains later P11 scope and is not ready to merge.
+- **#826:** master-plan branch remains stale/non-mergeable; do not merge as-is. Recover useful plan content selectively onto current main.
+- **#808:** old backend-first master-plan branch remains a stale draft/non-mergeable; do not merge as-is.
+- **#844:** branch protection remains a governance gap. Main reported `protected=false`, with no verified enforced required contexts/rulesets. The current GitHub connector can inspect but cannot administer repository protection; owner-side configuration and independent verification remain outstanding.
+
+### Product acceptance and production boundaries
+
+- Entity Core, the Universal Agent Runtime and all six canonical role identities are in the existing website architecture. Automated coverage exists for Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent.
+- Six-role **real-work acceptance is not complete**: the human owner-operated mission using a loaded and attested model, independent role-by-role real task cohorts, evidence/tool/recovery inspection and measured Evolution outcomes remain outstanding.
+- Scheduler S0/S1 simulator and S2 transaction contract exist. Production durable scheduler adapter/database binding, host-qualified isolation, forceful recovery execution, physical second-device restore and S5/S6 governance/commissioning remain open.
+- No production migration, store binding, credential/permission change, worker, poller, recurring schedule, model-host transition, broker integration or autonomy-level increase was made. `liveTrading: false` remains the last recorded production health state. No real-money trading capability is being commissioned.
+- Keep P0–P10 work ahead of P11/P12 backend-first Model Centre/provider transition. Keep Entity Core inside the one existing DarkFinMo website.
+
+---
+
+## Historical snapshot — 12:35 UTC, 28 December 2026 (superseded by the verification refresh above)
+
 **Snapshot:** 28 December 2026, approximately 12:35 UTC. This refresh supersedes all earlier current-state statements in this file; retain older entries only as audit history. This is a point-in-time check. Re-query GitHub and Render before any later merge, release, or production-commissioning decision. Earlier dated sections in the linked project records remain historical evidence, not current state.
 
 ## Mainline and merged work
