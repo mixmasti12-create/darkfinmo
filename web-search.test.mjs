@@ -328,6 +328,54 @@ test("falls back to DuckDuckGo's free HTML search page when community nodes are 
   assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requested.every((url) => !url.includes("format=json")));
 });
+test("queries Brave's free HTML results and parses current title markup with a requested date filter", async () => {
+  const requestedUrls = [];
+  const html = '<html><body><main>'
+    + '<div data-type="web">'
+    + '<a class="result-header" href="https://www.rbi.org.in/"><div class="title search-snippet-title line-clamp-1" title="Official Reserve Bank of India policy repo rate">Official Reserve Bank of India policy repo rate</div></a>'
+    + '<p class="snippet-description">Official website of Reserve Bank of India. Policy Repo Rate and monetary policy information.</p>'
+    + '</div>'
+    + '<div data-type="web">'
+    + '<a class="result-header" href="https://economictimes.indiatimes.com/economy/policy/rbi-policy"><span class="snippet-title">RBI repo rate policy statement</span></a>'
+    + '<p class="snippet-description">Recent RBI policy update and repo rate decision.</p>'
+    + '</div>'
+    + '</main></body></html>';
+  const service = createFreeWebSearchService({
+    instances: [],
+    includeBraveSearch: true,
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      requestedUrls.push(url);
+      if (url.hostname === "search.brave.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "text/html; charset=utf-8" },
+          text: async () => html,
+        };
+      }
+      if (url.hostname === "html.duckduckgo.com") throw new Error("DuckDuckGo is unavailable for this fixture.");
+      if (url.hostname === "news.google.com") throw new Error("The news-only fallback must not run after Brave returns results.");
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+    now: () => Date.parse("2026-12-28T12:00:00.000Z"),
+  });
+
+  const result = await service.search("RBI repo rate policy", { timeRange: "month" });
+  const braveUrl = requestedUrls.find((url) => url.hostname === "search.brave.com");
+
+  assert.ok(braveUrl);
+  assert.equal(braveUrl.pathname, "/search");
+  assert.equal(braveUrl.searchParams.get("source"), "web");
+  assert.equal(braveUrl.searchParams.get("tf"), "pm");
+  assert.equal(result.resultCount, 2);
+  assert.equal(result.results[0].url, "https://www.rbi.org.in/");
+  assert.equal(result.results[0].title, "Official Reserve Bank of India policy repo rate");
+  assert.equal(result.results[0].timeRangeStatus, "publication_date_unverified");
+  assert.equal(result.searchSources.find((source) => source.id === "brave-html")?.status, "ok");
+  assert.equal(service.status().braveSearchHtmlEnabled, true);
+});
+
 test("reports direct search-engine fallbacks when public nodes are unavailable", async () => {
   const service = createFreeWebSearchService({ instances: ["https://search.example.test"], fetchImpl: async () => { throw new Error("offline"); } });
   await assert.rejects(service.search("company earnings"), (e) => e.code === "search_unavailable" && e.statusCode === 503);
