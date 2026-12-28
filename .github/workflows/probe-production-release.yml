@@ -1,12 +1,8 @@
-name: DarkFinMo production release verification
+name: DarkFinMo manual production release verification
 
+# Manual-only by design: Render auto-deploy waits for checksPass, so a push-triggered
+# production probe could wait on a deployment that is waiting on the same checks.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "scripts/probe-production-release.mjs"
-      - ".github/workflows/probe-production-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,12 +14,14 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify production homepage, assets, data gates and Neon configuration
+    name: Verify current production release, public search and capability gates
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Checkout source
+      - name: Checkout exact manually selected main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -38,5 +36,5 @@ jobs:
         run: node scripts/probe-production-release.mjs
         env:
           DARKFINMO_PRODUCTION_URL: https://darkfinmo-production.onrender.com
-          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: a88c80cd77dab4ea01ce4c58b7016c8660eae8d7
+          DARKFINMO_EXPECTED_RENDER_BRANCH: ${{ github.ref_name }}
+          DARKFINMO_EXPECTED_RENDER_COMMIT: ${{ github.sha }}

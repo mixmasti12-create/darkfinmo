@@ -49,6 +49,7 @@ jobs:
         run: node --check .qa/real-neon-account-browser.mjs
       - name: Syntax-check public release verification probes
         run: |
+          node --check scripts/probe-production-release.mjs
           node --check scripts/probe-public-preview-release.mjs
           node --check scripts/probe-public-preview-market-history.mjs
           node --check .qa/entity-core-chat-browser.mjs
