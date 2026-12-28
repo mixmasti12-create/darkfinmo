@@ -638,6 +638,7 @@ try {
       tasks["risk-auditor"].push(result);
     }
 
+    await runtime.activateSyntheticKernelAttestation(modelName);
     await api("/models/register", "POST", { modelName });
     for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName });

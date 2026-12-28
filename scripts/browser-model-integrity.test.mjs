@@ -7,6 +7,11 @@ import {
   getBrowserModelIntegrityFiles,
 } from "../src/browser-model-artifact-manifest.ts";
 import {
+  createBrowserModelLoaderAttestation,
+  isBrowserModelBenchmarkEligible,
+  verifyBrowserModelLoaderAttestation,
+} from "../src/browser-agent-os/model-artifact-identity.mjs";
+import {
   BrowserSha256,
   createBrowserIntegrityGuardedResponse,
   getBrowserModelIntegrityInventory,
@@ -162,6 +167,37 @@ test("every tensor-cache shard for all four approved models has a pinned LFS SHA
     }
     assert.equal(pin.modelDigest, null, "the runtime still must not synthesize a composite model digest");
   }
+});
+
+
+test("loader attestation does not override manifest-disabled weight qualification", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f16_1-MLC";
+  const verifiedFiles = getBrowserModelIntegrityFiles(modelId).map((file) => ({
+    ...file,
+    actualGitBlobSha1: file.algorithm === "git-sha1" ? file.expected : null,
+    actualSha256: file.algorithm === "sha256" ? file.expected : null,
+  }));
+  const attestation = await createBrowserModelLoaderAttestation(
+    modelId,
+    verifiedFiles,
+    "2026-12-28T00:00:00.000Z",
+  );
+
+  assert.equal(attestation.weightsContentVerified, false);
+  assert.equal(attestation.benchmarkEligible, false);
+  assert.equal(isBrowserModelBenchmarkEligible(attestation), false);
+
+  const forgedPromotion = {
+    ...attestation,
+    weightsContentVerified: true,
+    benchmarkEligible: true,
+  };
+  assert.equal(isBrowserModelBenchmarkEligible(forgedPromotion), false,
+    "the static manifest remains authoritative even when flags are changed by a caller");
+  await assert.rejects(
+    () => verifyBrowserModelLoaderAttestation(forgedPromotion, modelId),
+    /incomplete or its composite SHA-256 does not match/i,
+  );
 });
 
 test("Cache.add routes pinned network data through verification before Cache.put", async () => {

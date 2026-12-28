@@ -91,6 +91,7 @@ try {
     });
     if (!mission?.missionId) throw new Error("The isolated Browser Agent OS mission was not created.");
 
+    await bundle.activateSyntheticKernelAttestation(modelId);
     await api("/models/register", "POST", { modelName: modelId });
     for (const agentId of ["data-scout", "quant-strategist", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName: modelId });

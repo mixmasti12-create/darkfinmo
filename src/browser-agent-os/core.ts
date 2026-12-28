@@ -20,8 +20,10 @@ import {
 import {
   rejectUnverifiedModelDigest,
   verifyBrowserModelLoaderAttestation,
+  isBrowserModelBenchmarkEligible,
 } from "./model-artifact-identity.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
+import { requireCurrentModelRegistrationAttestation } from "./model-registration-provenance.ts";
 import { verifyDataScoutNewsIntegrity } from "./verified-news-consumption.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
@@ -4116,23 +4118,20 @@ export class BrowserAgentOSCore {
     const variant = modelVariants[modelName];
     if (!variant) throw new Error("Only approved Llama 3.2 1B and SmolLM2 360M WebLLM variants can be registered.");
     const existing = await this.getOne<Record<string, unknown>>("models", modelName);
-    // A digest string is never accepted from the caller. Only the exact
-    // worker attestation, replayed against the complete static manifest, can
-    // make this local model eligible for task-benchmark receipts.
+    // A digest string is never accepted from the caller. The registration
+    // bridge replaces caller attestations with the active shared-kernel
+    // snapshot, and a persisted attestation is never reused after unload.
     rejectUnverifiedModelDigest(input.digest);
-    const suppliedAttestation = input.attestation === undefined || input.attestation === null
-      ? existing?.artifactAttestation ?? null
-      : input.attestation;
-    const artifactAttestation = suppliedAttestation
-      ? await verifyBrowserModelLoaderAttestation(suppliedAttestation, modelName)
-      : null;
+    const suppliedAttestation = requireCurrentModelRegistrationAttestation(input, modelName);
+    const artifactAttestation = await verifyBrowserModelLoaderAttestation(suppliedAttestation, modelName);
+    const benchmarkEligible = isBrowserModelBenchmarkEligible(artifactAttestation);
     const timestamp = nowIso();
     const model = {
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
-      digest: artifactAttestation?.modelDigest ?? null,
-      benchmarkEligible: Boolean(artifactAttestation),
+      digest: benchmarkEligible ? artifactAttestation?.modelDigest ?? null : null,
+      benchmarkEligible,
       artifactAttestation,
       family: variant.family,
       parameterSize: variant.parameterSize,

@@ -11,7 +11,7 @@ import {
   evaluateQuantComplexBenchmarkCase,
   reviewQuantComplexBenchmarkArtifact,
 } from "./entity-core-quant-complex-finance-benchmark-suite.mjs";
-import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import { BROWSER_MODEL_LOADER_ATTESTATION_VERSION, isBrowserModelBenchmarkEligible, verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
 export const ENTITY_CORE_QUANT_COMPLEX_RISK_CHECK_IDS = Object.freeze([
@@ -89,6 +89,9 @@ async function loadedModel(modelCentre) {
     throw new Error("Load an approved browser-local WebGPU model in Entity Core Model Centre first. No model will be loaded or substituted.");
   }
   const attestation = await verifyBrowserModelLoaderAttestation(status.modelAttestation, status.modelId);
+  if (!isBrowserModelBenchmarkEligible(attestation)) {
+    throw new Error("The exact loaded browser model is not benchmark-eligible until pinned model weights are verified and explicitly qualified.");
+  }
   if (!SHA256.test(attestation.modelDigest)) throw new Error("The loaded model has no valid complete-artifact SHA-256 attestation.");
   return { status, modelName: status.modelId, modelDigest: attestation.modelDigest, attestation };
 }
@@ -111,7 +114,7 @@ function validInvocation(row, expected) {
     && row.status === "succeeded"
     && row.modelId === expected.modelName
     && row.modelIdentityStatus === "verified"
-    && row.modelArtifactIdentity?.attestationVersion === 1
+    && row.modelArtifactIdentity?.attestationVersion === BROWSER_MODEL_LOADER_ATTESTATION_VERSION
     && row.modelArtifactIdentity?.modelDigest === expected.modelDigest
     && row.providerId === PROVIDER_ID
     && row.providerKind === PROVIDER_KIND
@@ -295,7 +298,7 @@ export async function evaluateEntityCoreQuantComplexBenchmarkReview(input) {
   let attestationMatches = false;
   try {
     const verified = await verifyBrowserModelLoaderAttestation(artifact?.modelAttestation, artifact?.modelName);
-    attestationMatches = verified.modelDigest === artifact?.modelDigest;
+    attestationMatches = isBrowserModelBenchmarkEligible(verified) && verified.modelDigest === artifact?.modelDigest;
   } catch { attestationMatches = false; }
   const suiteExact = Boolean(artifact
     && artifact.suiteId === SUITE.suiteId && artifact.suiteVersion === SUITE.version

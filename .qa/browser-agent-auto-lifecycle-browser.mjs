@@ -318,6 +318,7 @@ try {
       },
     };
 
+    await bundle.activateSyntheticKernelAttestation(modelId);
     await api("/models/register", "POST", { modelName: modelId });
     for (const agentId of ["commander", "data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName: modelId });

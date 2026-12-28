@@ -5,7 +5,7 @@ import {
 
 const SHA256 = /^[a-f0-9]{64}$/i;
 const SHA1 = /^[a-f0-9]{40}$/i;
-export const BROWSER_MODEL_LOADER_ATTESTATION_VERSION = 1;
+export const BROWSER_MODEL_LOADER_ATTESTATION_VERSION = 2;
 
 /**
  * Browser-local model records must not accept a caller-created digest.
@@ -110,6 +110,8 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
     webLlmPackageVersion: pin.webLlmPackageVersion,
     modelLibraryRepositoryRevision: pin.modelLibraryRepositoryRevision,
     modelLibrarySha256: pin.modelLibrarySha256,
+    weightsContentVerified: pin.weightsContentVerified,
+    benchmarkEligible: pin.benchmarkEligible,
     files,
   };
   const modelDigest = await sha256Json(material);
@@ -118,6 +120,26 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
     modelDigest,
     verifiedAt: new Date(timestamp).toISOString(),
   });
+}
+
+/**
+ * Benchmark eligibility is controlled by the reviewed static manifest, not by
+ * the mere existence of a loader attestation. The attestation must first have
+ * been independently canonicalized by verifyBrowserModelLoaderAttestation.
+ */
+export function isBrowserModelBenchmarkEligible(value) {
+  const candidate = object(value);
+  if (!candidate || typeof candidate.modelId !== "string") return false;
+  const pin = getBrowserModelArtifactPin(candidate.modelId);
+  return Boolean(
+    pin
+    && pin.weightsContentVerified === true
+    && pin.benchmarkEligible === true
+    && candidate.weightsContentVerified === true
+    && candidate.benchmarkEligible === true
+    && typeof candidate.modelDigest === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(candidate.modelDigest),
+  );
 }
 
 /**
@@ -140,6 +162,8 @@ export async function verifyBrowserModelLoaderAttestation(value, expectedModelId
     || input.webLlmPackageVersion !== canonical.webLlmPackageVersion
     || input.modelLibraryRepositoryRevision !== canonical.modelLibraryRepositoryRevision
     || input.modelLibrarySha256 !== canonical.modelLibrarySha256
+    || input.weightsContentVerified !== canonical.weightsContentVerified
+    || input.benchmarkEligible !== canonical.benchmarkEligible
     || input.modelDigest !== canonical.modelDigest
     || Object.keys(input).sort().join("|") !== Object.keys(canonical).sort().join("|")) {
     throw new Error("Browser model loader attestation is incomplete or its composite SHA-256 does not match.");

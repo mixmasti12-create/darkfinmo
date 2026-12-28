@@ -667,8 +667,16 @@ export function MissionControl() {
     const item = assignmentsByAgent.get(agent.id);
     return Boolean(item?.modelName && item.modelAvailable);
   });
+  const activeRegisteredModel = models.find((model) => model.modelName === sharedModelStatus.modelId) ?? null;
+  const activeModelBenchmarkQualified = Boolean(
+    activeRegisteredModel?.installed === true
+    && activeRegisteredModel.benchmarkEligible === true
+    && typeof activeRegisteredModel.digest === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(activeRegisteredModel.digest)
+  );
   const quantBenchmarkAssignmentReady = Boolean(
     sharedModelStatus.modelId
+    && activeModelBenchmarkQualified
     && assignmentsByAgent.get("quant-strategist")?.modelName === sharedModelStatus.modelId
     && assignmentsByAgent.get("quant-strategist")?.modelAvailable
     && assignmentsByAgent.get("risk-auditor")?.modelName === sharedModelStatus.modelId
@@ -1033,10 +1041,7 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
-      await api("/models/register", "POST", {
-        modelName,
-        ...(sharedModelStatus.modelAttestation ? { attestation: sharedModelStatus.modelAttestation } : {}),
-      });
+      await api("/models/register", "POST", { modelName });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -1088,10 +1093,7 @@ export function MissionControl() {
         const registrationKey = modelId + ":" + (attestation?.modelDigest ?? "unattested");
         if (registeredModelRef.current !== registrationKey && registeringModelRef.current !== registrationKey) {
           registeringModelRef.current = registrationKey;
-          void api("/models/register", "POST", {
-            modelName: modelId,
-            ...(attestation ? { attestation } : {}),
-          })
+          void api("/models/register", "POST", { modelName: modelId })
             .then(() => {
               registeredModelRef.current = registrationKey;
               return refresh();
@@ -2384,7 +2386,9 @@ export function MissionControl() {
                     {quantComplexBenchmarkBusy ? "Running complex Quant benchmark…" : "Run complex Quant benchmark + Risk review"}
                   </button>
                 </div>
-                {!quantBenchmarkAssignmentReady && <p className="tiny muted">Assign the same loaded model to Quant Strategist and Risk Auditor before running either owner-triggered benchmark. Benchmarks never change assignments themselves.</p>}
+                {!quantBenchmarkAssignmentReady && <p className="tiny muted">{!activeModelBenchmarkQualified
+                  ? "This browser model is not benchmark-eligible: pinned weight verification and explicit manifest qualification must pass before either Quant benchmark can run."
+                  : "Assign the same loaded model to Quant Strategist and Risk Auditor before running either owner-triggered benchmark. Benchmarks never change assignments themselves."}</p>}
                 {quantBenchmarkBusy && <p className="tiny muted" aria-live="polite">{quantBenchmarkStage}</p>}
                 {quantComplexBenchmarkBusy && <p className="tiny muted" aria-live="polite">{quantComplexBenchmarkStage}</p>}
                 {quantComplexBenchmarkResult && <div className="mc-model-test-result" aria-live="polite">

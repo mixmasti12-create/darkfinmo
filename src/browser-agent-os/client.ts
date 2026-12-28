@@ -1,3 +1,6 @@
+import { getBrowserModelKernelStatus } from "../browser-model-kernel-status";
+import { createModelRegistrationRequestBody } from "./model-registration-provenance";
+
 export interface BrowserAgentOSHealth {
   service: "darkfinmo-agent-os-browser";
   mode: "browser_local";
@@ -63,7 +66,10 @@ export class BrowserAgentOSClient {
       }, 20_000);
       this.pending.set(id, { resolve: (value) => resolve(value as T), reject, timeout });
       try {
-        this.worker.postMessage({ id, path, method, body });
+        const requestBody = path === "/models/register" && method === "POST"
+          ? createModelRegistrationRequestBody(body, getBrowserModelKernelStatus())
+          : body;
+        this.worker.postMessage({ id, path, method, body: requestBody });
       } catch (error) {
         clearTimeout(timeout);
         this.pending.delete(id);
