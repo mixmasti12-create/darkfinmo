@@ -333,3 +333,109 @@ test("owner cancellation during prior-model unload disposes the old worker and p
     }
   }
 });
+
+
+test("a retired model worker cannot publish a late attestation into a later same-model load", async () => {
+  const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+
+  class AttestationRaceWorker {
+    static instances = [];
+    listeners = new Map();
+    posted = [];
+    terminated = false;
+
+    constructor() {
+      AttestationRaceWorker.instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+
+    removeEventListener(type, listener) {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    postMessage(message) {
+      this.posted.push(message);
+      if (message?.type === "darkfinmo-browser-model-load" || message?.kind === "unload") {
+        queueMicrotask(() => this.dispatchMessage({
+          kind: "return",
+          uuid: message.uuid,
+          content: undefined,
+        }));
+      }
+    }
+
+    dispatchMessage(data) {
+      const event = { data };
+      for (const listener of this.listeners.get("message") ?? []) listener(event);
+    }
+
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    writable: true,
+    value: AttestationRaceWorker,
+  });
+
+  const kernel = new BrowserModelKernel();
+  const modelId = DEFAULT_SHARED_BROWSER_MODEL_ID;
+  const retiredAttestation = {
+    modelId,
+    modelDigest: "sha256:" + "a".repeat(64),
+  };
+  const currentAttestation = {
+    modelId,
+    modelDigest: "sha256:" + "b".repeat(64),
+  };
+
+  try {
+    await kernel.load(modelId);
+    const retiredWorker = AttestationRaceWorker.instances[0];
+    assert.ok(retiredWorker);
+    assert.equal(kernel.getStatus().loaded, true);
+
+    await kernel.unload();
+    assert.equal(retiredWorker.terminated, true);
+    assert.equal(kernel.getStatus().modelAttestation, null);
+
+    await kernel.load(modelId);
+    const activeWorker = AttestationRaceWorker.instances[1];
+    assert.ok(activeWorker);
+    assert.notEqual(activeWorker, retiredWorker);
+    assert.equal(kernel.getStatus().loaded, true);
+    assert.equal(kernel.getStatus().modelAttestation, null);
+
+    // Simulate a MessageEvent that was already queued on the retired worker
+    // when it was terminated. Matching only modelId is insufficient when the
+    // same model is loaded again in a new worker generation.
+    retiredWorker.dispatchMessage({
+      type: "darkfinmo-browser-model-attestation",
+      attestation: retiredAttestation,
+    });
+    assert.equal(kernel.getStatus().modelAttestation, null,
+      "a retired worker must not restore its previous load attestation");
+
+    activeWorker.dispatchMessage({
+      type: "darkfinmo-browser-model-attestation",
+      attestation: currentAttestation,
+    });
+    assert.equal(kernel.getStatus().modelAttestation, currentAttestation,
+      "the currently active worker may publish its own attestation");
+  } finally {
+    await kernel.unload().catch(() => undefined);
+    if (originalWorkerDescriptor) {
+      Object.defineProperty(globalThis, "Worker", originalWorkerDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
+  }
+});
+
