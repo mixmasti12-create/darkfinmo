@@ -803,6 +803,7 @@ test('public search emits request telemetry without query text or source content
 
     const serialized = JSON.stringify(events);
     assert.equal(serialized.includes(secretQuery), false);
+    assert.equal(serialized.includes('Private result title'), false);
     assert.equal(serialized.includes(secretSnippet), false);
     assert.equal(serialized.includes(secretUrl), false);
     assert.equal(serialized.includes(secretSourceName), false);
