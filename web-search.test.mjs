@@ -462,6 +462,18 @@ test("reports an empty news-only fallback when no usable web pages or RSS storie
   assert.match(result.warning, /no usable general web pages or news-only Google News RSS stories/i);
 });
 
+test("default anonymous metasearch pool includes the independently healthy BareSearch instance", () => {
+  const service = createFreeWebSearchService({ fetchImpl: async () => { throw new Error("no network calls during configuration inspection"); } });
+  const status = service.status();
+  const bareSearch = status.sourceRegistry.find((item) => item.id === "searxng-baresearch-org");
+  assert.equal(status.metasearchNodesConfigured, 5);
+  assert.equal(bareSearch?.name, "baresearch.org (SearXNG HTML)");
+  assert.equal(bareSearch?.type, "public_metasearch_node");
+  assert.equal(bareSearch?.accessMode, "anonymous_public_http");
+  assert.equal(bareSearch?.requiresApiKey, false);
+  assert.equal(status.sourceRegistry.some((item) => item.id === "searxng-search-sapti-me"), false);
+});
+
 test("advertises the public RSS fallback and its news-only limitation", () => {
   const service = createFreeWebSearchService({ instances: [], fetchImpl: async () => { throw new Error("offline"); } });
   const status = service.status();
