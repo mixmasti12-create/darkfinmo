@@ -228,6 +228,10 @@ export class BrowserModelKernel {
             : null;
           if (message?.type !== "darkfinmo-browser-model-attestation"
             || !message.attestation || typeof message.attestation !== "object") return;
+          // A retired worker may still have a queued message when a model is
+          // unloaded/reloaded. Only the exact currently active worker generation
+          // may publish the attestation used by the registration bridge.
+          if (this.worker !== worker || this.status.modelId !== modelId) return;
           const attestation = message.attestation as BrowserModelLoaderAttestation;
           if (attestation.modelId !== modelId) return;
           // The Agent OS registry independently replays this proof against
