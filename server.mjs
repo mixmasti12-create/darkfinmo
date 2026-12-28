@@ -1393,7 +1393,7 @@ if (invokedPath) {
     process.stderr.write('PORT must be an integer between 1 and 65535.\n');
     process.exitCode = 1;
   } else {
-    const server = createDarkFinmoServer();
+    const server = createDarkFinmoServer({ webSearchOptions: { includeBraveSearch: true } });
     server.listen(port, '0.0.0.0', () => {
       process.stdout.write('DarkFinMo research web/API listening on port ' + port + '; quotes, validated forecasts and broker execution remain capability-gated.\n');
     });
