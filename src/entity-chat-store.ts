@@ -152,6 +152,28 @@ export function upsertEntityChatTaskResult(
   };
 }
 
+/**
+ * Persist a task-bound assistant result before adopting it as the current
+ * working transcript. A failed write leaves the caller's conversation
+ * snapshot unchanged so failure handling cannot accidentally persist an
+ * unsaved success message alongside its failure notice.
+ */
+export async function persistEntityChatTaskResult(
+  conversation: EntityChatConversation,
+  message: EntityChatMessage,
+  save: (next: EntityChatConversation) => Promise<boolean>,
+): Promise<EntityChatConversation> {
+  if (typeof save !== "function") {
+    throw new TypeError("A task-result persistence callback is required.");
+  }
+  const next = upsertEntityChatTaskResult(conversation, message);
+  const saved = await save(next);
+  if (saved !== true) {
+    throw new Error("Task result was not confirmed in local conversation history.");
+  }
+  return next;
+}
+
 export async function saveEntityChatConversation(value: EntityChatConversation): Promise<void> {
   const conversation = normalizeConversation(value);
   const db = await openDatabase();
