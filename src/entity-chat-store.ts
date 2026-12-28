@@ -114,6 +114,43 @@ export function createEntityChatMessage(input: Omit<EntityChatMessage, "messageI
     createdAt: new Date().toISOString(),
   };
 }
+/**
+ * Upsert a completed assistant result by task identity.
+ *
+ * A resumed publisher may run again after the report was persisted but before
+ * the task ledger received its terminal checkpoint. Replacing the prior
+ * assistant result prevents duplicate answers in the originating transcript.
+ */
+export function upsertEntityChatTaskResult(
+  conversation: EntityChatConversation,
+  message: EntityChatMessage,
+): EntityChatConversation {
+  if (message.role !== "assistant" || typeof message.taskId !== "string" || !message.taskId.trim()) {
+    throw new TypeError("A task result must be an assistant message with a task identity.");
+  }
+  const messages = [...conversation.messages];
+  let existingIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const existing = messages[index];
+    if (existing.role === "assistant" && existing.taskId === message.taskId) {
+      existingIndex = index;
+      break;
+    }
+  }
+  if (existingIndex >= 0) {
+    messages[existingIndex] = {
+      ...message,
+      messageId: messages[existingIndex].messageId,
+    };
+  } else {
+    messages.push(message);
+  }
+  return {
+    ...conversation,
+    messages: messages.slice(-MAX_MESSAGES_PER_CONVERSATION),
+  };
+}
+
 export async function saveEntityChatConversation(value: EntityChatConversation): Promise<void> {
   const conversation = normalizeConversation(value);
   const db = await openDatabase();
