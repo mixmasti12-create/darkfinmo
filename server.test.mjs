@@ -123,6 +123,7 @@ test.before(async () => {
         const clean = String(query || '').trim();
         if (clean.length < 2) { const e = new Error('Enter at least 2 characters to search.'); e.statusCode = 400; e.code = 'invalid_query'; throw e; }
         if (clean === 'offline') { const e = new Error('Use direct links.'); e.statusCode = 503; e.code = 'search_unavailable'; throw e; }
+        if (clean === 'busy') { const e = new Error('Retry when a public search slot is available.'); e.statusCode = 503; e.code = 'search_busy'; throw e; }
         return {
           query: clean, status: 'ok', provider: 'SearXNG public metasearch', searchNode: 'test-node',
           generatedAt: '2026-10-16T12:00:00.000Z', resultCount: 1, apiKeyRequired: false,
@@ -790,6 +791,16 @@ test('public search emits request telemetry without query text or source content
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
+});
+
+test('free web search route returns a retryable capacity response when distinct-search slots are full', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/search?q=busy');
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, 'search_busy');
+  assert.match(body.message, /retry when a public search slot is available/i);
+  assert.equal(body.apiKeyRequired, false);
+  assert.equal(body.fallbackAvailable, true);
 });
 
 test('free web search route returns linked public search results without API keys', async () => {
