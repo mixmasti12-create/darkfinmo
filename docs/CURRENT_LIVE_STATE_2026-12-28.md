@@ -1,5 +1,46 @@
 # DarkFinMo verified live state — 28 December 2026
 
+## Latest verification refresh — 28 December 2026, 15:08 UTC
+
+This section supersedes all earlier snapshots in this file where they conflict. Re-query GitHub and Render before any later merge, deployment, migration or commissioning decision.
+
+### GitHub main, exact-head CI and Render
+
+- GitHub `main`: `f70286b2b9809b773c3a574aa3b6449e8db8db19`.
+- PR [#829](https://github.com/mixmasti12-create/darkfinmo/pull/829) merged to this SHA. Its Model Centre changes harden active-kernel provenance, registry qualification, cross-runtime Entity Core Quant gates, benchmark receipt rejection and Mission Control readiness.
+- Exact main-push workflows passed: [DarkFinMo CI #52319650695](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52319650695), [browser/workspace smoke #52319650768](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52319650768), and [GitLab backup mirror #52319650732](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52319650732). Combined commit status also reports CircleCI `ci/circleci: verify` success.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is live on the exact same SHA in deployment [`dep-dcp7hk95efls73fpakcg`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g), completed at 14:58:57 UTC.
+- GitHub's main branch API still reports `protected: false`, no required status-check enforcement and no repository rulesets. Issue [#844](https://github.com/mixmasti12-create/darkfinmo/issues/844) remains open. The connected GitHub tool can inspect but cannot write branch-protection/ruleset settings; no claim is made that GitHub enforces the manual exact-head gates.
+
+### P0 research/search status
+
+- PR [#841](https://github.com/mixmasti12-create/darkfinmo/pull/841) remains deployed in the code baseline: provider-specific explicit empty-result messages map to `no_results`; blocked, challenge, access and unrecognized responses remain `unavailable`. This corrects classification; it does **not** establish provider availability.
+- Entity Core's originating-chat result/persistence path and bounded research execution remain integrated through #827–#835.
+- General-web search is **not verified as restored in production**. Current adapters remain the existing public SearXNG and DuckDuckGo HTML sources plus Google News RSS (news-only). A fresh Render request-log query for `/api/v1/research/search` over 14:58–15:40 UTC returned no matching records; the available external web probe could not access the Render host. No successful post-deployment production query is claimed.
+- Source review of `server.mjs` confirms the public search route passes only the user query and date-range option to the search adapter; it does not forward the full Entity Core chat transcript. This is a useful data-minimization boundary, not a provider-compliance approval.
+
+### Search-provider decision — issues #842 and #843
+
+- Issue [#842](https://github.com/mixmasti12-create/darkfinmo/issues/842) has a new first-party-source review. You.com's keyless Search MCP profile documents up to 100 queries/day without signup/API key. Its AUP applies to embedded applications and end users, requiring appropriate safeguards, end-user terms at least as protective as the AUP, monitoring/enforcement, attribution, and limits on reuse/redistribution of substantial Search Content. It is a **conditional candidate**, not an approved provider. Production-network reachability, quota behaviour, latency and result quality remain untested.
+- Jina's free 10-million-token trial is described as non-commercial; Exa's free Starter credits have restrictive output-use terms and do not include Zero Data Retention; Tavily's help guidance (2 November 2026) permitting customer-facing commercial use conflicts with Platform Terms language limiting use to internal business purposes and barring third-party use without written consent. Do not activate these options without terms/permission clarification.
+- No new provider, API key, provider configuration, production request forwarding or paid service was enabled. Issue [#843](https://github.com/mixmasti12-create/darkfinmo/issues/843) remains open because owner-approved Terms, Privacy, provider disclosure/consent and age/access controls are not yet in place. Do not invent binding legal text or send sensitive chat context to candidate providers.
+
+### Model Centre artifact-verification gate
+
+- Issue [#558](https://github.com/mixmasti12-create/darkfinmo/issues/558) is **open**. It was inadvertently closed by the #829 merge association despite its release note stating that model-byte provenance remains incomplete; it was reopened and the reason recorded.
+- Current static browser-model pins still declare `weightsContentVerified: false`, `benchmarkEligible: false`, and `modelDigest: null`. The merge provides active-kernel provenance and fail-closed qualification gates; it does not verify every model weight shard or qualify a model.
+- Keep [#553](https://github.com/mixmasti12-create/darkfinmo/issues/553) and [#554](https://github.com/mixmasti12-create/darkfinmo/issues/554) blocked. No browser Quant benchmark was qualified and no model recommendation was promoted.
+
+### Other open acceptance gates and queue
+
+- [#555](https://github.com/mixmasti12-create/darkfinmo/issues/555): browser-local persistence is not cross-device canonical restore; abrupt interruption during Risk Auditor review and independent physical-device/profile restore still need acceptance.
+- [#556](https://github.com/mixmasti12-create/darkfinmo/issues/556): PostgreSQL scheduler code and disposable-Postgres conformance exist, but production Neon scheduler tables/routines/triggers were not observed. No production migration or worker/cron trigger was activated.
+- [#557](https://github.com/mixmasti12-create/darkfinmo/issues/557): real-work outcome cohorts and independent Evolution evaluation remain open; synthetic benchmark scores are not settled-work quality evidence.
+- At the time of this refresh, the only pre-existing open pull request was draft [#808](https://github.com/mixmasti12-create/darkfinmo/pull/808); this live-state refresh is proposed separately in [#848](https://github.com/mixmasti12-create/darkfinmo/pull/848). #808 is stale and diverged: 28 commits ahead and 86 behind current `main`; do not merge or wholesale-rebase it. Reconcile useful plan sections selectively on a fresh branch after the current P0–P10 evidence is reconciled.
+- No production Neon migration, new provider, credential, worker, recurring schedule, recovery executor, model-host transition, broker integration, trading capability or autonomy-level increase was made. `liveTrading: false` remains a hard boundary. Keep P0–P10 ahead of future P11/P12 backend Model Centre work.
+
+---
+
 ## Latest verification refresh — after 14:38 UTC, 28 December 2026
 
 This section supersedes the 19:48 IST / 14:18 UTC snapshot below. GitHub main, exact-head PR checks and Render were re-read after PR #846 merged. Re-query all mutable sources before later merge, deployment, migration or commissioning decisions.
