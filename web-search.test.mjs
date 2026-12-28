@@ -1210,7 +1210,8 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
 
 test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-results", async () => {
   const accessPage = '<html><head><title>Access check</title></head><body>'
-    + '<h1>One more step</h1><p>Access check failed.</p></body></html>';
+    + '<h1>One more step</h1><p>Access check failed.</p>'
+    + '<p>Help: an ordinary page may contain the words "No results found".</p></body></html>';
   const duckDuckGoAnomalyPage = '<html><body><div class="anomaly-modal__box">'
     + 'Bots use DuckDuckGo too. Please try again later.</div></body></html>';
   const service = createFreeWebSearchService({
