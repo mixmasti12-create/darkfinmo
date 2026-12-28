@@ -708,6 +708,9 @@ test('public search emits request telemetry without query text or source content
         error.statusCode = 503;
         throw error;
       }
+      if (query === 'trigger-internal-failure') {
+        throw new Error('Private internal exception detail must not be logged.');
+      }
       return {
         provider: 'Free public RSS search',
         resultCount: 1,
@@ -726,7 +729,10 @@ test('public search emits request telemetry without query text or source content
   const isolatedServer = createDarkFinmoServer({
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
     webSearch,
-    publicSearchTelemetry: (event) => events.push(event),
+    publicSearchTelemetry: (event) => {
+      events.push(event);
+      if (event.outcome === 'success') throw new Error('Telemetry sink unavailable.');
+    },
   });
   await new Promise((resolve, reject) => {
     isolatedServer.once('error', reject);
@@ -744,8 +750,12 @@ test('public search emits request telemetry without query text or source content
     assert.equal(failure.status, 503);
     assert.equal((await failure.json()).error, 'search_node_no_results');
 
-    assert.equal(events.length, 2);
-    const [successEvent, failureEvent] = events;
+    const internalFailure = await fetch(base + '/api/v1/research/search?q=trigger-internal-failure');
+    assert.equal(internalFailure.status, 500);
+    assert.equal((await internalFailure.json()).error, 'internal_error');
+
+    assert.equal(events.length, 3);
+    const [successEvent, failureEvent, internalFailureEvent] = events;
     assert.equal(successEvent.event, 'public_search_request');
     assert.equal(successEvent.method, 'GET');
     assert.equal(successEvent.route, '/api/v1/research/search');
@@ -766,11 +776,17 @@ test('public search emits request telemetry without query text or source content
     assert.equal(failureEvent.resultCount, null);
     assert.equal(failureEvent.provider, null);
 
+    assert.equal(internalFailureEvent.outcome, 'internal_error');
+    assert.equal(internalFailureEvent.responseStatus, 500);
+    assert.equal(internalFailureEvent.resultCount, null);
+    assert.equal(internalFailureEvent.provider, null);
+
     const serialized = JSON.stringify(events);
     assert.equal(serialized.includes(secretQuery), false);
     assert.equal(serialized.includes(secretSnippet), false);
     assert.equal(serialized.includes(secretUrl), false);
     assert.equal(serialized.includes('Provider detail must not be logged.'), false);
+    assert.equal(serialized.includes('Private internal exception detail must not be logged.'), false);
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
