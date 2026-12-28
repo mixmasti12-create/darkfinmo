@@ -1,4 +1,4 @@
-> **Current live-state record (28 December 2026):** [Verified GitHub/Render/PR/CI snapshot](./CURRENT_LIVE_STATE_2026-12-28.md) is authoritative for the present repository, deployment, open-PR and validation state. Re-query those sources before later decisions; this plan records strategic sequencing and acceptance, not a substitute for live evidence.
+> **Current live-state record (28 December 2026):** [Verified GitHub/Render/PR/CI snapshot](https://github.com/mixmasti12-create/darkfinmo/pull/825) is authoritative for the present repository, deployment, open-PR and validation state. Re-query those sources before later decisions; this plan records strategic sequencing and acceptance, not a substitute for live evidence.
 >
 > **Verified baseline:** GitHub `main` `a5c8bf627052608a8281b9becc7afd963a29cc9d`; Render deployment `dep-dcoth1h42hec73dqinh0` is live on the same SHA. The main release CI, GitLab mirror, PostgreSQL 18 conformance, scheduler sandbox qualification, Android Companion and CircleCI passed.
 >
@@ -194,7 +194,7 @@ Acceptance: a real user-level browser test enters a normal research query and th
 
 ### P1 — Integrate and accept the existing in-flight implementation queue
 
-**The implementation queue that was outstanding in the December 22 plan is now integrated on main.** Its merge history is recorded below; exact production and check receipts are in the [28 December live-state record](CURRENT_LIVE_STATE_2026-12-28.md).
+**The implementation queue that was outstanding in the December 22 plan is now integrated on main.** Its merge history is recorded below; exact production and check receipts are in the [28 December live-state record](https://github.com/mixmasti12-create/darkfinmo/pull/825).
 
 Merged foundations and follow-on work:
 1. **Release and search correctness:** #798 (PR publisher isolation), #799 (relevance filtering and bounded source retrieval), #809 (research stop controls), #812 (server cancellation on client disconnect), and #816 (failed search-body classification).
@@ -491,7 +491,7 @@ Only after these are satisfied may the owner separately consider L3/L4 commissio
 - [Previous Entity Core Intelligence Platform Execution Plan](./ENTITY_CORE_INTELLIGENCE_PLATFORM_EXECUTION_PLAN_2026-12-14.md)
 - [Model Centre provider implementation notes](./model-centre-phase2.md)
 - [Browser Model Centre commissioning record](./local-model-commissioning-phase8.md)
-- [Current live-state record — 28 December 2026](./CURRENT_LIVE_STATE_2026-12-28.md)
+- [Current live-state record — 28 December 2026](https://github.com/mixmasti12-create/darkfinmo/pull/825)
 - [Scheduler, continuation and recovery checkpoints](./CONTINUATION_CHECKPOINT.md), [RECOVERY.md](../RECOVERY.md)
 
 These supporting records must be reconciled when implementation changes. Historical snapshots remain historical; this master plan and the live repository/deployment state govern current priority and status.
