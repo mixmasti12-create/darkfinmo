@@ -126,11 +126,11 @@ function snippetAfter(html, offset) {
 }
 function parseBraveSearchResults(html) {
   if (typeof html !== "string") return [];
-  const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)]
-    .filter((match) => /(?:^|\\s)result-header(?:\\s|$)/i.test(readAnchorAttribute(match[1], "class")));
-  const titleElements = [...html.matchAll(/<(span|div)\\b([^>]*)>([\\s\\S]*?)<\\/\\1>/gi)]
+  const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
+    .filter((match) => /(?:^|\s)result-header(?:\s|$)/i.test(readAnchorAttribute(match[1], "class")));
+  const titleElements = [...html.matchAll(/<(span|div)\b([^>]*)>([\s\S]*?)<\/\1>/gi)]
     .filter((match) => /(?:snippet-title|search-snippet-title)/i.test(readAnchorAttribute(match[2], "class")));
-  const descriptions = [...html.matchAll(/<(p|div)\\b([^>]*)>([\\s\\S]*?)<\\/\\1>/gi)]
+  const descriptions = [...html.matchAll(/<(p|div)\b([^>]*)>([\s\S]*?)<\/\1>/gi)]
     .filter((match) => /snippet-description/i.test(readAnchorAttribute(match[2], "class")));
   const results = [];
   const seen = new Set();
