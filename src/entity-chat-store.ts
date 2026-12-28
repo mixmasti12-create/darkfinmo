@@ -114,6 +114,66 @@ export function createEntityChatMessage(input: Omit<EntityChatMessage, "messageI
     createdAt: new Date().toISOString(),
   };
 }
+/**
+ * Upsert a completed assistant result by task identity.
+ *
+ * A resumed publisher may run again after the report was persisted but before
+ * the task ledger received its terminal checkpoint. Replacing the prior
+ * assistant result prevents duplicate answers in the originating transcript.
+ */
+export function upsertEntityChatTaskResult(
+  conversation: EntityChatConversation,
+  message: EntityChatMessage,
+): EntityChatConversation {
+  if (message.role !== "assistant" || typeof message.taskId !== "string" || !message.taskId.trim()) {
+    throw new TypeError("A task result must be an assistant message with a task identity.");
+  }
+  const messages = [...conversation.messages];
+  let existingIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const existing = messages[index];
+    if (existing.role === "assistant" && existing.taskId === message.taskId) {
+      existingIndex = index;
+      break;
+    }
+  }
+  if (existingIndex >= 0) {
+    const [existing] = messages.splice(existingIndex, 1);
+    messages.push({
+      ...message,
+      messageId: existing.messageId,
+    });
+  } else {
+    messages.push(message);
+  }
+  return {
+    ...conversation,
+    messages: messages.slice(-MAX_MESSAGES_PER_CONVERSATION),
+  };
+}
+
+/**
+ * Persist a task-bound assistant result before adopting it as the current
+ * working transcript. A failed write leaves the caller's conversation
+ * snapshot unchanged so failure handling cannot accidentally persist an
+ * unsaved success message alongside its failure notice.
+ */
+export async function persistEntityChatTaskResult(
+  conversation: EntityChatConversation,
+  message: EntityChatMessage,
+  save: (next: EntityChatConversation) => Promise<boolean>,
+): Promise<EntityChatConversation> {
+  if (typeof save !== "function") {
+    throw new TypeError("A task-result persistence callback is required.");
+  }
+  const next = upsertEntityChatTaskResult(conversation, message);
+  const saved = await save(next);
+  if (saved !== true) {
+    throw new Error("Task result was not confirmed in local conversation history.");
+  }
+  return next;
+}
+
 export async function saveEntityChatConversation(value: EntityChatConversation): Promise<void> {
   const conversation = normalizeConversation(value);
   const db = await openDatabase();

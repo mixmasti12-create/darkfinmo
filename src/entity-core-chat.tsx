@@ -37,6 +37,7 @@ import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } fro
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
+  persistEntityChatTaskResult,
   type EntityChatConversation, type EntityChatMessage, type EntityChatSource,
 } from "./entity-chat-store";
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
@@ -2900,31 +2901,34 @@ export function EntityCoreChat() {
     }
   }, [persistSharedEntityState]);
 
-  const persist = useCallback(async (next: EntityChatConversation) => {
+  const persist = useCallback(async (next: EntityChatConversation): Promise<boolean> => {
     const normalized = { ...next, updatedAt: new Date().toISOString() };
-    setCurrent(normalized);
     try {
       await saveEntityChatConversation(normalized);
-      try {
-        const synced = await syncEntityChatConversationIfEnabled(normalized);
-        setStorageNotice(synced
-          ? "Conversation history is saved locally and synced to your signed-in DarkFinMo account."
-          : "Conversation history is saved locally in this browser profile. Account sync is off for this conversation.");
-        if (synced) {
-          window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
-            detail: { conversationId: normalized.conversationId, success: true },
-          }));
-        }
-      } catch (syncError) {
-        const reason = syncError instanceof Error ? syncError.message : "account sync unavailable";
-        setStorageNotice("Conversation is saved locally, but account sync failed: " + reason);
-        window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
-          detail: { conversationId: normalized.conversationId, success: false, error: reason },
-        }));
-      }
     } catch (caught) {
       setStorageNotice("Local history could not be saved: " + (caught instanceof Error ? caught.message : "storage unavailable") + ". Keep this tab open to retain the current conversation.");
+      return false;
     }
+    // Expose the conversation only after the local transaction commits.
+    setCurrent(normalized);
+    try {
+      const synced = await syncEntityChatConversationIfEnabled(normalized);
+      setStorageNotice(synced
+        ? "Conversation history is saved locally and synced to your signed-in DarkFinMo account."
+        : "Conversation history is saved locally in this browser profile. Account sync is off for this conversation.");
+      if (synced) {
+        window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+          detail: { conversationId: normalized.conversationId, success: true },
+        }));
+      }
+    } catch (syncError) {
+      const reason = syncError instanceof Error ? syncError.message : "account sync unavailable";
+      setStorageNotice("Conversation is saved locally, but account sync failed: " + reason);
+      window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+        detail: { conversationId: normalized.conversationId, success: false, error: reason },
+      }));
+    }
+    return true;
   }, [setCurrent]);
 
   useEffect(() => {
@@ -3413,6 +3417,16 @@ export function EntityCoreChat() {
     setStreamingText("");
     setError("");
     let working: EntityChatConversation = existing;
+    const persistRequired = async (next: EntityChatConversation): Promise<void> => {
+      if (!await persist(next)) {
+        const lastCommitted = activeRef.current;
+        if (lastCommitted?.conversationId === next.conversationId) working = lastCommitted;
+        throw new Error("Entity Core could not confirm this conversation update in local history. Execution was stopped to avoid continuing with an unsaved transcript.");
+      }
+    };
+    const persistTaskResult = async (message: EntityChatMessage): Promise<void> => {
+      working = await persistEntityChatTaskResult(working, message, persist);
+    };
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let retireTaskScopedSpecialists: ((taskId: string, reason: "completed" | "failed" | "cancelled") => Promise<unknown>) | null = null;
@@ -3468,7 +3482,7 @@ export function EntityCoreChat() {
         messages: [...existing.messages, userMessage].slice(-200),
         updatedAt: new Date().toISOString(),
       };
-      await persist(working);
+      await persistRequired(working);
       setDraft("");
       setFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -3736,7 +3750,7 @@ export function EntityCoreChat() {
           ? { ...message, taskId: trackedTask!.taskId, taskStatus: "running" }
           : message),
       };
-      await persist(working);
+      await persistRequired(working);
 
       const pendingOrchestrationEvents: UniversalEntityExecutionEvent[] = [];
       let activeCapabilityExecutorId = "entity-core-capability-unresolved";
@@ -4396,7 +4410,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       };
 
       const executeTaskHistoryCapability = async () => {
@@ -4438,7 +4452,7 @@ export function EntityCoreChat() {
             taskStatus: "completed",
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistRequired(working);
         } finally {
           taskState = activeState;
         }
@@ -4466,7 +4480,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
           try {
@@ -4497,7 +4511,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
           }
         } finally {
           taskState = activeState;
@@ -5275,7 +5289,7 @@ export function EntityCoreChat() {
               sources: research.sources,
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -5518,8 +5532,7 @@ export function EntityCoreChat() {
             status: "complete",
             sources: financeResearchResult?.sources ?? [],
           });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistTaskResult(message);
           await recordCapabilityProgress(
             "chat-result-saved",
             "commander",
@@ -5589,7 +5602,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -5645,12 +5658,6 @@ export function EntityCoreChat() {
             [],
             "completed",
           );
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            { summary: reply.answer.slice(0, 500) },
-          ));
           const assistantMessage = createEntityChatMessage({
             role: "assistant",
             content: reply.answer,
@@ -5660,8 +5667,13 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
-          working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
-          await persist(working);
+          await persistTaskResult(assistantMessage);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            { summary: reply.answer.slice(0, 500) },
+          ));
           await recordCapabilityProgress(
             "chat-result-saved",
             "commander",
@@ -5825,7 +5837,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -5889,15 +5901,6 @@ export function EntityCoreChat() {
             researchEvidence.memoryIds,
             "completed",
           );
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: reply.answer.slice(0, 500),
-              evidenceMemoryIds: researchEvidence.memoryIds,
-            },
-          ));
           const assistantMessage = createEntityChatMessage({
             role: "assistant",
             content: reply.answer,
@@ -5908,8 +5911,16 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
-          working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
-          await persist(working);
+          await persistTaskResult(assistantMessage);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: reply.answer.slice(0, 500),
+              evidenceMemoryIds: researchEvidence.memoryIds,
+            },
+          ));
           await recordCapabilityProgress(
             "chat-result-saved",
             "commander",
@@ -6113,7 +6124,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         return;
       }
 
@@ -6277,13 +6288,6 @@ export function EntityCoreChat() {
         );
         return;
       }
-      activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-        activeState, activeTask.taskId, "completed",
-        {
-          summary: reply.answer.slice(0, 500),
-          evidenceMemoryIds: researchEvidence.memoryIds,
-        },
-      ));
       const assistantMessage = createEntityChatMessage({
         role: "assistant",
         content: reply.answer,
@@ -6294,8 +6298,14 @@ export function EntityCoreChat() {
         taskId: activeTask.taskId,
         taskStatus: "completed",
       });
-      working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
-      await persist(working);
+      await persistTaskResult(assistantMessage);
+      activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+        activeState, activeTask.taskId, "completed",
+        {
+          summary: reply.answer.slice(0, 500),
+          evidenceMemoryIds: researchEvidence.memoryIds,
+        },
+      ));
       await recordCapabilityProgress("chat-result-saved", "commander", "entity-chat-store", "The assistant result was saved to the originating conversation.", [], "completed");
         } finally {
           taskState = activeState;
@@ -6328,7 +6338,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6373,7 +6383,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6401,7 +6411,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6469,7 +6479,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         taskState = activeState;
       };
 
@@ -6670,15 +6680,6 @@ export function EntityCoreChat() {
           if (!verificationMatchesReceipts) {
             throw new Error("Commander publication requires a persisted passing Risk Auditor verification bound to the exact local-document draft, manifest and reviewer receipts.");
           }
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: report.reportText.slice(0, 500),
-              evidenceMemoryIds: [],
-            },
-          ));
           const draftNeeds = Array.isArray(report.needs)
             ? report.needs.filter((item): item is string => typeof item === "string") : [];
           const message = createEntityChatMessage({
@@ -6689,8 +6690,16 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistTaskResult(message);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: report.reportText.slice(0, 500),
+              evidenceMemoryIds: [],
+            },
+          ));
           await recordCapabilityProgress(
             "local-document-report-published",
             "commander",
@@ -7079,15 +7088,6 @@ export function EntityCoreChat() {
           }
           const evidenceMemoryIds = Array.isArray(report.evidenceRefs)
             ? report.evidenceRefs.filter((item): item is string => typeof item === "string") : [];
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: report.reportText.slice(0, 500),
-              evidenceMemoryIds,
-            },
-          ));
           const draftNeeds = Array.isArray(report.needs)
             ? report.needs.filter((item): item is string => typeof item === "string") : [];
           const message = createEntityChatMessage({
@@ -7099,8 +7099,16 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistTaskResult(message);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: report.reportText.slice(0, 500),
+              evidenceMemoryIds,
+            },
+          ));
           await recordCapabilityProgress(
             "public-research-published",
             "commander",
@@ -7168,7 +7176,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         taskState = activeState;
       };
 
@@ -7434,12 +7442,6 @@ export function EntityCoreChat() {
           if (!verificationMatchesReceipts) {
             throw new Error("Commander publication requires a persisted passing Risk Auditor verification bound to the exact selected-resource draft and reviewer receipts.");
           }
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            { summary: report.reportText.slice(0, 500), evidenceMemoryIds: [] },
-          ));
           const reportNeeds = Array.isArray(report.needs)
             ? report.needs.filter((item): item is string => typeof item === "string") : [];
           const message = createEntityChatMessage({
@@ -7450,8 +7452,13 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistTaskResult(message);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            { summary: report.reportText.slice(0, 500), evidenceMemoryIds: [] },
+          ));
           await recordCapabilityProgress(
             "selected-resource-report-published",
             "commander",
@@ -8999,7 +9006,7 @@ export function EntityCoreChat() {
           taskStatus: "cancelled",
         });
         working = { ...working, messages: [...working.messages, cancelledMessage].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         setStreamingText("");
         return;
       }
@@ -9158,7 +9165,7 @@ export function EntityCoreChat() {
             ? { ...message, taskStatus: "completed" as const }
             : message).slice(-200),
         };
-        await persist(working);
+        await persistRequired(working);
       }
       if (executionPlan.route === "entity-core-quant-standard-benchmark") {
         if (dispatchResult.status !== "completed"
@@ -9349,7 +9356,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       if (executionPlan.route === "entity-core-quant-complex-benchmark") {
         if (dispatchResult.status !== "completed"
@@ -9541,7 +9548,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       if (taskCapability === "general.first-party-experience-review"
         && dispatchResult.status === "waiting_for_input") {
@@ -9598,7 +9605,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       setStreamingText("");
 
