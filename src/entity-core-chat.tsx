@@ -2903,13 +2903,14 @@ export function EntityCoreChat() {
 
   const persist = useCallback(async (next: EntityChatConversation): Promise<boolean> => {
     const normalized = { ...next, updatedAt: new Date().toISOString() };
-    setCurrent(normalized);
     try {
       await saveEntityChatConversation(normalized);
     } catch (caught) {
       setStorageNotice("Local history could not be saved: " + (caught instanceof Error ? caught.message : "storage unavailable") + ". Keep this tab open to retain the current conversation.");
       return false;
     }
+    // Expose the conversation only after the local transaction commits.
+    setCurrent(normalized);
     try {
       const synced = await syncEntityChatConversationIfEnabled(normalized);
       setStorageNotice(synced
