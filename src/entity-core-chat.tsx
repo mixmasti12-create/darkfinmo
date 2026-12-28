@@ -3417,6 +3417,11 @@ export function EntityCoreChat() {
     setStreamingText("");
     setError("");
     let working: EntityChatConversation = existing;
+    const persistRequired = async (next: EntityChatConversation): Promise<void> => {
+      if (!await persist(next)) {
+        throw new Error("Entity Core could not confirm this conversation update in local history. Execution was stopped to avoid continuing with an unsaved transcript.");
+      }
+    };
     const persistTaskResult = async (message: EntityChatMessage): Promise<void> => {
       working = await persistEntityChatTaskResult(working, message, persist);
     };
@@ -3475,7 +3480,7 @@ export function EntityCoreChat() {
         messages: [...existing.messages, userMessage].slice(-200),
         updatedAt: new Date().toISOString(),
       };
-      await persist(working);
+      await persistRequired(working);
       setDraft("");
       setFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -3743,7 +3748,7 @@ export function EntityCoreChat() {
           ? { ...message, taskId: trackedTask!.taskId, taskStatus: "running" }
           : message),
       };
-      await persist(working);
+      await persistRequired(working);
 
       const pendingOrchestrationEvents: UniversalEntityExecutionEvent[] = [];
       let activeCapabilityExecutorId = "entity-core-capability-unresolved";
@@ -4403,7 +4408,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       };
 
       const executeTaskHistoryCapability = async () => {
@@ -4445,7 +4450,7 @@ export function EntityCoreChat() {
             taskStatus: "completed",
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
+          await persistRequired(working);
         } finally {
           taskState = activeState;
         }
@@ -4473,7 +4478,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
           try {
@@ -4504,7 +4509,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
           }
         } finally {
           taskState = activeState;
@@ -5282,7 +5287,7 @@ export function EntityCoreChat() {
               sources: research.sources,
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -5595,7 +5600,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -5830,7 +5835,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6117,7 +6122,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         return;
       }
 
@@ -6331,7 +6336,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6376,7 +6381,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6404,7 +6409,7 @@ export function EntityCoreChat() {
               status: "needs-input",
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
+            await persistRequired(working);
             return;
           }
 
@@ -6472,7 +6477,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         taskState = activeState;
       };
 
@@ -7169,7 +7174,7 @@ export function EntityCoreChat() {
           status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         taskState = activeState;
       };
 
@@ -8999,7 +9004,7 @@ export function EntityCoreChat() {
           taskStatus: "cancelled",
         });
         working = { ...working, messages: [...working.messages, cancelledMessage].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
         setStreamingText("");
         return;
       }
@@ -9158,7 +9163,7 @@ export function EntityCoreChat() {
             ? { ...message, taskStatus: "completed" as const }
             : message).slice(-200),
         };
-        await persist(working);
+        await persistRequired(working);
       }
       if (executionPlan.route === "entity-core-quant-standard-benchmark") {
         if (dispatchResult.status !== "completed"
@@ -9349,7 +9354,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       if (executionPlan.route === "entity-core-quant-complex-benchmark") {
         if (dispatchResult.status !== "completed"
@@ -9541,7 +9546,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       if (taskCapability === "general.first-party-experience-review"
         && dispatchResult.status === "waiting_for_input") {
@@ -9598,7 +9603,7 @@ export function EntityCoreChat() {
           taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
+        await persistRequired(working);
       }
       setStreamingText("");
 
