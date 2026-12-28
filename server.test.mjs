@@ -538,6 +538,7 @@ test('free web search route aborts upstream work when the browser disconnects', 
   let receivedSignal;
   let markUpstreamAborted;
   const upstreamAbort = new Promise((resolve) => { markUpstreamAborted = resolve; });
+  const telemetryEvents = [];
   const webSearch = {
     status: () => ({ status: 'test' }),
     search: (_query, options) => new Promise((_resolve, reject) => {
@@ -552,6 +553,7 @@ test('free web search route aborts upstream work when the browser disconnects', 
   const isolatedServer = createDarkFinmoServer({
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
     webSearch,
+    publicSearchTelemetry: (event) => telemetryEvents.push(event),
   });
   await new Promise((resolve, reject) => {
     isolatedServer.once('error', reject);
@@ -572,6 +574,10 @@ test('free web search route aborts upstream work when the browser disconnects', 
       new Promise((_, reject) => setTimeout(() => reject(new Error('server did not abort the upstream operation after client disconnect')), 1_000)),
     ]);
     assert.equal(receivedSignal.aborted, true, 'disconnecting the browser must abort the server search signal');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].outcome, 'client_disconnected');
+    assert.equal(telemetryEvents[0].responseStatus, null);
+    assert.equal(telemetryEvents[0].route, '/api/v1/research/search');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
@@ -683,6 +689,104 @@ test('HTTP disconnect cancels the real page-recovery DNS resolver before HTTPS',
     ]);
     assert.equal(cancelCalls, 1, 'the actual page service resolver must be cancelled exactly once');
     assert.equal(httpsCalls, 0, 'the pinned HTTPS fetch must not start after DNS cancellation');
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+  }
+});
+
+test('public search emits request telemetry without query text or source content', async () => {
+  const events = [];
+  const secretQuery = 'confidential-owner-search-needle-20261228';
+  const secretSnippet = 'private page excerpt must not enter telemetry';
+  const secretUrl = 'https://example.com/private-research-record';
+  const webSearch = {
+    status: () => ({ provider: 'test-search' }),
+    search: async (query) => {
+      if (query === 'trigger-known-search-failure') {
+        const error = new Error('Provider detail must not be logged.');
+        error.code = 'search_node_no_results';
+        error.statusCode = 503;
+        throw error;
+      }
+      if (query === 'trigger-internal-failure') {
+        throw new Error('Private internal exception detail must not be logged.');
+      }
+      return {
+        provider: 'Free public RSS search',
+        resultCount: 1,
+        searchSourceCount: 2,
+        searchAttemptCount: 3,
+        withheldLowRelevanceCount: 4,
+        cache: { hit: false, ageSeconds: 0 },
+        results: [{
+          title: 'Private result title',
+          url: secretUrl,
+          snippet: secretSnippet,
+        }],
+      };
+    },
+  };
+  const isolatedServer = createDarkFinmoServer({
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    webSearch,
+    publicSearchTelemetry: (event) => {
+      events.push(event);
+      throw new Error('Telemetry sink unavailable.');
+    },
+  });
+  await new Promise((resolve, reject) => {
+    isolatedServer.once('error', reject);
+    isolatedServer.listen(0, '127.0.0.1', resolve);
+  });
+  const address = isolatedServer.address();
+  const base = 'http://127.0.0.1:' + address.port;
+  try {
+    const success = await fetch(base + '/api/v1/research/search?q=' + encodeURIComponent(secretQuery));
+    assert.equal(success.status, 200);
+    const body = await success.json();
+    assert.equal(body.results[0].url, secretUrl);
+
+    const failure = await fetch(base + '/api/v1/research/search?q=trigger-known-search-failure');
+    assert.equal(failure.status, 503);
+    assert.equal((await failure.json()).error, 'search_node_no_results');
+
+    const internalFailure = await fetch(base + '/api/v1/research/search?q=trigger-internal-failure');
+    assert.equal(internalFailure.status, 500);
+    assert.equal((await internalFailure.json()).error, 'internal_error');
+
+    assert.equal(events.length, 3);
+    const [successEvent, failureEvent, internalFailureEvent] = events;
+    assert.equal(successEvent.event, 'public_search_request');
+    assert.equal(successEvent.method, 'GET');
+    assert.equal(successEvent.route, '/api/v1/research/search');
+    assert.equal(successEvent.outcome, 'success');
+    assert.equal(successEvent.responseStatus, 200);
+    assert.equal(successEvent.provider, 'Free public RSS search');
+    assert.equal(successEvent.resultCount, 1);
+    assert.equal(successEvent.searchSourceCount, 2);
+    assert.equal(successEvent.searchAttemptCount, 3);
+    assert.equal(successEvent.withheldLowRelevanceCount, 4);
+    assert.equal(successEvent.cacheHit, false);
+    assert.match(successEvent.requestId, /^[a-f0-9]{16}$/);
+    assert.equal(Number.isFinite(Date.parse(successEvent.occurredAt)), true);
+    assert.equal(Number.isSafeInteger(successEvent.durationMs), true);
+
+    assert.equal(failureEvent.outcome, 'search_node_no_results');
+    assert.equal(failureEvent.responseStatus, 503);
+    assert.equal(failureEvent.resultCount, null);
+    assert.equal(failureEvent.provider, null);
+
+    assert.equal(internalFailureEvent.outcome, 'internal_error');
+    assert.equal(internalFailureEvent.responseStatus, 500);
+    assert.equal(internalFailureEvent.resultCount, null);
+    assert.equal(internalFailureEvent.provider, null);
+
+    const serialized = JSON.stringify(events);
+    assert.equal(serialized.includes(secretQuery), false);
+    assert.equal(serialized.includes(secretSnippet), false);
+    assert.equal(serialized.includes(secretUrl), false);
+    assert.equal(serialized.includes('Provider detail must not be logged.'), false);
+    assert.equal(serialized.includes('Private internal exception detail must not be logged.'), false);
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }

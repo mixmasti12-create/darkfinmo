@@ -89,6 +89,12 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const publicSearchTelemetry = typeof options.publicSearchTelemetry === 'function'
+    ? options.publicSearchTelemetry
+    : (event) => console.info(JSON.stringify(event));
+  const emitPublicSearchTelemetry = (event) => {
+    try { publicSearchTelemetry(event); } catch { /* Telemetry must never break public research. */ }
+  };
   const researchPage = options.researchPage || createResearchPageService(options.researchPageOptions);
   const socialResearch = options.socialResearch || createSocialResearchService(options.socialResearchOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
@@ -1090,6 +1096,11 @@ export function createDarkFinmoServer(options = {}) {
         const query = requestUrl.searchParams.get('q') || '';
         const timeRange = requestUrl.searchParams.get('time_range') || '';
         const searchController = new AbortController();
+        const requestStartedAt = Date.now();
+        const requestId = randomBytes(8).toString('hex');
+        let outcome = 'internal_error';
+        let responseStatus = 500;
+        let result = null;
         const abortSearchIfDisconnected = () => {
           if (!res.writableEnded && !searchController.signal.aborted) {
             searchController.abort(new Error('Public search client disconnected.'));
@@ -1100,15 +1111,26 @@ export function createDarkFinmoServer(options = {}) {
         req.socket.once('close', abortSearchIfDisconnected);
         if (req.aborted || res.destroyed || req.socket.destroyed) abortSearchIfDisconnected();
         try {
-          const result = await webSearch.search(query, { timeRange, signal: searchController.signal });
+          result = await webSearch.search(query, { timeRange, signal: searchController.signal });
           if (!searchController.signal.aborted && !res.destroyed && !res.writableEnded) {
-            sendJson(res, 200, result);
+            responseStatus = 200;
+            outcome = 'success';
+            sendJson(res, responseStatus, result);
+          } else {
+            outcome = 'client_disconnected';
+            responseStatus = null;
           }
         } catch (error) {
-          if (searchController.signal.aborted) return;
+          if (searchController.signal.aborted) {
+            outcome = 'client_disconnected';
+            responseStatus = null;
+            return;
+          }
           const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
           if (error && known.has(error.code)) {
-            sendJson(res, Number(error.statusCode) || 503, {
+            responseStatus = Number(error.statusCode) || 503;
+            outcome = error.code;
+            sendJson(res, responseStatus, {
               error: error.code,
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
               apiKeyRequired: false,
@@ -1121,6 +1143,24 @@ export function createDarkFinmoServer(options = {}) {
           req.removeListener('aborted', abortSearchIfDisconnected);
           res.removeListener('close', abortSearchIfDisconnected);
           req.socket.removeListener('close', abortSearchIfDisconnected);
+          const resultCount = Array.isArray(result?.results) ? result.results.length : null;
+          emitPublicSearchTelemetry({
+            event: 'public_search_request',
+            requestId,
+            occurredAt: new Date().toISOString(),
+            method: 'GET',
+            route: '/api/v1/research/search',
+            outcome,
+            responseStatus,
+            durationMs: Math.max(0, Date.now() - requestStartedAt),
+            provider: typeof result?.provider === 'string' ? result.provider.slice(0, 80) : null,
+            resultCount: Number.isSafeInteger(resultCount) ? resultCount : null,
+            searchSourceCount: Number.isSafeInteger(result?.searchSourceCount) ? result.searchSourceCount : null,
+            searchAttemptCount: Number.isSafeInteger(result?.searchAttemptCount) ? result.searchAttemptCount : null,
+            withheldLowRelevanceCount: Number.isSafeInteger(result?.withheldLowRelevanceCount)
+              ? result.withheldLowRelevanceCount : null,
+            cacheHit: result?.cache?.hit === true,
+          });
         }
         return;
       }
