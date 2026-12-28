@@ -138,10 +138,11 @@ export function upsertEntityChatTaskResult(
     }
   }
   if (existingIndex >= 0) {
-    messages[existingIndex] = {
+    const [existing] = messages.splice(existingIndex, 1);
+    messages.push({
       ...message,
-      messageId: messages[existingIndex].messageId,
-    };
+      messageId: existing.messageId,
+    });
   } else {
     messages.push(message);
   }
