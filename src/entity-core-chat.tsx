@@ -37,7 +37,7 @@ import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } fro
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
-  upsertEntityChatTaskResult,
+  persistEntityChatTaskResult,
   type EntityChatConversation, type EntityChatMessage, type EntityChatSource,
 } from "./entity-chat-store";
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
@@ -3417,10 +3417,7 @@ export function EntityCoreChat() {
     setError("");
     let working: EntityChatConversation = existing;
     const persistTaskResult = async (message: EntityChatMessage): Promise<void> => {
-      working = upsertEntityChatTaskResult(working, message);
-      if (!await persist(working)) {
-        throw new Error("Entity Core prepared the result but could not confirm it in local conversation history. Task completion was withheld; keep this tab open and retry after browser storage recovers.");
-      }
+      working = await persistEntityChatTaskResult(working, message, persist);
     };
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
