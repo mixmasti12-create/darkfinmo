@@ -126,10 +126,10 @@ function snippetAfter(html, offset) {
 }
 function isExplicitNoResultsHtml(html) {
   const text = cleanText(html, 12_000);
-  return /\\bsorry!\\s*no results (?:were|are) found\\b/i.test(text)
-    || /\\bno results found(?:\\s+for\\b|[.!?]|$)/i.test(text)
-    || /\\byour search (?:did not|does not) match any documents\\b/i.test(text)
-    || /\\bno search results (?:were|are) found\\b/i.test(text);
+  return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
+    || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
+    || /\byour search (?:did not|does not) match any documents\b/i.test(text)
+    || /\bno search results (?:were|are) found\b/i.test(text);
 }
 function unparseableSearchHtmlError(html, sourceName) {
   return isExplicitNoResultsHtml(html)
@@ -161,7 +161,7 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   // Keep support for HTML search themes where the result link is not wrapped in h2/h3.
   if (results.length < MAX_RESULTS) {
     for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      if (!/(?:^|\\s)(?:result__a|result__title|result-title|result_title|result_header|result-link|result_link)(?:\\s|$)/i.test(readAnchorAttribute(match[1], "class"))) continue;
+      if (!/(?:^|\s)(?:result__a|result__title|result-title|result_title|result_header|result-link|result_link)(?:\s|$)/i.test(readAnchorAttribute(match[1], "class"))) continue;
       add(match[1], match[2], (match.index ?? 0) + match[0].length);
       if (results.length >= MAX_RESULTS) break;
     }
