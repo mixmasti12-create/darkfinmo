@@ -623,7 +623,10 @@ export function createFreeWebSearchService(options = {}) {
     const currentMs = now();
     const cached = cache.get(key);
     if (cached && currentMs - cached.cachedAt < cacheTtlMs) {
-      return { ...cached.value, cache: { hit: true, ageSeconds: Math.floor((currentMs - cached.cachedAt) / 1000) } };
+      return {
+        ...cloneSearchResult(cached.value),
+        cache: { hit: true, ageSeconds: Math.floor((currentMs - cached.cachedAt) / 1000) },
+      };
     }
     if (currentMs - windowStartedAt >= 60_000 || currentMs < windowStartedAt) {
       windowStartedAt = currentMs;
