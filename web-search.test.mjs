@@ -217,6 +217,33 @@ test("uses a five-minute cache to avoid repeating external searches", async () =
   assert.equal(next.results[0].retrievedAt, first.results[0].retrievedAt);
 });
 
+test("cached public search results are isolated from caller mutation", async () => {
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "cache-isolation-index", name: "Cache isolation index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Central bank policy update",
+        url: "https://regulator.example/policy",
+        snippet: "Official central bank notice.",
+      }],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not run after an adapter result."); },
+  });
+  const first = await service.search("central bank policy");
+  first.results[0].title = "Mutated by the caller";
+  first.results[0].searchProviderIds.push("caller-forgery");
+  first.searchSources[0].status = "forged";
+
+  const cached = await service.search("central bank policy");
+  assert.equal(cached.cache.hit, true);
+  assert.equal(cached.results[0].title, "Central bank policy update");
+  assert.deepEqual(cached.results[0].searchProviderIds, ["cache-isolation-index"]);
+  assert.equal(cached.searchSources[0].status, "ok");
+  assert.notEqual(cached.results, first.results);
+  assert.notEqual(cached.searchSources, first.searchSources);
+});
+
 test("falls back to DuckDuckGo's free HTML search page when community nodes are down", async () => {
   const requested = [];
   const service = createFreeWebSearchService({
