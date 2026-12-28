@@ -124,16 +124,28 @@ function snippetAfter(html, offset) {
   const match = tail.match(/<(?:a|div|p|span|td)\b[^>]*(?:class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["']|data-result=["']snippet["'])[^>]*>([\s\S]*?)<\/(?:a|div|p|span|td)>/i);
   return match ? cleanText(match[1], 700) : "";
 }
-function isExplicitNoResultsHtml(html) {
+function isExplicitNoResultsHtml(html, sourceName) {
+  if (typeof html !== "string") return false;
+  // DuckDuckGo's HTML endpoint has a dedicated empty-result marker. Do not
+  // infer an empty result from arbitrary page text or an anomaly/interstitial.
+  if (sourceName === "DuckDuckGo"
+    && /<(?:div|p|section)\b[^>]*\bclass\s*=\s*(?:"[^"]*\bno-results__message\b[^"]*"|'[^']*\bno-results__message\b[^']*')[^>]*>/i.test(html)) {
+    return true;
+  }
+
   const text = cleanText(html, 12_000);
+  const searxNoResultsAlert = html.match(
+    /<([a-z][a-z0-9:-]*)\b(?=[^>]*\bclass\s*=\s*(?:"[^"]*\bdialog-error\b[^"]*"|'[^']*\bdialog-error\b[^']*'))[^>]*>([\s\S]*?)<\/\1>/i,
+  );
+  const alertText = cleanText(searxNoResultsAlert?.[2] ?? "", 12_000);
   return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
     || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
-    || /\bwe\s+(?:didn['’]t|did not)\s+find\s+any\s+results\b/i.test(text)
+    || /\bwe\s+(?:didn['’]t|did not)\s+find\s+any\s+results\b/i.test(alertText)
     || /\byour search (?:did not|does not) match any documents\b/i.test(text)
     || /\bno search results (?:were|are) found\b/i.test(text);
 }
 function unparseableSearchHtmlError(html, sourceName) {
-  return isExplicitNoResultsHtml(html)
+  return isExplicitNoResultsHtml(html, sourceName)
     ? makeError("search_node_no_results", sourceName + " explicitly reported no results.")
     : makeError("search_node_unavailable", sourceName + " returned an unrecognized or unparseable HTML response.");
 }
