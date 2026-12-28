@@ -1033,10 +1033,7 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
-      await api("/models/register", "POST", {
-        modelName,
-        ...(sharedModelStatus.modelAttestation ? { attestation: sharedModelStatus.modelAttestation } : {}),
-      });
+      await api("/models/register", "POST", { modelName });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -1088,10 +1085,7 @@ export function MissionControl() {
         const registrationKey = modelId + ":" + (attestation?.modelDigest ?? "unattested");
         if (registeredModelRef.current !== registrationKey && registeringModelRef.current !== registrationKey) {
           registeringModelRef.current = registrationKey;
-          void api("/models/register", "POST", {
-            modelName: modelId,
-            ...(attestation ? { attestation } : {}),
-          })
+          void api("/models/register", "POST", { modelName: modelId })
             .then(() => {
               registeredModelRef.current = registrationKey;
               return refresh();

@@ -1,4 +1,4 @@
-export const BROWSER_MODEL_LOADER_ATTESTATION_VERSION: 1;
+export const BROWSER_MODEL_LOADER_ATTESTATION_VERSION: 2;
 export function rejectUnverifiedModelDigest(value: unknown): null;
 export interface BrowserModelVerifiedArtifactFile {
   path: string;
@@ -17,6 +17,8 @@ export interface BrowserModelLoaderAttestation {
   webLlmPackageVersion: "0.2.89";
   modelLibraryRepositoryRevision: string;
   modelLibrarySha256: string;
+  weightsContentVerified: boolean;
+  benchmarkEligible: boolean;
   files: BrowserModelVerifiedArtifactFile[];
   modelDigest: string;
   verifiedAt: string;
@@ -26,6 +28,7 @@ export function createBrowserModelLoaderAttestation(
   verifiedFiles: BrowserModelVerifiedArtifactFile[],
   verifiedAt?: string,
 ): Promise<BrowserModelLoaderAttestation>;
+export function isBrowserModelBenchmarkEligible(value: unknown): boolean;
 export function verifyBrowserModelLoaderAttestation(
   value: unknown,
   expectedModelId: string,

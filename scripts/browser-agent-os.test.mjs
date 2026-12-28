@@ -8,7 +8,12 @@ import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-autho
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
   rejectUnverifiedModelDigest,
+  isBrowserModelBenchmarkEligible,
 } from "../src/browser-agent-os/model-artifact-identity.mjs";
+import {
+  createModelRegistrationRequestBody,
+  requireCurrentModelRegistrationAttestation,
+} from "../src/browser-agent-os/model-registration-provenance.ts";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
   BROWSER_AGENT_TOOL_CONTRACTS,
@@ -26,6 +31,12 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 test("Browser Agent OS model registration rejects caller-supplied artifact digests until trusted identity attestation exists", async () => {
   assert.equal(rejectUnverifiedModelDigest(undefined), null);
   assert.equal(rejectUnverifiedModelDigest(null), null);
+  assert.equal(isBrowserModelBenchmarkEligible({
+    modelId: "SmolLM2-360M-Instruct-q4f16_1-MLC",
+    weightsContentVerified: true,
+    benchmarkEligible: true,
+    modelDigest: "sha256:" + "a".repeat(64),
+  }), false, "a caller cannot override the reviewed manifest's negative qualification flags");
   for (const value of [
     "sha256:" + "a".repeat(64),
     "sha256:" + "b".repeat(64),
@@ -39,11 +50,75 @@ test("Browser Agent OS model registration rejects caller-supplied artifact diges
       /caller-supplied model digest.*trusted loader/i,
     );
   }
-  const core = await read("src/browser-agent-os/core.ts");
+  const [core, client] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/client.ts"),
+  ]);
   assert.match(core, /rejectUnverifiedModelDigest\(input\.digest\)/);
+  assert.match(core, /requireCurrentModelRegistrationAttestation\(input, modelName\)/);
   assert.match(core, /verifyBrowserModelLoaderAttestation\(suppliedAttestation, modelName\)/);
-  assert.ok(core.includes("benchmarkEligible: Boolean(artifactAttestation),"));
-  assert.ok(core.includes("digest: artifactAttestation?.modelDigest ?? null,"));
+  assert.doesNotMatch(core, /existing\?\.artifactAttestation/);
+  assert.ok(core.includes("const benchmarkEligible = isBrowserModelBenchmarkEligible(artifactAttestation);"));
+  assert.ok(core.includes("digest: benchmarkEligible ? artifactAttestation?.modelDigest ?? null : null,"));
+  assert.doesNotMatch(core, /benchmarkEligible: Boolean\(artifactAttestation\)/);
+  assert.match(client, /createModelRegistrationRequestBody\(body, getBrowserModelKernelStatus\(\)\)/);
+});
+
+test("model registration replaces caller claims with only the active loaded-kernel attestation", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const activeAttestation = {
+    modelId: modelName,
+    modelDigest: "sha256:" + "a".repeat(64),
+  };
+  const callerForgery = {
+    modelId: modelName,
+    modelDigest: "sha256:" + "b".repeat(64),
+  };
+
+  assert.deepEqual(
+    createModelRegistrationRequestBody(
+      { modelName, attestation: callerForgery },
+      { loaded: true, loading: false, modelId: modelName, modelAttestation: activeAttestation },
+    ),
+    { modelName, attestation: activeAttestation },
+  );
+  assert.deepEqual(
+    createModelRegistrationRequestBody(
+      { modelName, attestation: callerForgery },
+      { loaded: false, loading: false, modelId: modelName, modelAttestation: activeAttestation },
+    ),
+    { modelName },
+  );
+  assert.deepEqual(
+    createModelRegistrationRequestBody(
+      { modelName, attestation: callerForgery },
+      { loaded: true, loading: true, modelId: modelName, modelAttestation: activeAttestation },
+    ),
+    { modelName },
+  );
+  const inactiveBody = createModelRegistrationRequestBody(
+    { modelName, attestation: callerForgery },
+    { loaded: false, loading: false, modelId: modelName, modelAttestation: activeAttestation },
+  );
+  assert.deepEqual(inactiveBody, { modelName });
+  assert.throws(
+    () => requireCurrentModelRegistrationAttestation(inactiveBody, modelName),
+    /current active-kernel attestation/i,
+  );
+  assert.throws(
+    () => requireCurrentModelRegistrationAttestation(
+      { modelName, attestation: { modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC" } },
+      modelName,
+    ),
+    /current active-kernel attestation/i,
+  );
+  assert.deepEqual(
+    requireCurrentModelRegistrationAttestation(
+      { modelName, attestation: activeAttestation },
+      modelName,
+    ),
+    activeAttestation,
+  );
 });
 
 test("Browser standard Quant benchmark persists same-runtime Risk receipts and v4 consumes only fresh exact receipts", async () => {
@@ -248,7 +323,7 @@ test("Agent Core and worker do not call network APIs, Node services or localhost
   }
   assert.match(worker, /new BrowserAgentOSCore\(\)/);
   assert.match(client, /new Worker\(new URL\("\.\/worker\.ts", import\.meta\.url\)/);
-  assert.match(client, /postMessage\(\{ id, path, method, body \}\)/);
+  assert.match(client, /postMessage\(\{ id, path, method, body: requestBody \}\)/);
 });
 
 test("Browser Agent OS records Commander-to-agent messages and separate agent memories", async () => {
@@ -304,7 +379,8 @@ test("Browser Model Centre persists one approved model and independent per-agent
   assert.match(core, /Register and load the shared browser model before assigning it to an agent/);
   assert.match(mission, /modelKernel\.load\(selectedModel\.modelId\)/);
   assert.match(mission, /BROWSER_MODEL_CATALOG/);
-  assert.ok(mission.includes("...(attestation ? { attestation } : {})"));
+  assert.doesNotMatch(mission, /\.\.\.\(attestation \? \{ attestation \} : \{\}\)/);
+  assert.match(mission, /api\("\/models\/register", "POST", \{ modelName \}\)/);
   assert.match(mission, /selfTest\.status !== "ready"/);
   assert.match(mission, /browserCompatibilityNote/);
   assert.match(mission, /recommendedBrowserModelId/);

@@ -11,7 +11,7 @@ import {
   evaluateQuantComplexBenchmarkCase,
   reviewQuantComplexBenchmarkArtifact,
 } from "./entity-core-quant-complex-finance-benchmark-suite.mjs";
-import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import { BROWSER_MODEL_LOADER_ATTESTATION_VERSION, verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
 export const ENTITY_CORE_QUANT_COMPLEX_RISK_CHECK_IDS = Object.freeze([
@@ -111,7 +111,7 @@ function validInvocation(row, expected) {
     && row.status === "succeeded"
     && row.modelId === expected.modelName
     && row.modelIdentityStatus === "verified"
-    && row.modelArtifactIdentity?.attestationVersion === 1
+    && row.modelArtifactIdentity?.attestationVersion === BROWSER_MODEL_LOADER_ATTESTATION_VERSION
     && row.modelArtifactIdentity?.modelDigest === expected.modelDigest
     && row.providerId === PROVIDER_ID
     && row.providerKind === PROVIDER_KIND
