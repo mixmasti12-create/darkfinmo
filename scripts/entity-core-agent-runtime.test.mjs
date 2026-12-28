@@ -3060,3 +3060,130 @@ test("GitHub and Render reports publish only after the exact fresh-provider Risk
     assert.ok(failedReview.reviewChecks.some((item) => item.checkId === "data_scout_manifest_matches_fresh_read" && item.status === "failed"));
   }
 });
+
+
+test("Risk Auditor interruption retains its started checkpoint and isolates a restarted execution run", async () => {
+  const durableCheckpoints = [];
+  let signalFirstHandlerEntered;
+  let resolveFirstHandler;
+  const firstHandlerEntered = new Promise((resolve) => {
+    signalFirstHandlerEntered = resolve;
+  });
+
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const findCheckpoint = ({ agentId, taskId, stepId, executionRunId }) =>
+    [...durableCheckpoints].reverse().find((checkpoint) =>
+      checkpoint.agentId === agentId
+      && checkpoint.taskId === taskId
+      && checkpoint.stepId === stepId
+      && checkpoint.executionRunId === executionRunId) ?? null;
+
+  const first = makeRuntime({
+    handlers: {
+      "risk-auditor": async ({ task, step, resumeCheckpoint }) => {
+        signalFirstHandlerEntered({ task, step, resumeCheckpoint });
+        return new Promise((resolve) => {
+          resolveFirstHandler = resolve;
+        });
+      },
+    },
+    checkpoints: {
+      load: async (input) => {
+        const checkpoint = findCheckpoint(input);
+        return checkpoint ? clone(checkpoint.state) : null;
+      },
+      save: async (checkpoint) => {
+        durableCheckpoints.push(clone(checkpoint));
+      },
+    },
+  });
+
+  const firstRequest = invocation("risk-auditor", "entity-core-agent:risk-auditor");
+  firstRequest.task.taskId = "task-risk-interruption";
+  firstRequest.task.traceId = "trace-risk-interruption";
+  firstRequest.task.executionRunId = "run-risk-interruption-1";
+  firstRequest.task.capabilityId = "finance-news.direct-research";
+  firstRequest.step.stepId = "audit-finance-evidence";
+  firstRequest.step.instruction = "Independently review the completed Data Scout evidence.";
+  firstRequest.step.expectedOutcome = "A persisted Risk Auditor provenance verification.";
+  firstRequest.context.entityCoreCanonicalAccountId = "11111111-1111-4111-8111-111111111111";
+
+  // Deliberately leave the handler pending to model abrupt loss while the
+  // independent review is active. The checkpoint must already be durable.
+  const abandonedExecution = first.runtime.getExecutors()["entity-core-agent:risk-auditor"](firstRequest);
+  const entered = await firstHandlerEntered;
+  assert.equal(entered.task.executionRunId, "run-risk-interruption-1");
+  assert.equal(entered.step.stepId, "audit-finance-evidence");
+  assert.equal(entered.resumeCheckpoint, null);
+  assert.equal(typeof resolveFirstHandler, "function");
+
+  const interruptedCheckpoint = findCheckpoint({
+    agentId: "risk-auditor",
+    taskId: "task-risk-interruption",
+    stepId: "audit-finance-evidence",
+    executionRunId: "run-risk-interruption-1",
+  });
+  assert.ok(interruptedCheckpoint, "The Risk Auditor checkpoint must be persisted before its handler begins.");
+  assert.equal(interruptedCheckpoint.phase, "started");
+  assert.equal(interruptedCheckpoint.state.attempt, 1);
+  assert.equal(interruptedCheckpoint.state.executorId, "entity-core-agent:risk-auditor");
+  assert.equal(durableCheckpoints.filter((item) =>
+    item.agentId === "risk-auditor" && item.taskId === "task-risk-interruption"
+      && item.stepId === "audit-finance-evidence"
+      && item.executionRunId === "run-risk-interruption-1").length, 1,
+  "An active reviewer must have one durable started checkpoint and no premature completion.");
+
+  // Snapshot only durable state, then construct a fresh runtime as a process
+  // restart would. A different execution run must not inherit the old run's
+  // checkpoint data merely because task/trace/step identities match.
+  const restartedCheckpointStore = clone(durableCheckpoints);
+  let restartedResumeCheckpoint = "not-loaded";
+  const restartedWrites = [];
+  const restarted = makeRuntime({
+    handlers: {
+      "risk-auditor": async ({ task, step, resumeCheckpoint }) => {
+        restartedResumeCheckpoint = resumeCheckpoint;
+        assert.equal(task.executionRunId, "run-risk-interruption-2");
+        assert.equal(step.stepId, "audit-finance-evidence");
+        return {
+          summary: "Risk Auditor completed one fresh review after restart.",
+          evidenceRefs: ["source-memory-01"],
+        };
+      },
+    },
+    checkpoints: {
+      load: async (input) => {
+        const checkpoint = [...restartedCheckpointStore].reverse().find((item) =>
+          item.agentId === input.agentId
+          && item.taskId === input.taskId
+          && item.stepId === input.stepId
+          && item.executionRunId === input.executionRunId) ?? null;
+        return checkpoint ? clone(checkpoint.state) : null;
+      },
+      save: async (checkpoint) => {
+        restartedWrites.push(clone(checkpoint));
+      },
+    },
+  });
+
+  const restartedRequest = clone(firstRequest);
+  restartedRequest.task.executionRunId = "run-risk-interruption-2";
+  restartedRequest.step.attempt = 2;
+  const result = await restarted.runtime.getExecutors()["entity-core-agent:risk-auditor"](restartedRequest);
+
+  assert.equal(restartedResumeCheckpoint, null,
+    "A restarted run must not consume a stale checkpoint from the previous execution run.");
+  assert.equal(result.summary, "Risk Auditor completed one fresh review after restart.");
+  assert.deepEqual(restartedWrites.map((item) => item.phase), ["started", "completed"]);
+  assert.ok(restartedWrites.every((item) => item.executionRunId === "run-risk-interruption-2"));
+  assert.equal(restartedWrites[0].state.attempt, 2,
+    "The retried Risk Auditor step must retain the orchestrator's incremented attempt number.");
+  assert.equal(interruptedCheckpoint.phase, "started",
+    "The abandoned execution's persisted checkpoint remains an interrupted audit record.");
+  assert.equal(interruptedCheckpoint.executionRunId, "run-risk-interruption-1");
+
+  // Keep the deliberately abandoned execution explicit: its handler is never
+  // released and therefore cannot write a completed checkpoint after the
+  // simulated restart snapshot has been taken.
+  assert.ok(abandonedExecution instanceof Promise);
+});
