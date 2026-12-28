@@ -768,7 +768,8 @@ export function createFreeWebSearchService(options = {}) {
         const sourceName = "Google News RSS (news-only fallback)";
         recordHealth("google-news-rss", results.length ? "ok" : "no_results", results.length, fallbackAttemptAt);
         searchSources.push({
-          id: "google-news-rss", name: sourceName, type: "public_news_rss", status: "ok", resultCount: results.length,
+          id: "google-news-rss", name: sourceName, type: "public_news_rss",
+          status: results.length ? "ok" : "no_results", resultCount: results.length,
         });
         for (const raw of results) {
           const safeUrl = safeHttpUrl(raw.url);

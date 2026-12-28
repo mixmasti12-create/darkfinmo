@@ -700,6 +700,8 @@ test('public search emits request telemetry without query text or source content
   const secretQuery = 'confidential-owner-search-needle-20261228';
   const secretSnippet = 'private page excerpt must not enter telemetry';
   const secretUrl = 'https://example.com/private-research-record';
+  const secretSourceName = 'private provider display name must not enter telemetry';
+  const secretSourceSnippet = 'private provider snippet must not enter telemetry';
   const webSearch = {
     status: () => ({ provider: 'test-search' }),
     search: async (query) => {
@@ -718,6 +720,19 @@ test('public search emits request telemetry without query text or source content
         searchSourceCount: 2,
         searchAttemptCount: 3,
         withheldLowRelevanceCount: 4,
+        searchSources: [
+          {
+            id: 'searxng-alpha-example-test',
+            name: secretSourceName,
+            status: 'unavailable',
+            resultCount: 0,
+            url: secretUrl,
+            snippet: secretSourceSnippet,
+          },
+          { id: 'duckduckgo-html', name: 'DuckDuckGo HTML', status: 'ok', resultCount: 1 },
+          { id: 'unsafe<script>', name: secretSourceName, status: 'ok', resultCount: 1 },
+          { id: 'searxng-invalid-count', status: 'ok', resultCount: 999 },
+        ],
         cache: { hit: false, ageSeconds: 0 },
         results: [{
           title: 'Private result title',
@@ -767,6 +782,10 @@ test('public search emits request telemetry without query text or source content
     assert.equal(successEvent.searchSourceCount, 2);
     assert.equal(successEvent.searchAttemptCount, 3);
     assert.equal(successEvent.withheldLowRelevanceCount, 4);
+    assert.deepEqual(successEvent.sourceOutcomes, [
+      { id: 'searxng-alpha-example-test', status: 'unavailable', resultCount: 0 },
+      { id: 'duckduckgo-html', status: 'ok', resultCount: 1 },
+    ], 'only sanitized adapter IDs, outcome enums and bounded counts may enter request telemetry');
     assert.equal(successEvent.cacheHit, false);
     assert.match(successEvent.requestId, /^[a-f0-9]{16}$/);
     assert.equal(Number.isFinite(Date.parse(successEvent.occurredAt)), true);
@@ -784,8 +803,12 @@ test('public search emits request telemetry without query text or source content
 
     const serialized = JSON.stringify(events);
     assert.equal(serialized.includes(secretQuery), false);
+    assert.equal(serialized.includes('Private result title'), false);
     assert.equal(serialized.includes(secretSnippet), false);
     assert.equal(serialized.includes(secretUrl), false);
+    assert.equal(serialized.includes(secretSourceName), false);
+    assert.equal(serialized.includes(secretSourceSnippet), false);
+    assert.equal(serialized.includes('unsafe<script>'), false);
     assert.equal(serialized.includes('Provider detail must not be logged.'), false);
     assert.equal(serialized.includes('Private internal exception detail must not be logged.'), false);
   } finally {
