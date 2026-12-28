@@ -5,7 +5,7 @@ const DEFAULT_INSTANCES = Object.freeze([
   "https://priv.au",
   "https://searx.be",
   "https://searx.tiekoetter.com",
-  "https://search.sapti.me"
+  "https://baresearch.org"
 ]);
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 3_500;
@@ -168,6 +168,33 @@ function normalizeTimeRange(raw) {
     throw makeError("invalid_time_range", "Time range must be any date, past day, past month, or past year.", 400);
   }
   return raw;
+}
+function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
+  if (!timeRange) {
+    return { results, outOfRangeCount: 0, unverifiedCount: 0 };
+  }
+  const rangeDays = { day: 1, month: 30, year: 365 }[timeRange];
+  const cutoffMs = nowMs - rangeDays * 24 * 60 * 60 * 1000;
+  const filtered = [];
+  let outOfRangeCount = 0;
+  let unverifiedCount = 0;
+
+  for (const result of results) {
+    const publication = normalizePublishedDate(result?.publishedDate);
+    if (publication.publicationDateStatus !== "available" || !publication.publishedDate) {
+      unverifiedCount += 1;
+      filtered.push({ ...result, timeRangeStatus: "publication_date_unverified" });
+      continue;
+    }
+    const publishedAt = Date.parse(publication.publishedDate);
+    if (!Number.isFinite(publishedAt) || publishedAt < cutoffMs || publishedAt > nowMs) {
+      outOfRangeCount += 1;
+      continue;
+    }
+    filtered.push({ ...result, timeRangeStatus: "within_requested_range" });
+  }
+
+  return { results: filtered, outOfRangeCount, unverifiedCount };
 }
 async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   const htmlUrl = new URL("/search", base);
@@ -749,10 +776,15 @@ export function createFreeWebSearchService(options = {}) {
     }
 
     throwIfSearchAborted(requestSignal);
+    const dateFilteredResults = filterResultsToRequestedTimeRange(
+      [...mergedByUrl.values()],
+      timeRange,
+      now(),
+    );
     const successfulSources = searchSources.filter((item) => item.status === "ok");
     const searchNode = successfulSources.map((item) => item.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
-    const rankedResults = [...mergedByUrl.values()]
+    const rankedResults = dateFilteredResults.results
       .map((result, index) => ({
         result,
         index,
@@ -778,10 +810,20 @@ export function createFreeWebSearchService(options = {}) {
         : "No public result met the relevance threshold; all " + withheldLowRelevanceCount
           + " low-relevance result(s) were withheld. No search lead was passed to Entity Core. Try a more specific query or different wording."
       : null;
+    const dateRangeWarning = [
+      dateFilteredResults.outOfRangeCount > 0
+        ? dateFilteredResults.outOfRangeCount + " public search result(s) were withheld because their publication dates were outside the requested " + timeRange + " window."
+        : null,
+      dateFilteredResults.unverifiedCount > 0
+        ? dateFilteredResults.unverifiedCount + " result(s) had no trustworthy publication date and remain visible as unverified leads; they cannot be confirmed to fall inside the requested time range."
+        : null,
+    ].filter(Boolean).join(" ");
     const sourceWarning = newsOnlyFallback
       ? timestampedResults.length > 0
         ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
-        : "No usable general web pages or news-only Google News RSS stories were returned. Try a more specific query or use a direct search engine."
+        : dateFilteredResults.outOfRangeCount > 0
+          ? "Google News RSS returned stories, but all dated stories fell outside the requested time range; none were passed to Entity Core."
+          : "No usable general web pages or news-only Google News RSS stories were returned. Try a more specific query or use a direct search engine."
       : successfulSources.length < 2
         ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
         : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.";
@@ -791,18 +833,18 @@ export function createFreeWebSearchService(options = {}) {
       generatedAt: retrievedAt, retrievedAt,
       timeRange: timeRange || null,
       timeRangeFiltering: timeRange
-        ? newsOnlyFallback
-          ? "Google News RSS query included a requested time operator; verify each item's publication date."
-          : "Requested from each available public search engine; actual filtering depends on enabled engines. Check each result's publication date."
+        ? "Known publication dates were checked against the requested " + timeRange + " window; older and future results were excluded. Undated or invalid publication dates remain flagged as unverified."
         : "No time-range filter requested.",
       newsOnlyFallback, searchSources,
       searchSourceCount: successfulSources.length,
       searchAttemptCount: adapters.length,
       resultCount: timestampedResults.length,
       withheldLowRelevanceCount,
+      withheldOutOfRangeDateCount: dateFilteredResults.outOfRangeCount,
+      unverifiedPublicationDateCount: dateFilteredResults.unverifiedCount,
       results: timestampedResults,
       apiKeyRequired: false,
-      warning: [relevanceWarning, sourceWarning].filter(Boolean).join(" "),
+      warning: [relevanceWarning, dateRangeWarning, sourceWarning].filter(Boolean).join(" "),
       cache: { hit: false, ageSeconds: 0 },
     };
     throwIfSearchAborted(requestSignal);

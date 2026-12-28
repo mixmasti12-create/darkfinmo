@@ -116,9 +116,64 @@ test("passes a validated time range to public metasearch and returns the request
   const metasearchUrl = requestedUrls.find(url => url.startsWith("https://search.example.test/"));
   assert.equal(new URL(metasearchUrl).searchParams.get("time_range"), "day");
   assert.equal(result.timeRange, "day");
-  assert.match(result.timeRangeFiltering, /depends on enabled engines/);
+  assert.match(result.timeRangeFiltering, /known publication dates were checked against the requested day window/i);
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
 });
+test("excludes known out-of-range publication dates and flags undated leads as unverified", async () => {
+  const now = Date.parse("2026-12-28T12:00:00.000Z");
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "dated-public-index",
+      name: "Dated public index",
+      type: "public_metasearch_node",
+      accessMode: "anonymous_public_http",
+      requiresApiKey: false,
+      run: async () => [
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/current-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-12-10",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/stale-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-10-27",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/future-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: "2026-12-29",
+        },
+        {
+          title: "RBI repo rate policy update",
+          url: "https://news.example.test/undated-rbi-policy",
+          snippet: "Reserve Bank of India repo rate policy statement.",
+          publishedDate: null,
+        },
+      ],
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback must not run when an adapter returns leads"); },
+    now: () => now,
+  });
+
+  const result = await service.search("RBI repo rate policy", { timeRange: "month" });
+
+  assert.deepEqual(result.results.map((item) => item.url), [
+    "https://news.example.test/current-rbi-policy",
+    "https://news.example.test/undated-rbi-policy",
+  ]);
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.results[1].timeRangeStatus, "publication_date_unverified");
+  assert.equal(result.withheldOutOfRangeDateCount, 2);
+  assert.equal(result.unverifiedPublicationDateCount, 1);
+  assert.match(result.timeRangeFiltering, /older and future results were excluded/i);
+  assert.match(result.warning, /2 public search result\(s\) were withheld/i);
+  assert.match(result.warning, /1 result\(s\) had no trustworthy publication date/i);
+});
+
 test("rejects unsupported time ranges rather than silently ignoring them", async () => {
   let calls = 0;
   const service = createFreeWebSearchService({
@@ -338,6 +393,51 @@ test("falls back to Google News RSS after all public HTML search pages fail", as
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
   assert.match(result.warning, /News-only fallback/);
 });
+test("Google News RSS fallback excludes stories outside the requested publication window", async () => {
+  const now = Date.parse("2026-12-28T12:00:00.000Z");
+  const rss = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel>'
+    + '<item><title>RBI repo rate policy statement - Current Finance</title>'
+    + '<link>https://news.google.com/rss/articles/current-rbi-policy</link>'
+    + '<pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>Reserve Bank of India repo rate policy update.</description>'
+    + '<source url="https://current.example.test/">Current Finance</source></item>'
+    + '<item><title>RBI repo rate policy statement - Stale Finance</title>'
+    + '<link>https://news.google.com/rss/articles/stale-rbi-policy</link>'
+    + '<pubDate>Tue, 27 Oct 2026 07:00:00 GMT</pubDate>'
+    + '<description>Reserve Bank of India repo rate policy update.</description>'
+    + '<source url="https://stale.example.test/">Stale Finance</source></item>'
+    + '</channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "offline.example.test" || url.hostname === "html.duckduckgo.com") {
+        throw new Error("HTML search source unavailable");
+      }
+      if (url.hostname === "news.google.com") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/rss+xml; charset=utf-8" },
+          text: async () => rss,
+        };
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+    now: () => now,
+  });
+
+  const result = await service.search("RBI repo rate policy", { timeRange: "month" });
+
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/current-rbi-policy");
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.withheldOutOfRangeDateCount, 1);
+  assert.match(result.warning, /1 public search result\(s\) were withheld because their publication dates were outside the requested month window/i);
+});
+
 test("reports an empty news-only fallback when no usable web pages or RSS stories exist", async () => {
   const service = createFreeWebSearchService({
     instances: ["https://offline.example.test"],
@@ -360,6 +460,18 @@ test("reports an empty news-only fallback when no usable web pages or RSS storie
   assert.equal(result.resultCount, 0);
   assert.deepEqual(result.results, []);
   assert.match(result.warning, /no usable general web pages or news-only Google News RSS stories/i);
+});
+
+test("default anonymous metasearch pool includes the independently healthy BareSearch instance", () => {
+  const service = createFreeWebSearchService({ fetchImpl: async () => { throw new Error("no network calls during configuration inspection"); } });
+  const status = service.status();
+  const bareSearch = status.sourceRegistry.find((item) => item.id === "searxng-baresearch-org");
+  assert.equal(status.metasearchNodesConfigured, 5);
+  assert.equal(bareSearch?.name, "baresearch.org (SearXNG HTML)");
+  assert.equal(bareSearch?.type, "public_metasearch_node");
+  assert.equal(bareSearch?.accessMode, "anonymous_public_http");
+  assert.equal(bareSearch?.requiresApiKey, false);
+  assert.equal(status.sourceRegistry.some((item) => item.id === "searxng-search-sapti-me"), false);
 });
 
 test("advertises the public RSS fallback and its news-only limitation", () => {
