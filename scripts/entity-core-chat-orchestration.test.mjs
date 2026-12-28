@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
-import { upsertEntityChatTaskResult } from "../src/entity-chat-store.ts";
+import { persistEntityChatTaskResult, upsertEntityChatTaskResult } from "../src/entity-chat-store.ts";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -1427,6 +1427,83 @@ test("chat task-result upsert is idempotent across publisher retries", () => {
   assert.equal(retriedWrite.messages[2].content, "Updated retrieval-only report.");
   assert.equal(conversation.messages[1].content, "Research is still running.",
     "upserting must not mutate the caller's conversation snapshot");
+});
+
+test("failed local task-result persistence does not adopt an unsaved answer", async () => {
+  const conversation = {
+    conversationId: "chat-result-save-failure",
+    title: "Research",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    updatedAt: "2026-12-28T00:00:00.000Z",
+    messages: [{
+      messageId: "user-1",
+      role: "user",
+      content: "Research the requested topic.",
+      createdAt: "2026-12-28T00:00:01.000Z",
+    }],
+  };
+  const result = {
+    messageId: "answer-1",
+    role: "assistant",
+    content: "A report that has not yet been saved.",
+    createdAt: "2026-12-28T00:00:02.000Z",
+    taskId: "task-save-failure",
+    taskStatus: "completed",
+    status: "complete",
+  };
+  let attemptedSnapshot;
+  await assert.rejects(
+    () => persistEntityChatTaskResult(conversation, result, async (next) => {
+      attemptedSnapshot = next;
+      return false;
+    }),
+    /not confirmed in local conversation history/,
+  );
+  assert.equal(attemptedSnapshot.messages.length, 2,
+    "the save callback must receive the candidate answer for persistence");
+  assert.equal(attemptedSnapshot.messages[1].taskId, "task-save-failure");
+  assert.equal(conversation.messages.length, 1,
+    "a rejected save must not mutate the caller's working conversation");
+  assert.equal(conversation.messages.some((message) => message.taskId === "task-save-failure"), false,
+    "failure handling must not retain an unsaved success message");
+
+  await assert.rejects(
+    () => persistEntityChatTaskResult(conversation, result, async () => {
+      throw new Error("IndexedDB quota unavailable");
+    }),
+    /IndexedDB quota unavailable/,
+  );
+  assert.equal(conversation.messages.length, 1,
+    "a thrown IndexedDB error must also leave the original transcript unchanged");
+});
+
+test("successful local task-result persistence returns the adopted snapshot", async () => {
+  const conversation = {
+    conversationId: "chat-result-save-success",
+    title: "Research",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    updatedAt: "2026-12-28T00:00:00.000Z",
+    messages: [],
+  };
+  const result = {
+    messageId: "answer-1",
+    role: "assistant",
+    content: "A durably saved report.",
+    createdAt: "2026-12-28T00:00:02.000Z",
+    taskId: "task-save-success",
+    taskStatus: "completed",
+    status: "complete",
+  };
+  let savedSnapshot = null;
+  const adopted = await persistEntityChatTaskResult(conversation, result, async (next) => {
+    savedSnapshot = next;
+    return true;
+  });
+  assert.equal(adopted, savedSnapshot);
+  assert.equal(adopted.messages.length, 1);
+  assert.equal(adopted.messages[0].taskId, "task-save-success");
+  assert.equal(conversation.messages.length, 0,
+    "the save helper must not mutate the original snapshot before returning the adopted one");
 });
 
 test("chat task-result upsert rejects non-assistant or unbound messages", () => {
