@@ -551,6 +551,101 @@ test("aborting a public search request aborts upstream HTTP fetches and skips th
 });
 
 
+test("identical concurrent searches share one provider fan-out and isolate caller cancellation", async () => {
+  let calls = 0;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let releaseSearch;
+  let upstreamSignal;
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "shared-public-index", name: "Shared public index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: ({ signal }) => {
+        calls += 1;
+        upstreamSignal = signal;
+        markStarted();
+        return new Promise((resolve, reject) => {
+          releaseSearch = resolve;
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback should not run when a shared adapter returns a result."); },
+  });
+  const firstController = new AbortController();
+  const secondController = new AbortController();
+  const first = service.search("central bank policy update", { signal: firstController.signal });
+  await started;
+  const second = service.search("  CENTRAL BANK   POLICY UPDATE  ", { signal: secondController.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(calls, 1, "case and whitespace-normalized equivalent queries must share the same provider fan-out");
+  firstController.abort(new Error("First client disconnected."));
+  await assert.rejects(first, /First client disconnected/);
+  assert.equal(upstreamSignal.aborted, false,
+    "one disconnected caller must not cancel a search still needed by another caller");
+
+  releaseSearch([{
+    title: "Central bank policy update",
+    url: "https://regulator.example/policy-update",
+    snippet: "Official policy announcement.",
+  }]);
+  const result = await second;
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://regulator.example/policy-update");
+  assert.equal(upstreamSignal.aborted, false);
+  assert.equal(calls, 1);
+
+  const cached = await service.search("central bank policy update");
+  assert.equal(cached.cache.hit, true);
+  assert.equal(calls, 1, "the completed result must still populate the ordinary search cache");
+  assert.notEqual(cached.results, result.results,
+    "coalesced subscribers must receive independent result containers");
+});
+
+test("a shared public search aborts upstream only after its final subscriber disconnects", async () => {
+  let calls = 0;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let upstreamSignal;
+  let abortCount = 0;
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "shared-abort-index", name: "Shared abort index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: ({ signal }) => {
+        calls += 1;
+        upstreamSignal = signal;
+        markStarted();
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            abortCount += 1;
+            reject(signal.reason);
+          }, { once: true });
+        });
+      },
+    }],
+    fetchImpl: async () => { throw new Error("RSS fallback must not start after every subscriber disconnects."); },
+  });
+  const firstController = new AbortController();
+  const secondController = new AbortController();
+  const first = service.search("public research cancellation test", { signal: firstController.signal });
+  await started;
+  const second = service.search("public research cancellation test", { signal: secondController.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  firstController.abort(new Error("First subscriber left."));
+  await assert.rejects(first, /First subscriber left/);
+  assert.equal(upstreamSignal.aborted, false);
+  secondController.abort(new Error("Last subscriber left."));
+  await assert.rejects(second, /Last subscriber left/);
+  assert.equal(upstreamSignal.aborted, true,
+    "the shared upstream signal must abort after the final subscriber leaves");
+  assert.equal(abortCount, 1);
+  assert.equal(calls, 1);
+});
+
 test("DuckDuckGo HTML fallback enforces the upstream response cap before reading oversized bodies", async () => {
   let duckDuckGoBodyRead = false;
   let duckDuckGoBodyCancelled = false;
