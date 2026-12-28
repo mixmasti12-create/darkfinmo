@@ -1366,6 +1366,26 @@ test("public research bounds search requests and carries Data Scout synthesis in
 });
 
 
+test("chat execution refuses to continue when the originating transcript checkpoint is not saved", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const submitStart = chat.indexOf("const submit = useCallback(");
+  const outerCatch = chat.indexOf('    } catch (caught) {\n      const message = caught instanceof Error ? caught.message : "The assistant request failed.";', submitStart);
+  assert.ok(submitStart >= 0 && outerCatch > submitStart,
+    "the chat submit pipeline must have an explicit outer failure boundary");
+  const submitBeforeFailure = chat.slice(submitStart, outerCatch);
+  assert.match(submitBeforeFailure, /const persistRequired = async \(next: EntityChatConversation\): Promise<void>/);
+  assert.match(submitBeforeFailure, /if \(!await persist\(next\)\) \{[\s\S]*?throw new Error/);
+  assert.doesNotMatch(submitBeforeFailure, /await persist\(working\)/,
+    "every user-message and intermediate transcript checkpoint before the failure handler must be checked");
+  const userMessageAppend = submitBeforeFailure.indexOf("messages: [...existing.messages, userMessage].slice(-200)");
+  const firstRequiredSave = submitBeforeFailure.indexOf("await persistRequired(working)", userMessageAppend);
+  const clearDraft = submitBeforeFailure.indexOf("setDraft(\"\")", userMessageAppend);
+  assert.ok(userMessageAppend >= 0 && firstRequiredSave > userMessageAppend && clearDraft > firstRequiredSave,
+    "the original user request must be durably saved before the composer is cleared or execution starts");
+  assert.equal((chat.slice(outerCatch).match(/await persist\(working\)/g) ?? []).length, 1,
+    "only the best-effort failure notice may ignore a local-save failure");
+});
+
 test("chat task-result upsert is idempotent across publisher retries", () => {
   const conversation = {
     conversationId: "chat-result-upsert",
