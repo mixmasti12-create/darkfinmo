@@ -1,6 +1,6 @@
 # DarkFinMo verified live state — 28 December 2026
 
-**Latest verification refresh: 28 December 2026, after 19:35 IST (14:05 UTC).** This section supersedes the 13:58 UTC and 12:35 UTC snapshots below. It records only the latest source evidence available in this continuation. Re-query GitHub and Render before any subsequent merge, deployment, migration or commissioning decision.
+**Latest verification refresh: 28 December 2026, 19:48 IST (14:18 UTC).** This section supersedes the 13:58 UTC and 12:35 UTC snapshots below. It records only the latest source evidence available in this continuation. Re-query GitHub and Render before any subsequent merge, deployment, migration or commissioning decision.
 
 ## Current GitHub main and production release
 
