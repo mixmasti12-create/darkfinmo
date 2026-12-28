@@ -1,3 +1,5 @@
+> **Current source of truth — 28 December 2026:** [Verified live-state record](./CURRENT_LIVE_STATE_2026-12-28.md) governs current GitHub main, Render production, open PRs, exact-head validation, and scheduler/Risk commissioning boundaries. [Integrated P0–P12 Master Execution Plan](./DARKFINMO_MASTER_EXECUTION_PLAN_2026-12-28.md) governs current strategic sequencing; finish and accept P0–P10 before P11/P12. Historical records below are retained, not deleted. Work-unit descriptions and acceptance boundaries remain useful; historical completion/PR/deployment states below are not current status without revalidation.
+
 ## Verified continuation update — 22 December 2026 (latest live state; supersedes older snapshots)
 
 
