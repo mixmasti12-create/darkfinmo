@@ -1533,6 +1533,12 @@ test("chat result publication requires a confirmed local save before recording t
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /const persist = useCallback\(async \(next: EntityChatConversation\): Promise<boolean>/);
   assert.match(chat, /await saveEntityChatConversation\(normalized\);[\s\S]*?return false;/);
+  const persistStart = chat.indexOf("const persist = useCallback(async (next: EntityChatConversation): Promise<boolean>");
+  const persistEnd = chat.indexOf("\n  }, [setCurrent]);", persistStart);
+  const persistBody = chat.slice(persistStart, persistEnd);
+  assert.ok(persistBody.indexOf("await saveEntityChatConversation(normalized)")
+    < persistBody.indexOf("setCurrent(normalized)"),
+  "the active transcript must not expose a result until IndexedDB confirms the write");
   assert.match(chat, /const persistTaskResult = async \(message: EntityChatMessage\): Promise<void>/);
   assert.match(chat, /if \(!await persist\(working\)\)/);
   const publishStart = chat.indexOf("const executePublicResearchPublishCapability = async");
