@@ -13,6 +13,14 @@ function jsonResponse(payload) {
   ).join("");
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
+function textResponse(body, contentType = "text/html; charset=utf-8") {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
+    text: async () => body,
+  };
+}
 function bodyReadFailureResponse(contentType) {
   return {
     ok: true,
@@ -328,7 +336,7 @@ test("falls back to DuckDuckGo's free HTML search page when community nodes are 
   assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
   assert.ok(requested.every((url) => !url.includes("format=json")));
 });
-test("queries Brave's free HTML results and parses current title markup with a requested date filter", async () => {
+test("queries Brave's free HTML results and binds each nested title and snippet to its own result", async () => {
   const requestedUrls = [];
   const html = '<html><body><main>'
     + '<div data-type="web">'
@@ -346,14 +354,7 @@ test("queries Brave's free HTML results and parses current title markup with a r
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
       requestedUrls.push(url);
-      if (url.hostname === "search.brave.com") {
-        return {
-          ok: true,
-          status: 200,
-          headers: { get: () => "text/html; charset=utf-8" },
-          text: async () => html,
-        };
-      }
+      if (url.hostname === "search.brave.com") return textResponse(html);
       if (url.hostname === "html.duckduckgo.com") throw new Error("DuckDuckGo is unavailable for this fixture.");
       if (url.hostname === "news.google.com") throw new Error("The news-only fallback must not run after Brave returns results.");
       throw new Error("Unexpected search host: " + url.hostname);
@@ -369,10 +370,15 @@ test("queries Brave's free HTML results and parses current title markup with a r
   assert.equal(braveUrl.searchParams.get("source"), "web");
   assert.equal(braveUrl.searchParams.get("tf"), "pm");
   assert.equal(result.resultCount, 2);
-  const rbiResult = result.results.find((item) => item.url === "https://www.rbi.org.in/");
-  assert.ok(rbiResult, "the official RBI result should be present regardless of relevance ordering");
-  assert.equal(rbiResult.title, "Official Reserve Bank of India policy repo rate");
-  assert.equal(rbiResult.timeRangeStatus, "publication_date_unverified");
+  const official = result.results.find((item) => item.url === "https://www.rbi.org.in/");
+  const publication = result.results.find((item) => item.url === "https://economictimes.indiatimes.com/economy/policy/rbi-policy");
+  assert.ok(official, "the official RBI result should be present regardless of relevance ordering");
+  assert.ok(publication, "the second Brave result should remain independently addressable");
+  assert.equal(official.title, "Official Reserve Bank of India policy repo rate");
+  assert.equal(official.snippet, "Official website of Reserve Bank of India. Policy Repo Rate and monetary policy information.");
+  assert.equal(official.timeRangeStatus, "publication_date_unverified");
+  assert.equal(publication.title, "RBI repo rate policy statement");
+  assert.equal(publication.snippet, "Recent RBI policy update and repo rate decision.");
   assert.equal(result.searchSources.find((source) => source.id === "brave-html")?.status, "ok");
   assert.equal(service.status().braveSearchHtmlEnabled, true);
 });
@@ -1218,6 +1224,82 @@ test("cancelling while public search response bodies are streaming aborts active
     "cancellation after headers arrive must still abort both body-read signals");
   assert.equal(bodyAbortCount, 2, "both active response bodies must observe cancellation");
   assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
+});
+
+test("explicit empty public HTML pages remain no_results rather than unavailable", async () => {
+  const noResultsPage = '<html><body><div class="dialog-error"><h4>Sorry!</h4>'
+    + '<p>No results were found. You can try to:</p></div></body></html>';
+  const emptyRss = '<rss><channel></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    includeBraveSearch: true,
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test"
+        || url.hostname === "html.duckduckgo.com"
+        || url.hostname === "search.brave.com") return textResponse(noResultsPage);
+      if (url.hostname === "news.google.com") return textResponse(emptyRss, "application/rss+xml; charset=utf-8");
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("an intentionally unmatched public query");
+  assert.equal(result.resultCount, 0);
+  const status = service.status();
+  assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "no_results"), true);
+  assert.equal(status.fallbackAdapters[0].health.lastStatus, "no_results");
+});
+
+test("unrecognized successful HTML pages are unavailable rather than false no-result responses", async () => {
+  const accessPage = '<html><head><title>Access check</title></head><body>'
+    + '<h1>One more step</h1><p>Access check failed.</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    includeBraveSearch: true,
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test"
+        || url.hostname === "html.duckduckgo.com"
+        || url.hostname === "search.brave.com") return textResponse(accessPage);
+      if (url.hostname === "news.google.com") throw new Error("The news fallback is unavailable in this test.");
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("an access page is not an empty search result"),
+    (error) => error?.code === "search_unavailable",
+  );
+  const status = service.status();
+  assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "unavailable"), true);
+  assert.equal(status.sourceRegistry.some((source) => source.health.lastStatus === "no_results"), false);
+  assert.equal(status.fallbackAdapters[0].health.lastStatus, "unavailable");
+});
+
+test("parses scoped result-title links outside heading wrappers", async () => {
+  const resultPage = '<html><body><article class="result">'
+    + '<a class="result-title" href="https://finance.example.test/rbi-policy">RBI monetary policy</a>'
+    + '<p class="content">Reserve Bank of India monetary policy decision and repo rate update.</p>'
+    + '</article></body></html>';
+  const noResultsPage = '<html><body><p>Sorry! No results were found. You can try to:</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") return textResponse(resultPage);
+      if (url.hostname === "html.duckduckgo.com") return textResponse(noResultsPage);
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI monetary policy");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI monetary policy");
+  assert.equal(result.results[0].url, "https://finance.example.test/rbi-policy");
+  assert.equal(result.results[0].snippet, "Reserve Bank of India monetary policy decision and repo rate update.");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(result.searchSources[1].status, "no_results");
+  assert.equal(result.newsOnlyFallback, false);
 });
 
 test("SearXNG body-read failures are recorded as unavailable rather than no results", async () => {
