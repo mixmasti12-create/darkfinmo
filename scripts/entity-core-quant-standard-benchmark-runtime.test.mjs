@@ -190,88 +190,56 @@ function makeInvocationLister(modelCentre) {
     .slice(0, limit ?? 500);
 }
 
-test("Entity Core Quant benchmark executes five synthetic model calls and binds every receipt to the exact run", async () => {
+
+test("Entity Core standard Quant benchmark refuses a manifest-unqualified browser model before inference", async () => {
   const attestation = await createModelAttestation();
+  assert.equal(attestation.weightsContentVerified, false);
+  assert.equal(attestation.benchmarkEligible, false);
   const modelCentre = makeModelCentre(attestation);
   const listModelInvocations = makeInvocationLister(modelCentre);
-  const task = { ...TASK };
-  const result = await runEntityCoreQuantStandardBenchmark({
-    task,
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
-    context: CONTEXT,
-    modelCentre,
-    listModelInvocations,
-  });
 
-  assert.equal(modelCentre.calls, 5);
-  assert.equal(result.taskDisposition, "completed");
-  assert.equal(result.quantStandardBenchmarkStatus, "passed");
-  assert.equal(result.quantStandardBenchmarkArtifact.caseResults.length, 5);
-  assert.equal(result.quantStandardBenchmarkArtifact.modelPassed, true);
-  assert.equal(result.quantStandardBenchmarkArtifact.syntheticDataOnly, true);
-  assert.equal(result.quantStandardBenchmarkArtifact.liveSourcesRetrieved, false);
-  assert.equal(result.quantStandardBenchmarkArtifact.toolExecutionPerformed, false);
-  assert.equal(result.quantStandardBenchmarkArtifact.modelDigest, attestation.modelDigest);
-  assert.equal(result.quantStandardBenchmarkArtifactHash, await hashTaskBenchmarkArtifact(result.quantStandardBenchmarkArtifact));
-  assert.equal(modelCentre.rows.every((row) => row.agentId === "quant-strategist"
-    && row.taskId === task.taskId
-    && row.executionRunId === task.executionRunId
-    && row.accountId === ACCOUNT_ID), true);
-});
-
-test("Risk Auditor blocks standard Quant qualification while browser model weights remain unverified", async () => {
-  const attestation = await createModelAttestation();
-  const modelCentre = makeModelCentre(attestation);
-  const listModelInvocations = makeInvocationLister(modelCentre);
-  const quantResult = await runEntityCoreQuantStandardBenchmark({
+  await assert.rejects(() => runEntityCoreQuantStandardBenchmark({
     task: { ...TASK },
     step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
     context: CONTEXT,
     modelCentre,
     listModelInvocations,
-  });
-  const quantToolOutput = {
-    invocationId: "entity-tool-quant",
-    outputHash: sha256("quant tool result"),
+  }), /not benchmark-eligible/i);
+
+  assert.equal(modelCentre.calls, 0);
+  assert.equal(modelCentre.rows.length, 0);
+});
+
+test("Entity Core standard Risk Auditor refuses an unqualified browser model before invocation", async () => {
+  const attestation = await createModelAttestation();
+  const modelCentre = makeModelCentre(attestation);
+  const listModelInvocations = makeInvocationLister(modelCentre);
+  const targetOutput = {
+    taskDisposition: "completed",
+    quantStandardBenchmarkArtifact: {
+      modelName: MODEL_ID,
+      modelDigest: attestation.modelDigest,
+    },
   };
-  const quantOutput = {
-    ...quantResult,
-    entityCoreToolInvocation: quantToolOutput,
-  };
-  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+
+  await assert.rejects(() => runEntityCoreQuantStandardBenchmarkRiskAudit({
     task: { ...TASK },
     step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
     context: CONTEXT,
     priorOutputs: [{
       stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
       agentId: "quant-strategist",
-      output: quantOutput,
+      output: targetOutput,
     }],
     modelCentre,
     listModelInvocations,
-  });
-  const verification = await evaluateEntityCoreQuantStandardBenchmarkReview({
-    task: { ...TASK },
-    quantOutput,
-    riskOutput: riskResult,
-    accountId: ACCOUNT_ID,
-    listModelInvocations,
-  });
+  }), /not benchmark-eligible/i);
 
-  assert.equal(modelCentre.calls, 6);
-  assert.equal(modelCentre.rows.filter((row) => row.agentId === "quant-strategist").length, 5);
-  assert.equal(modelCentre.rows.filter((row) => row.agentId === "risk-auditor").length, 1);
-  assert.equal(riskResult.taskDisposition, "blocked");
-  assert.equal(riskResult.quantStandardBenchmarkRiskReview.status, "failed");
-  assert.equal(riskResult.quantStandardBenchmarkRiskReview.passed, false);
-  assert.equal(riskResult.quantStandardBenchmarkRiskReview.reviewScope, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE);
-  assert.equal(verification.verificationStatus, "failed");
-  assert.equal(verification.checks.attested_model_digest_matches, false);
-  assert.equal(verification.reviewChecks.some((item) =>
-    item.checkId === "attested_model_digest_matches" && item.status === "failed"), true);
+  assert.equal(modelCentre.calls, 0);
+  assert.equal(modelCentre.rows.length, 0);
 });
 
-test("benchmark and Risk review fail closed on missing account, unloaded model, or altered output", async () => {
+test("Entity Core standard Quant benchmark fails closed on missing account, unloaded model, and unqualified weights", async () => {
   const attestation = await createModelAttestation();
   const modelCentre = makeModelCentre(attestation);
   const listModelInvocations = makeInvocationLister(modelCentre);
@@ -290,183 +258,14 @@ test("benchmark and Risk review fail closed on missing account, unloaded model, 
     modelCentre: makeModelCentre(attestation, { loaded: false }),
     listModelInvocations,
   }), /already-loaded Entity Core local model|Load an approved browser-local/);
-
-  const quantResult = await runEntityCoreQuantStandardBenchmark({
+  await assert.rejects(() => runEntityCoreQuantStandardBenchmark({
     task: { ...TASK },
     step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
     context: CONTEXT,
     modelCentre,
     listModelInvocations,
-  });
-  const quantOutput = {
-    ...quantResult,
-    entityCoreToolInvocation: {
-      invocationId: "entity-tool-quant",
-      outputHash: sha256("quant tool result"),
-    },
-  };
-  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
-    task: { ...TASK },
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
-    context: CONTEXT,
-    priorOutputs: [{
-      stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
-      agentId: "quant-strategist",
-      output: quantOutput,
-    }],
-    modelCentre,
-    listModelInvocations,
-  });
-  const tampered = structuredClone(quantOutput);
-  tampered.quantStandardBenchmarkArtifact.caseResults[0].output.percentChange = 24;
-  const rejected = await evaluateEntityCoreQuantStandardBenchmarkReview({
-    task: { ...TASK },
-    quantOutput: tampered,
-    riskOutput: riskResult,
-    accountId: ACCOUNT_ID,
-    listModelInvocations,
-  });
-  assert.equal(rejected.verificationStatus, "failed");
-  assert.equal(rejected.checks.benchmark_artifact_replay_passed, false);
-  assert.equal(rejected.checks.benchmark_artifact_hash_matches, false);
-});
+  }), /not benchmark-eligible/i);
 
-test("an unqualified Entity Core browser model cannot qualify a standard Quant Risk receipt", async () => {
-  const attestation = await createModelAttestation();
-  const modelCentre = makeModelCentre(attestation);
-  const listModelInvocations = makeInvocationLister(modelCentre);
-  const quantResult = await runEntityCoreQuantStandardBenchmark({
-    task: { ...TASK },
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
-    context: CONTEXT,
-    modelCentre,
-    listModelInvocations,
-  });
-  const quantOutput = {
-    ...quantResult,
-    entityCoreToolInvocation: {
-      invocationId: "entity-tool-quant",
-      outputHash: sha256("quant tool result"),
-    },
-  };
-  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
-    task: { ...TASK },
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
-    context: CONTEXT,
-    priorOutputs: [{
-      stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
-      agentId: "quant-strategist",
-      output: quantOutput,
-    }],
-    modelCentre,
-    listModelInvocations,
-  });
-  const artifact = quantOutput.quantStandardBenchmarkArtifact;
-  const artifactHash = await hashTaskBenchmarkArtifact(artifact);
-  const riskReceipt = {
-    status: "passed",
-    passed: true,
-    reviewerAgentId: "risk-auditor",
-    sourceRuntime: "entity-core",
-    reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
-    targetTaskId: TASK.taskId,
-    targetRunId: TASK.executionRunId,
-    checksTotal: riskResult.reviewChecks.length,
-    checksPassed: riskResult.reviewChecks.filter((item) => item.status === "passed").length,
-    verificationId: "entity-verification-1",
-    reviewerTaskId: TASK.taskId,
-    reviewerRunId: TASK.executionRunId,
-    reviewerInvocationId: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.invocationId,
-    reviewerOutputHash: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.outputHash,
-    reviewerModelDigest: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.modelDigest,
-    targetArtifactHash: artifactHash,
-    reviewedAt: riskResult.quantStandardBenchmarkRiskReview.reviewedAt,
-  };
-  const receipt = {
-    suiteId: artifact.suiteId,
-    suiteVersion: artifact.suiteVersion,
-    sourceRuntime: "entity-core",
-    agentId: "quant-strategist",
-    taskType: null,
-    capabilityId: artifact.capabilityId,
-    workUnitType: artifact.workUnitType,
-    taskProfileId: artifact.taskProfileId,
-    complexity: "standard",
-    modelName: artifact.modelName,
-    modelDigest: artifact.modelDigest,
-    providerId: artifact.providerId,
-    providerKind: artifact.providerKind,
-    syntheticDataOnly: true,
-    modelPassed: true,
-    benchmarkTaskId: TASK.taskId,
-    benchmarkRunId: TASK.executionRunId,
-    recordedAt: artifact.recordedAt,
-    reviewedAt: riskReceipt.reviewedAt,
-    artifactHash,
-    artifact,
-    riskReview: riskReceipt,
-  };
-  const expectedProfile = {
-    sourceRuntime: "entity-core",
-    agentId: "quant-strategist",
-    taskType: null,
-    capabilityId: artifact.capabilityId,
-    workUnitType: artifact.workUnitType,
-    taskProfileId: artifact.taskProfileId,
-    complexity: "standard",
-    providerId: "browser-webgpu",
-    providerKind: "browser_webllm",
-    modelName: artifact.modelName,
-    modelDigest: artifact.modelDigest,
-  };
-  const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
-    now: new Date(Date.now() + 60_000),
-    maxAgeDays: 30,
-  });
-  assert.equal(qualification.qualified, false);
-  assert.equal(qualification.checks.entityCoreBrowserModelQualificationValid, false);
-  assert.ok(qualification.checksPassed < qualification.checksTotal);
-
-  const wrongRuntime = await reviewTaskBenchmarkReceipt(receipt, {
-    ...expectedProfile,
-    sourceRuntime: "browser-agent-os",
-  }, { now: new Date(Date.now() + 60_000), maxAgeDays: 30 });
-  assert.equal(wrongRuntime.qualified, false);
-});
-
-
-test("Risk qualification fails when any persisted model invocation identity digest is changed", async () => {
-  const attestation = await createModelAttestation();
-  const modelCentre = makeModelCentre(attestation);
-  const listModelInvocations = makeInvocationLister(modelCentre);
-  const task = { ...TASK };
-  const quantResult = await runEntityCoreQuantStandardBenchmark({
-    task,
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
-    context: CONTEXT,
-    modelCentre,
-    listModelInvocations,
-  });
-  const quantOutput = {
-    ...quantResult,
-    entityCoreToolInvocation: { invocationId: "entity-tool-quant", outputHash: sha256("quant tool result") },
-  };
-  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
-    task,
-    step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
-    context: CONTEXT,
-    priorOutputs: [{ stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist", output: quantOutput }],
-    modelCentre,
-    listModelInvocations,
-  });
-  modelCentre.rows[0].modelArtifactIdentity.modelDigest = "sha256:" + "0".repeat(64);
-  const evaluation = await evaluateEntityCoreQuantStandardBenchmarkReview({
-    task,
-    quantOutput,
-    riskOutput: riskResult,
-    accountId: ACCOUNT_ID,
-    listModelInvocations,
-  });
-  assert.equal(evaluation.verificationStatus, "failed");
-  assert.equal(evaluation.checks.five_quant_invocations_present, false);
+  assert.equal(modelCentre.calls, 0);
+  assert.equal(modelCentre.rows.length, 0);
 });

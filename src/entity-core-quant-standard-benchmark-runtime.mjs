@@ -89,6 +89,9 @@ async function loadedModel(modelCentre) {
     throw new Error("Load an approved browser-local WebGPU model in Entity Core Model Centre first. No model will be loaded or substituted.");
   }
   const attestation = await verifyBrowserModelLoaderAttestation(status.modelAttestation, status.modelId);
+  if (!isBrowserModelBenchmarkEligible(attestation)) {
+    throw new Error("The exact loaded browser model is not benchmark-eligible until pinned model weights are verified and explicitly qualified.");
+  }
   if (!SHA256.test(attestation.modelDigest)) throw new Error("The loaded model has no valid complete-artifact SHA-256 attestation.");
   return { status, modelName: status.modelId, modelDigest: attestation.modelDigest, attestation };
 }
