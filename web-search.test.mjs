@@ -369,9 +369,10 @@ test("queries Brave's free HTML results and parses current title markup with a r
   assert.equal(braveUrl.searchParams.get("source"), "web");
   assert.equal(braveUrl.searchParams.get("tf"), "pm");
   assert.equal(result.resultCount, 2);
-  assert.equal(result.results[0].url, "https://www.rbi.org.in/");
-  assert.equal(result.results[0].title, "Official Reserve Bank of India policy repo rate");
-  assert.equal(result.results[0].timeRangeStatus, "publication_date_unverified");
+  const rbiResult = result.results.find((item) => item.url === "https://www.rbi.org.in/");
+  assert.ok(rbiResult, "the official RBI result should be present regardless of relevance ordering");
+  assert.equal(rbiResult.title, "Official Reserve Bank of India policy repo rate");
+  assert.equal(rbiResult.timeRangeStatus, "publication_date_unverified");
   assert.equal(result.searchSources.find((source) => source.id === "brave-html")?.status, "ok");
   assert.equal(service.status().braveSearchHtmlEnabled, true);
 });
