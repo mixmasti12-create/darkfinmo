@@ -13,6 +13,14 @@ function jsonResponse(payload) {
   ).join("");
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
+function textResponse(body, contentType = "text/html; charset=utf-8") {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (name) => name.toLowerCase() === "content-type" ? contentType : null },
+    text: async () => body,
+  };
+}
 function bodyReadFailureResponse(contentType) {
   return {
     ok: true,
@@ -1169,6 +1177,85 @@ test("cancelling while public search response bodies are streaming aborts active
     "cancellation after headers arrive must still abort both body-read signals");
   assert.equal(bodyAbortCount, 2, "both active response bodies must observe cancellation");
   assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
+});
+
+test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
+  const noResultsPage = '<html><body><div class="dialog-error"><h4>Sorry!</h4>'
+    + '<p>No results were found. You can try to:</p></div></body></html>';
+  const emptyRss = '<rss><channel></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return textResponse(noResultsPage);
+      }
+      if (url.hostname === "news.google.com") {
+        return textResponse(emptyRss, "application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("an intentionally unmatched public query");
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.searchSources.map((source) => source.status), ["no_results", "no_results", "no_results"]);
+  const status = service.status();
+  assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "no_results"), true);
+  assert.equal(status.fallbackAdapters[0].health.lastStatus, "no_results");
+});
+
+test("unrecognized successful HTML pages are unavailable rather than false no-result responses", async () => {
+  const accessPage = '<html><head><title>Access check</title></head><body>'
+    + '<h1>One more step</h1><p>Access check failed.</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test" || url.hostname === "html.duckduckgo.com") {
+        return textResponse(accessPage);
+      }
+      if (url.hostname === "news.google.com") {
+        throw new Error("The news fallback is unavailable in this test.");
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  await assert.rejects(
+    service.search("an access page is not an empty search result"),
+    (error) => error?.code === "search_unavailable",
+  );
+  const status = service.status();
+  assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "unavailable"), true);
+  assert.equal(status.sourceRegistry.some((source) => source.health.lastStatus === "no_results"), false);
+  assert.equal(status.fallbackAdapters[0].health.lastStatus, "unavailable");
+});
+
+test("parses scoped result-title class links outside h2 and h3 headings", async () => {
+  const resultPage = '<html><body><article class="result">'
+    + '<a class="result-title" href="https://finance.example.test/rbi-policy">RBI monetary policy</a>'
+    + '<p class="content">Reserve Bank of India monetary policy decision and repo rate update.</p>'
+    + '</article></body></html>';
+  const noResultsPage = '<html><body><p>Sorry! No results were found. You can try to:</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") return textResponse(resultPage);
+      if (url.hostname === "html.duckduckgo.com") return textResponse(noResultsPage);
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("RBI monetary policy");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI monetary policy");
+  assert.equal(result.results[0].url, "https://finance.example.test/rbi-policy");
+  assert.equal(result.results[0].snippet, "Reserve Bank of India monetary policy decision and repo rate update.");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(result.searchSources[1].status, "no_results");
+  assert.equal(result.newsOnlyFallback, false);
 });
 
 test("SearXNG body-read failures are recorded as unavailable rather than no results", async () => {

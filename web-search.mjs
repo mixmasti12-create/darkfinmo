@@ -124,6 +124,18 @@ function snippetAfter(html, offset) {
   const match = tail.match(/<(?:a|div|p|span|td)\b[^>]*(?:class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["']|data-result=["']snippet["'])[^>]*>([\s\S]*?)<\/(?:a|div|p|span|td)>/i);
   return match ? cleanText(match[1], 700) : "";
 }
+function isExplicitNoResultsHtml(html) {
+  const text = cleanText(html, 12_000);
+  return /\bsorry!\s*no results (?:were|are) found\b/i.test(text)
+    || /\bno results found(?:\s+for\b|[.!?]|$)/i.test(text)
+    || /\byour search (?:did not|does not) match any documents\b/i.test(text)
+    || /\bno search results (?:were|are) found\b/i.test(text);
+}
+function unparseableSearchHtmlError(html, sourceName) {
+  return isExplicitNoResultsHtml(html)
+    ? makeError("search_node_no_results", sourceName + " explicitly reported no results.")
+    : makeError("search_node_unavailable", sourceName + " returned an unrecognized or unparseable HTML response.");
+}
 function parseHtmlResults(html, engineName = "Public HTML search") {
   if (typeof html !== "string") return [];
   const results = [];
@@ -149,7 +161,7 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   // Keep support for HTML search themes where the result link is not wrapped in h2/h3.
   if (results.length < MAX_RESULTS) {
     for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      if (!/result__a/i.test(readAnchorAttribute(match[1], "class"))) continue;
+      if (!/(?:^|\s)(?:result__a|result__title|result-title|result_title|result_header|result-link|result_link)(?:\s|$)/i.test(readAnchorAttribute(match[1], "class"))) continue;
       add(match[1], match[2], (match.index ?? 0) + match[0].length);
       if (results.length >= MAX_RESULTS) break;
     }
@@ -218,7 +230,7 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
-  if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
+  if (!results.length) throw unparseableSearchHtmlError(html, "SearXNG");
   return results;
 }
 async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
@@ -251,7 +263,7 @@ async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "DuckDuckGo's public HTML response was unavailable or exceeded the collection limit.");
   }
   const results = parseHtmlResults(html, "DuckDuckGo HTML");
-  if (!results.length) throw makeError("search_node_no_results", "DuckDuckGo returned no parseable HTML results.");
+  if (!results.length) throw unparseableSearchHtmlError(html, "DuckDuckGo");
   return results;
 }
 function decodeXml(value) {
