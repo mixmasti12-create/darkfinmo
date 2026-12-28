@@ -1159,6 +1159,17 @@ export function createDarkFinmoServer(options = {}) {
             searchAttemptCount: Number.isSafeInteger(result?.searchAttemptCount) ? result.searchAttemptCount : null,
             withheldLowRelevanceCount: Number.isSafeInteger(result?.withheldLowRelevanceCount)
               ? result.withheldLowRelevanceCount : null,
+            sourceOutcomes: Array.isArray(result?.searchSources)
+              ? result.searchSources.slice(0, 6).flatMap((source) => {
+                if (!source || typeof source !== 'object' || Array.isArray(source)
+                  || typeof source.id !== 'string'
+                  || !/^[a-z][a-z0-9-]{1,79}$/.test(source.id)
+                  || !['ok', 'no_results', 'unavailable'].includes(source.status)
+                  || !Number.isSafeInteger(source.resultCount)
+                  || source.resultCount < 0 || source.resultCount > 20) return [];
+                return [{ id: source.id, status: source.status, resultCount: source.resultCount }];
+              })
+              : null,
             cacheHit: result?.cache?.hit === true,
           });
         }
