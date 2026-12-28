@@ -538,6 +538,7 @@ test('free web search route aborts upstream work when the browser disconnects', 
   let receivedSignal;
   let markUpstreamAborted;
   const upstreamAbort = new Promise((resolve) => { markUpstreamAborted = resolve; });
+  const telemetryEvents = [];
   const webSearch = {
     status: () => ({ status: 'test' }),
     search: (_query, options) => new Promise((_resolve, reject) => {
@@ -552,6 +553,7 @@ test('free web search route aborts upstream work when the browser disconnects', 
   const isolatedServer = createDarkFinmoServer({
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
     webSearch,
+    publicSearchTelemetry: (event) => telemetryEvents.push(event),
   });
   await new Promise((resolve, reject) => {
     isolatedServer.once('error', reject);
@@ -572,6 +574,10 @@ test('free web search route aborts upstream work when the browser disconnects', 
       new Promise((_, reject) => setTimeout(() => reject(new Error('server did not abort the upstream operation after client disconnect')), 1_000)),
     ]);
     assert.equal(receivedSignal.aborted, true, 'disconnecting the browser must abort the server search signal');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].outcome, 'client_disconnected');
+    assert.equal(telemetryEvents[0].responseStatus, null);
+    assert.equal(telemetryEvents[0].route, '/api/v1/research/search');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
