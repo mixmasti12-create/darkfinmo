@@ -1,6 +1,6 @@
 # DarkFinMo verified live state — 28 December 2026
 
-**Snapshot:** 28 December 2026, approximately 12:01 UTC. This is a point-in-time check. Re-query GitHub and Render before any later merge, release, or production-commissioning decision. Earlier dated sections in the linked project records remain historical evidence, not current state.
+**Snapshot:** 28 December 2026, approximately 12:04 UTC. This is a point-in-time check. Re-query GitHub and Render before any later merge, release, or production-commissioning decision. Earlier dated sections in the linked project records remain historical evidence, not current state.
 
 ## Mainline and merged work
 
@@ -50,12 +50,12 @@ The current `web-search.mjs` path treated every successful HTML page with no rec
 - Investigation: [issue #836](https://github.com/mixmasti12-create/darkfinmo/issues/836).
 - Fix: [draft PR #837](https://github.com/mixmasti12-create/darkfinmo/pull/837), exact head `ca922e7138e8454d611019b7ff818c4daa03e95b`.
 - Scope: explicit no-result messages remain `no_results`; unrecognized/unparseable HTML becomes `unavailable`; narrowly scoped result-title link classes are recognized; deterministic fixtures cover empty pages, unrecognized/access pages and result-title links.
-- At this snapshot, PR #837 has passed typecheck, existing tests/smoke checks, SQLite restart recovery, production build and built-server/API smoke. CircleCI is green; full browser regression remains in progress. PR is draft, unmerged and undeployed.
+- Exact-head GitHub Actions run [52290192902](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52290192902) passed typecheck, the full repository test suite, SQLite SIGKILL/recovery, production build, built-server/API smoke and full browser regression. CircleCI `ci/circleci: verify` also passed on the same head. Main-only lockfile and Agent OS publication jobs were correctly skipped for this feature branch. PR #837 is ready for review; no independent review has been submitted, and it remains unmerged and undeployed.
 - This change improves provider-state accuracy and parsing coverage. It does **not** establish that the configured anonymous public providers will reliably return useful results from Render. Repeat the same production probes after any eventual merge/deployment; do not equate a corrected `unavailable` status with restored general web search.
 
 ## Open work and sequencing
 
-- [PR #837](https://github.com/mixmasti12-create/darkfinmo/pull/837): current public-search HTML classification/parser correction; draft and awaiting its exact-head browser regression and review.
+- [PR #837](https://github.com/mixmasti12-create/darkfinmo/pull/837): current public-search HTML classification/parser correction; exact-head GitHub Actions and CircleCI passed, ready for independent review, not merged or deployed.
 - [PR #829](https://github.com/mixmasti12-create/darkfinmo/pull/829): Model Centre registration/active-kernel attestation security work; later P11 scope, separate from the immediate P0–P10 work and not ready for merge without independent security review.
 - [PR #825](https://github.com/mixmasti12-create/darkfinmo/pull/825): earlier documentation refresh references the prior `c3a6111` main state. Its branch compares as diverged from current main (5 commits ahead, 6 behind); do not merge that stale snapshot.
 - [PR #826](https://github.com/mixmasti12-create/darkfinmo/pull/826), [#817](https://github.com/mixmasti12-create/darkfinmo/pull/817), and [#808](https://github.com/mixmasti12-create/darkfinmo/pull/808): overlapping/older documentation and master-plan work; rebase and reconcile against this snapshot rather than merging stale copies in parallel.
