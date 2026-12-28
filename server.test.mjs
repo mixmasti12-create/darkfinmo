@@ -731,7 +731,7 @@ test('public search emits request telemetry without query text or source content
     webSearch,
     publicSearchTelemetry: (event) => {
       events.push(event);
-      if (event.outcome === 'success') throw new Error('Telemetry sink unavailable.');
+      throw new Error('Telemetry sink unavailable.');
     },
   });
   await new Promise((resolve, reject) => {
