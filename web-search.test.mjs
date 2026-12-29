@@ -1251,6 +1251,9 @@ test("classifies an empty SearXNG JSON array as no-results but unsafe-only rows 
         if (url.hostname === "html.duckduckgo.com") {
           return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
         }
+        if (url.hostname === "news.google.com") {
+          return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+        }
         throw new Error("Unexpected upstream host: " + url.hostname);
       },
     });
@@ -1266,7 +1269,9 @@ test("classifies an empty SearXNG JSON array as no-results but unsafe-only rows 
   ]);
   assert.equal(unsafeOnly.searchSources[0].status, "unavailable",
     "malformed or unsafe-only results must not be reported as a legitimate empty search");
-  assert.match(unsafeOnly.warning, /No general-web or news-only RSS story passed|No public result met the relevance threshold|only one public search source/i);
+  assert.equal(unsafeOnly.searchSources[1].status, "no_results");
+  assert.equal(unsafeOnly.newsOnlyFallback, true);
+  assert.match(unsafeOnly.warning, /No usable general web pages or news-only Google News RSS stories were returned/i);
 });
 
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
