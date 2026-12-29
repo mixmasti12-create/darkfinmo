@@ -3302,6 +3302,7 @@ test("completed same-run agent checkpoints replay their stored output without re
 });
 
 test("completed checkpoint replay fails closed on identity mismatch or malformed cached output", async () => {
+  const clone = (value) => JSON.parse(JSON.stringify(value));
   const accountId = "11111111-1111-4111-8111-111111111111";
   const request = invocation("risk-auditor", "entity-core-agent:risk-auditor");
   request.task.taskId = "task-risk-replay-validation";
@@ -3378,7 +3379,7 @@ test("completed checkpoint replay fails closed on identity mismatch or malformed
     });
 
     await assert.rejects(
-      runtime.getExecutors()["entity-core-agent:risk-auditor"](cloneRequest(request)),
+      runtime.getExecutors()["entity-core-agent:risk-auditor"](clone(request)),
       invalid.error,
       invalid.name,
     );
@@ -3404,7 +3405,7 @@ test("completed checkpoint replay fails closed on identity mismatch or malformed
       save: async () => {},
     },
   });
-  const legacyRequest = cloneRequest(request);
+  const legacyRequest = clone(request);
   legacyRequest.task.executionRunId = null;
   await assert.rejects(
     legacy.runtime.getExecutors()["entity-core-agent:risk-auditor"](legacyRequest),
