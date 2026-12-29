@@ -666,85 +666,97 @@ test("a specialist can request Commander review without inventing a successful a
   assert.equal(core.listArtifacts(task.missionId).length, 0);
 });
 
-test("recovered Node task blocks a tool step with a prior invocation but no completed checkpoint", async (t) => {
+test("recovered Node task blocks replay after a durable tool write without its step checkpoint", async (t) => {
   let clock = new Date("2026-12-29T12:00:00.000Z");
   const { core } = fixture(t, { now: () => new Date(clock), leaseMs: 100 });
   const { mission, task } = missionAndTask(core);
-  const abandonedRun = core.claimNextTask("data-scout");
-  assert.ok(abandonedRun);
-
-  // Model the crash window: the trusted adapter has already committed its
-  // durable mutation and the tool invocation receipt is succeeded, but the
-  // runtime has not yet saved the after-step checkpoint containing the result.
-  let adapterSideEffectCount = 1;
-  const priorInvocation = core.startToolInvocation({
+  const fact = core.recordEvidence({
     agentId: "data-scout",
-    taskId: task.taskId,
     missionId: mission.missionId,
-    runId: abandonedRun.runId,
-    toolId: "finance.public_search",
-    stepNumber: 1,
-    input: { query: "RBI monetary policy official release" },
+    domain: "financial_research",
+    claim: "Unverified official-source lead.",
+    sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: "2026-12-29T11:59:00.000Z",
+    ttlSeconds: 3600,
+    content: "Official-source evidence retained for a crash-window test.",
   });
-  core.completeToolInvocation({
-    invocationId: priorInvocation.invocationId,
-    agentId: "data-scout",
-    output: {
-      summary: "One result was retrieved and committed before the process stopped.",
-      result: { resultCount: 1, sourceLead: "https://www.rbi.org.in/" },
-      evidenceFactIds: [],
-      calculationIds: [],
-    },
-  });
-  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 0);
-  assert.equal(core.listToolInvocations({ taskId: task.taskId })[0].status, "succeeded");
 
-  // Allow the abandoned run lease to expire. Claiming the same task rotates
-  // to a fresh run, but there is still no result payload checkpoint to replay.
-  clock = new Date(clock.getTime() + 500);
   let modelCalls = 0;
-  const runtime = createAgentRuntime({
-    core,
-    modelCentre: {
-      async generate() {
-        modelCalls += 1;
-        return {
-          modelName: "local-test-model",
-          output: action("call_tool", {
-            toolId: "finance.public_search",
-            toolInput: { query: "RBI monetary policy official release" },
-          }),
-        };
-      },
+  const modelCentre = {
+    async generate() {
+      modelCalls += 1;
+      return {
+        modelName: "local-test-model",
+        output: action("call_tool", {
+          toolId: "finance.evidence.record",
+          toolInput: { factId: fact.factId, note: "A private Data Scout note linked to this source." },
+        }),
+      };
     },
-    toolExecutors: {
-      "finance.public_search": async () => {
-        adapterSideEffectCount += 1;
-        return {
-          summary: "A repeated search adapter call.",
-          result: { resultCount: 1, sourceLead: "https://www.rbi.org.in/" },
-          evidenceFactIds: [],
-        };
-      },
-    },
-  });
+  };
+  const trustedToolExecutors = createTrustedToolExecutors({ core });
+  const originalSaveCheckpoint = core.saveCheckpoint.bind(core);
+  const originalFailTask = core.failTask.bind(core);
+  let interruptAfterToolReceipt = true;
 
-  const resumed = await runtime.runNext("data-scout");
+  // Simulate process loss after the real trusted adapter writes a private
+  // memory record and the invocation receipt is succeeded, but before the
+  // runtime persists the matching after-step checkpoint.
+  core.saveCheckpoint = (input = {}) => {
+    if (interruptAfterToolReceipt && input.checkpointName === "after-step-1") {
+      interruptAfterToolReceipt = false;
+      throw new Error("simulated process loss after tool completion and before checkpoint");
+    }
+    return originalSaveCheckpoint(input);
+  };
+  core.failTask = () => {
+    throw new Error("simulated SIGKILL: no failure transition could be persisted");
+  };
+
+  const firstRuntime = createAgentRuntime({
+    core,
+    modelCentre,
+    toolExecutors: trustedToolExecutors,
+  });
+  const firstAttempt = await firstRuntime.runNext("data-scout");
+  assert.equal(firstAttempt.status, "failed");
+  assert.equal(modelCalls, 1);
+  assert.equal(core.listMemory("data-scout").length, 1,
+    "the trusted finance.evidence.record adapter has committed its private-memory side effect");
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 0);
+  const completedBeforeCheckpoint = core.listToolInvocations({ taskId: task.taskId });
+  assert.equal(completedBeforeCheckpoint.length, 1);
+  assert.equal(completedBeforeCheckpoint[0].status, "succeeded");
+  assert.match(completedBeforeCheckpoint[0].outputHash, /^sha256:[a-f0-9]{64}$/);
+
+  // Restore the database methods to model a fresh process, then let the first
+  // run's lease expire so the same logical task is claimed under a new run ID.
+  core.saveCheckpoint = originalSaveCheckpoint;
+  core.failTask = originalFailTask;
+  clock = new Date(clock.getTime() + 500);
+
+  modelCalls = 0;
+  const resumedRuntime = createAgentRuntime({
+    core,
+    modelCentre,
+    toolExecutors: trustedToolExecutors,
+  });
+  const resumed = await resumedRuntime.runNext("data-scout");
 
   assert.equal(resumed.status, "needs_review");
   assert.equal(resumed.reasonCode, "tool_invocation_reconciliation_required");
   assert.equal(resumed.taskId, task.taskId);
-  assert.notEqual(resumed.runId, abandonedRun.runId);
-  assert.equal(resumed.priorInvocationId, priorInvocation.invocationId);
-  assert.equal(resumed.priorInvocationRunId, abandonedRun.runId);
+  assert.notEqual(resumed.runId, completedBeforeCheckpoint[0].runId);
+  assert.equal(resumed.priorInvocationId, completedBeforeCheckpoint[0].invocationId);
   assert.equal(resumed.priorInvocationStatus, "succeeded");
   assert.equal(modelCalls, 0,
-    "the runtime must stop before asking the model to select or repeat a tool for an ambiguous prior step");
-  assert.equal(adapterSideEffectCount, 1,
-    "a durable mutation from a prior run must not be repeated when its result checkpoint is missing");
+    "the fresh run must stop before model inference when a previous tool result has no checkpoint");
+  assert.equal(core.listMemory("data-scout").length, 1,
+    "the same trusted memory write must not be executed a second time");
+  const invocations = core.listToolInvocations({ taskId: task.taskId });
+  assert.equal(invocations.length, 1);
+  assert.equal(invocations[0].status, "succeeded");
   assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === task.taskId).status, "blocked");
-  assert.equal(core.listToolInvocations({ taskId: task.taskId }).length, 1);
-  assert.equal(core.listToolInvocations({ taskId: task.taskId })[0].status, "succeeded");
   assert.ok(core.listTrace({ missionId: mission.missionId }).some(item =>
     item.eventType === "task.review_requested"
       && /no matching completed step checkpoint is available/i.test(item.summary)));
