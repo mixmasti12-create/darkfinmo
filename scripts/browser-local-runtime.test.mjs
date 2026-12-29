@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { BrowserInferenceClient, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { BrowserInferenceClient, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { getBrowserModelArtifactPin } from "../src/browser-model-artifact-manifest.ts";
 
 function fakeClient(content) {
   let request;
@@ -13,6 +14,55 @@ function fakeClient(content) {
     get request() { return request; },
   };
 }
+
+test("browser model diagnostics probe the exact immutable revision used by the inference worker", async () => {
+  const originalFetch = globalThis.fetch;
+  const pin = getBrowserModelArtifactPin(DEFAULT_BROWSER_MODEL_ID);
+  assert.ok(pin, "the default model must have a reviewed immutable artifact pin");
+  const requests = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    requests.push({ url, init });
+    if (url.endsWith("/mlc-chat-config.json")) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: new Headers({ "content-type": "application/json" }),
+        arrayBuffer: async () => new TextEncoder().encode("{}").buffer,
+      };
+    }
+    return {
+      ok: true,
+      status: 206,
+      url,
+      headers: new Headers({
+        "content-type": "application/octet-stream",
+        "content-range": "bytes 0-0/131334144",
+        "content-length": "1",
+      }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    };
+  };
+  try {
+    const config = await probeBrowserModelConfigInPage(DEFAULT_BROWSER_MODEL_ID);
+    const shard = await probeBrowserModelShardInPage(DEFAULT_BROWSER_MODEL_ID);
+    assert.equal(config.ok, true);
+    assert.equal(shard.ok, true);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].url, pin.modelUrl + "/mlc-chat-config.json");
+    assert.equal(requests[1].url, pin.modelUrl + "/params_shard_0.bin");
+    assert.match(requests[0].url, new RegExp("/resolve/" + pin.modelRevision + "/"));
+    assert.match(requests[1].url, new RegExp("/resolve/" + pin.modelRevision + "/"));
+    assert.doesNotMatch(requests[0].url, /\/resolve\/main\//);
+    assert.doesNotMatch(requests[1].url, /\/resolve\/main\//);
+    assert.equal(requests[1].init.headers.Range, "bytes=0-0",
+      "the shard diagnostic must continue to request only a one-byte range");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Finance & News browser runtime uses Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
   const [chat, plannerSource, dispatchSource] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
