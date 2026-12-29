@@ -240,8 +240,9 @@ function parseSearxJsonResults(payload, base) {
     if (!title || !url) continue;
     const snippet = cleanText(raw.content ?? raw.snippet ?? "", 900);
     const publishedValue = typeof raw.publishedDate === "string" ? raw.publishedDate
-      : typeof raw.published_date === "string" ? raw.published_date
-        : typeof raw.date === "string" ? raw.date : null;
+      : typeof raw.pubdate === "string" ? raw.pubdate
+        : typeof raw.published_date === "string" ? raw.published_date
+          : typeof raw.date === "string" ? raw.date : null;
     results.push({
       title,
       url,
