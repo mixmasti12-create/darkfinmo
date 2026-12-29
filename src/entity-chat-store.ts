@@ -208,7 +208,7 @@ export async function saveEntityChatConversation(value: EntityChatConversation):
   try {
     await done;
   } catch (error) {
-    if (preparationError instanceof Error) throw preparationError;
+    if (preparationError !== undefined) throw preparationError;
     throw error;
   }
 }
