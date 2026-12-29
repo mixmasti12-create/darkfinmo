@@ -115,7 +115,7 @@ async function insertFencingTask(admin, taskId, label) {
     ") VALUES (" +
       "$1,$2,$3,$4,$5,'entity_core_web','general.public-web-research'," +
       "'Synthetic test task for concurrent claim fencing.',$6,'manual_only'," +
-      "'planned','[\\"commander\\",\\"data-scout\\"]'::jsonb,NULL,'[]'::jsonb,1,1,0,$7,$7)",
+      "'planned',$8::jsonb,NULL,'[]'::jsonb,1,1,0,$7,$7)",
     [
       taskId,
       OWNER,
@@ -124,9 +124,11 @@ async function insertFencingTask(admin, taskId, label) {
       "conversation-" + taskId,
       randomUUID(),
       createdAt,
+      JSON.stringify(["commander", "data-scout"]),
     ],
   );
 }
+
 test("expired canonical task claim fences the former generation from renew, release, event and checkpoint writes", {
   skip: !isDisposableLocalUrl(ADMIN_URL) || !isDisposableLocalUrl(OWNER_URL)
     ? "Set task-ledger test database URLs to the disposable localhost PostgreSQL database."
@@ -181,6 +183,10 @@ test("expired canonical task claim fences the former generation from renew, rele
       max: 3,
     });
     const client = await authenticated.connect();
+    let contenderA;
+    let contenderB;
+    let contenderC;
+    const backgroundPromises = [];
 
     try {
       await client.query(
@@ -359,13 +365,14 @@ test("expired canonical task claim fences the former generation from renew, rele
       // row-lock order; exactly one may acquire the canonical claim.
       const concurrentTaskId = randomUUID();
       await insertFencingTask(admin, concurrentTaskId, "two-claimants");
-      const contenderA = await authenticated.connect();
-      const contenderB = await authenticated.connect();
+      contenderA = await authenticated.connect();
+      contenderB = await authenticated.connect();
+      contenderC = await authenticated.connect();
       const claimBarrier = await admin.connect();
       let concurrentClaimPromises = [];
       let concurrentClaimWaiters = 0;
       try {
-        await Promise.all([contenderA, contenderB].map((connection) =>
+        await Promise.all([contenderA, contenderB, contenderC].map((connection) =>
           connection.query("SELECT set_config('request.jwt.claims',$1,false)", [
             JSON.stringify({ sub: OWNER }),
           ]),
@@ -379,6 +386,7 @@ test("expired canonical task claim fences the former generation from renew, rele
           callClaim(contenderA, concurrentTaskId, CLAIMANT),
           callClaim(contenderB, concurrentTaskId, OTHER_CLAIMANT),
         ];
+        backgroundPromises.push(...concurrentClaimPromises);
         try {
           concurrentClaimWaiters = await waitForTaskLedgerLockWaiters(admin, 2);
         } finally {
@@ -452,6 +460,7 @@ test("expired canonical task claim fences the former generation from renew, rele
         // Enqueue takeover first, then the two old-generation writes. Waiting
         // for each to appear in pg_stat_activity makes the lock order explicit.
         takeoverPromise = callClaim(contenderB, interleavingTaskId, OTHER_CLAIMANT);
+        backgroundPromises.push(takeoverPromise);
         takeoverWaiters = await waitForTaskLedgerLockWaiters(admin, 1);
         staleEventPromise = callEvent(contenderA, {
           taskId: interleavingTaskId,
@@ -463,7 +472,7 @@ test("expired canonical task claim fences the former generation from renew, rele
           details: interleavingDetails,
         });
         staleEventWaiters = await waitForTaskLedgerLockWaiters(admin, 2);
-        staleCheckpointPromise = callCheckpoint(contenderA, {
+        staleCheckpointPromise = callCheckpoint(contenderC, {
           taskId: interleavingTaskId,
           claimantId: CLAIMANT,
           generation: originalClaim.generation,
@@ -472,6 +481,7 @@ test("expired canonical task claim fences the former generation from renew, rele
           sourceSequence: 1,
           state: interleavingState,
         });
+        backgroundPromises.push(staleEventPromise, staleCheckpointPromise);
         staleCheckpointWaiters = await waitForTaskLedgerLockWaiters(admin, 3);
       } finally {
         await takeoverBarrier.query("ROLLBACK");
@@ -500,11 +510,11 @@ test("expired canonical task claim fences the former generation from renew, rele
         "stale event/checkpoint writes must fail the SQL claim authorization check",
       );
 
-      await contenderA.query("SELECT 1");
-      await contenderB.query("SELECT 1");
-      contenderA.release();
-      contenderB.release();
     } finally {
+      await Promise.allSettled(backgroundPromises);
+      contenderA?.release();
+      contenderB?.release();
+      contenderC?.release();
       client.release();
     }
   } finally {
