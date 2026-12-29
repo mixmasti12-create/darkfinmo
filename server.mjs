@@ -14,6 +14,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { assertEntityCoreExternalResearchQuerySafe } from './src/entity-core-external-query-safety.mjs';
 import { createResearchPageService } from './research-page.mjs';
 import { createSocialResearchService } from './social-research.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
@@ -1047,9 +1048,10 @@ export function createDarkFinmoServer(options = {}) {
         const timeRange = requestUrl.searchParams.get('time_range') || '';
         const exchange = requestUrl.searchParams.get('exchange') || '';
         try {
+          assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await stockIntelligence.research(query, { timeRange, exchange }));
         } catch (error) {
-          const known = new Set(['invalid_query', 'invalid_time_range', 'invalid_exchange']);
+          const known = new Set(['invalid_query', 'invalid_time_range', 'invalid_exchange', 'external_research_query_privacy_blocked']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 400, {
               error: error.code,
@@ -1069,10 +1071,11 @@ export function createDarkFinmoServer(options = {}) {
       if (req.method === 'GET' && path === '/api/v1/research/world-bank') {
         const query = requestUrl.searchParams.get('q') || '';
         try {
+          assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await worldBankData.research(query));
         } catch (error) {
           const known = new Set([
-            'invalid_query', 'provider_unavailable', 'provider_timeout',
+            'invalid_query', 'external_research_query_privacy_blocked', 'provider_unavailable', 'provider_timeout',
             'provider_invalid_response', 'provider_response_too_large', 'unsafe_provider_redirect',
           ]);
           if (error && known.has(error.code)) {
@@ -1111,6 +1114,7 @@ export function createDarkFinmoServer(options = {}) {
         req.socket.once('close', abortSearchIfDisconnected);
         if (req.aborted || res.destroyed || req.socket.destroyed) abortSearchIfDisconnected();
         try {
+          assertEntityCoreExternalResearchQuerySafe(query);
           result = await webSearch.search(query, { timeRange, signal: searchController.signal });
           if (!searchController.signal.aborted && !res.destroyed && !res.writableEnded) {
             responseStatus = 200;
@@ -1126,7 +1130,7 @@ export function createDarkFinmoServer(options = {}) {
             responseStatus = null;
             return;
           }
-          const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_busy', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
+          const known = new Set(['invalid_query', 'external_research_query_privacy_blocked', 'invalid_time_range', 'search_rate_limited', 'search_busy', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
           if (error && known.has(error.code)) {
             responseStatus = Number(error.statusCode) || 503;
             outcome = error.code;
@@ -1184,9 +1188,10 @@ export function createDarkFinmoServer(options = {}) {
         const hashtags = requestUrl.searchParams.get('hashtags') || '';
         const limit = requestUrl.searchParams.get('limit') || undefined;
         try {
+          assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
         } catch (error) {
-          const known = new Set(['invalid_query', 'invalid_hashtags', 'invalid_result_limit', 'social_rate_limited']);
+          const known = new Set(['invalid_query', 'external_research_query_privacy_blocked', 'invalid_hashtags', 'invalid_result_limit', 'social_rate_limited']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 400, {
               error: error.code,
@@ -1254,10 +1259,11 @@ export function createDarkFinmoServer(options = {}) {
         const query = requestUrl.searchParams.get('q') || '';
         const rows = requestUrl.searchParams.get('rows') || undefined;
         try {
+          assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await scholarlyResearch.search(query, { rows }));
         } catch (error) {
           const known = new Set([
-            'invalid_query', 'invalid_result_limit', 'research_busy',
+            'invalid_query', 'external_research_query_privacy_blocked', 'invalid_result_limit', 'research_busy',
             'research_rate_limited', 'research_provider_rate_limited',
             'research_provider_timeout', 'research_provider_unavailable',
             'research_provider_invalid_response'
