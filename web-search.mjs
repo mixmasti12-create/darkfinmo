@@ -200,7 +200,7 @@ function normalizeTimeRange(raw) {
 }
 function shouldAttemptNewsOnlyFallback(query, timeRange) {
   if (timeRange) return true;
-  return /\\b(?:news|headlines?|breaking(?: news)?|latest|recent|today|yesterday|press releases?|current events?)\\b/i.test(query);
+  return /\b(?:news|headlines?|breaking(?: news)?|latest|recent|today|yesterday|press releases?|current events?)\b/i.test(query);
 }
 function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
   if (!timeRange) {
