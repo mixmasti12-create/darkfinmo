@@ -17,7 +17,7 @@ function isDisposableLocalUrl(value) {
   try {
     const url = new URL(value);
     return ["localhost", "127.0.0.1", "postgres"].includes(url.hostname)
-      && url.pathname === "/darkfinmo_task_ledger_test";
+      && url.pathname === "/darkfinmo_scheduler_test";
   } catch {
     return false;
   }
@@ -133,7 +133,7 @@ test("expired canonical task claim fences the former generation from renew, rele
     await admin.query("GRANT authenticated TO " + AUTH_LOGIN);
     authenticated = new Pool({
       connectionString: "postgresql://" + AUTH_LOGIN + ":" + AUTH_PASSWORD
-        + "@127.0.0.1:5432/darkfinmo_task_ledger_test",
+        + "@127.0.0.1:5432/darkfinmo_scheduler_test",
       max: 1,
     });
     const client = await authenticated.connect();
