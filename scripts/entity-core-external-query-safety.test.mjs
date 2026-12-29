@@ -293,4 +293,10 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     "Autonomous Entity Console POST helper must put research text in the JSON body.");
   assert.ok(!autonomousConsole.includes("/api/v1/research/search?q="),
     "Autonomous Entity Console must not put research query text in a URL.");
+  assert.match(freeWeb, /directQueryInspection = inspectEntityCoreExternalResearchQuery\(query\.trim\(\)\)/,
+    "Free Web Research must screen direct provider fallbacks before linking query text.");
+  assert.match(freeWeb, /directLinks = directQueryInspection\.allowed \?/, 
+    "Free Web Research must withhold direct engine links for blocked queries.");
+  assert.match(marketHistory, /if \(!inspectEntityCoreExternalResearchQuery\(phrase\)\.allowed\) return null;/,
+    "Market History must suppress direct search links for blocked queries.");
 });
