@@ -2983,7 +2983,8 @@ export class BrowserAgentOSCore {
         item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
       );
       if (existing) {
-        assertEvidenceSourceIdentity(existing.sourceLocation, url.toString());
+        const existingSourceLocation = typeof existing.sourceLocation === "string" ? existing.sourceLocation : "";
+        assertEvidenceSourceIdentity(existingSourceLocation, url.toString());
         await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
         return existing;
       }
