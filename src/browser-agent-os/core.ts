@@ -1,5 +1,6 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { safeFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
+import { assertEvidenceSourceIdentity } from "./evidence-idempotency.mjs";
 import { resolveBusinessCapabilityTaskAssignment, type BusinessCapabilityAgentId } from "../../shared/business-capability-contract.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
@@ -2982,11 +2983,7 @@ export class BrowserAgentOSCore {
         item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
       );
       if (existing) {
-        const existingUrl = safeFinanceOrNewsSourceUrl(existing.sourceLocation);
-        existingUrl.hash = "";
-        if (existingUrl.toString() !== url.toString()) {
-          throw new Error("Evidence idempotency key was already used for a different source URL; refusing to reuse an unrelated evidence record.");
-        }
+        assertEvidenceSourceIdentity(existing.sourceLocation, url.toString());
         await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
         return existing;
       }
