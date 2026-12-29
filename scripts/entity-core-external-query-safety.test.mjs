@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   assertEntityCoreExternalResearchQuerySafe,
+  assertEntityCoreExternalResearchHashtagsSafe,
   inspectEntityCoreExternalResearchQuery,
 } from "../src/entity-core-external-query-safety.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
@@ -102,6 +103,28 @@ test("personal health and finance details are blocked while generic topics remai
   assert.equal(inspectEntityCoreExternalResearchQuery("Compare public retirement policy programmes").allowed, true);
 });
 
+test("social hashtag privacy screening expands compact personal tags and identifier-shaped tags", () => {
+  for (const hashtags of [
+    "mydiabetes",
+    "myReligion",
+    "my_child",
+    "myHIVstatus",
+    "9876543210",
+    "ABCDE1234F",
+    "private.owner@example.com",
+  ]) {
+    assert.throws(
+      () => assertEntityCoreExternalResearchHashtagsSafe(hashtags),
+      (error) => error.code === "external_research_query_privacy_blocked"
+        && !error.message.includes(hashtags),
+      hashtags,
+    );
+  }
+  for (const hashtags of ["climate,energy", "renewableEnergy", "RBI2026", "public-health-policy"]) {
+    assert.equal(assertEntityCoreExternalResearchHashtagsSafe(hashtags), true, hashtags);
+  }
+});
+
 test("public-search normalization rejects likely private data before a request query can be built", () => {
   assert.throws(
     () => normalizeEntityCorePublicSearchQuery("Search this address owner.private@example.com"),
@@ -168,6 +191,14 @@ test("server API query entry points apply the same privacy guard before provider
     assert.ok(routeBlock.indexOf("assertEntityCoreExternalResearchQuerySafe(query)") < routeBlock.indexOf(call),
       name + " route must guard before invoking its provider.");
   }
+  const socialRouteCall = server.indexOf("socialResearch.search(query, { hashtags, limit })");
+  const socialRouteStart = server.lastIndexOf("if ((req.method === 'GET' || req.method === 'POST')", socialRouteCall);
+  const socialRouteBlock = server.slice(socialRouteStart, socialRouteCall);
+  assert.ok(socialRouteBlock.includes("assertEntityCoreExternalResearchHashtagsSafe(hashtags)"),
+    "Social research must screen the separate hashtag field before provider dispatch.");
+  assert.ok(socialRouteBlock.indexOf("assertEntityCoreExternalResearchHashtagsSafe(hashtags)")
+    < socialRouteBlock.indexOf("socialResearch.search(query, { hashtags, limit })"));
+
   assert.match(webSearch, /assertEntityCoreExternalResearchQuerySafe\(query\)/,
     "The web-search service must defend callers that do not enter through an HTTP route.");
   assert.equal(server.split('fallbackAvailable: error.code !== "external_research_query_privacy_blocked"').length - 1, 2,
@@ -275,12 +306,20 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     assert.equal(socialResult.body.query, socialQuery);
     assert.equal(socialResult.body.hashtags, "climate,energy");
 
+    const blockedHashtags = await post("/api/v1/research/social/search", {
+      query: socialQuery, hashtags: "9876543210", limit: "15",
+    });
+    assert.equal(blockedHashtags.response.status, 400);
+    assert.equal(blockedHashtags.body.error, "external_research_query_privacy_blocked");
+    assert.doesNotMatch(blockedHashtags.body.message, /9876543210/);
+
     const scholarlyQuery = "renewable energy policy";
     const scholarlyResult = await post("/api/v1/research/scholarly", { query: scholarlyQuery, rows: "10" });
     assert.equal(scholarlyResult.response.status, 200);
     assert.equal(scholarlyResult.body.query, scholarlyQuery);
 
-    assert.deepEqual(calls.map(({ service }) => service), ["web", "stock", "world-bank", "social", "scholarly"]);
+    assert.deepEqual(calls.map(({ service }) => service), ["web", "stock", "world-bank", "social", "scholarly"],
+      "A privacy-blocked hashtag request must not invoke the social provider.");
     assert.equal(calls[0].options.timeRange, "month");
     assert.equal(calls[1].options.exchange, "nse-equity");
     assert.equal(calls[3].options.hashtags, "climate,energy");
