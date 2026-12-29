@@ -1291,6 +1291,10 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
   assert.match(chat, /const childRoleFor = \(child: EntityTaskRecord\)/);
   assert.match(chat, /const readDirectChildren = \(parent: EntityTaskRecord, state: EntityState\)/);
+  assert.match(chat, /agentId === "data-scout" && priorRisk\s*&& matchingChildren\[0\]\?\.status !== "completed"/,
+    "A completed Data Scout child with its exact persisted output and invocation receipt must remain reusable when Risk is already present.");
+  assert.doesNotMatch(chat, /agentId === "data-scout" && priorRisk\)\s*\{\s*throw new Error\("Commander cannot recover Data Scout after Risk Auditor has already started"\)/,
+    "The pre-recovery guard must not reject a completed Data Scout child before the receipt-checked reuse path.");
   assert.match(chat, /childIds\.length > 2/);
   assert.match(chat, /new Set\(childIds\)\.size !== childIds\.length/);
   assert.match(chat, /existingChild\.status !== "interrupted"/);
