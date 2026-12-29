@@ -111,6 +111,7 @@ test("social hashtag privacy screening expands compact personal tags and identif
     "myHIVstatus",
     "9876543210",
     "ABCDE1234F",
+    "myABCDE1234F",
     "private.owner@example.com",
   ]) {
     assert.throws(
