@@ -3,6 +3,7 @@ import type {
   UniversalEntityTask,
 } from "./entity-core-orchestrator.mjs";
 import type {
+  EntityAgentCheckpoint,
   EntityAgentWorkspace,
   EntityAgentWorkspaceArtifactDraft,
 } from "./autonomous-entity-core.ts";
@@ -56,7 +57,15 @@ export interface EntityCoreAgentRuntimeOptions {
     append(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string; entries: Array<{ title: string; content: string; source: string; evidenceRefs: string[] }> }): Promise<unknown>;
   };
   checkpoints: {
-    load(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string; executionRunId?: string | null; stepId: string }): Promise<Record<string, unknown> | null>;
+    load(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string; executionRunId?: string | null; stepId: string; accountId?: string | null }): Promise<Record<string, unknown> | null>;
+    loadRecord?: (input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+      executionRunId?: string | null;
+      stepId: string;
+      accountId?: string | null;
+    }) => Promise<EntityAgentCheckpoint | null>;
     save(input: {
       agentId: EntityCoreAgentId;
       taskId: string;

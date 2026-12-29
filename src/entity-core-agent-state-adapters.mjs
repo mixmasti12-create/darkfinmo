@@ -345,6 +345,24 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     return (await options.loadState()) ?? createInitialEntityState();
   }
 
+  async function loadCheckpointRecord(input) {
+    const ownerAccountId = await resolvePrivateMemoryAccount(input.accountId);
+    const state = await readConsistentState();
+    const checkpoint = getEntityAgentCheckpoint(
+      state,
+      input.agentId,
+      input.taskId,
+      input.stepId,
+      input.executionRunId ?? null,
+      ownerAccountId,
+    );
+    if (!checkpoint) return null;
+    if (checkpoint.traceId !== input.traceId) {
+      throw new Error("Entity agent checkpoint trace does not match the requested execution identity.");
+    }
+    return JSON.parse(JSON.stringify(checkpoint));
+  }
+
   function updateState(transform) {
     const operation = writeQueue.then(async () => {
       const current = (await options.loadState()) ?? createInitialEntityState();
@@ -396,12 +414,11 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     checkpoints: Object.freeze({
-      async load({ agentId, taskId, stepId, executionRunId, accountId }) {
-        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
-        const state = await readConsistentState();
-        const checkpoint = getEntityAgentCheckpoint(
-          state, agentId, taskId, stepId, executionRunId ?? null, ownerAccountId,
-        );
+      async loadRecord(input) {
+        return loadCheckpointRecord(input);
+      },
+      async load(input) {
+        const checkpoint = await loadCheckpointRecord(input);
         return checkpoint ? JSON.parse(JSON.stringify(checkpoint.state)) : null;
       },
       async save(input) {

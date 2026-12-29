@@ -363,6 +363,76 @@ export function createEntityCoreAgentRuntime(options = {}) {
 
       const accountId = typeof context.entityCoreCanonicalAccountId === "string"
         ? context.entityCoreCanonicalAccountId : null;
+      const checkpointLookup = {
+        agentId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+        executionRunId: task.executionRunId ?? null,
+        stepId: step.stepId,
+        ...(accountId ? { accountId } : {}),
+      };
+      let resumeCheckpoint = null;
+      // A state-only checkpoint cannot distinguish a resumable start from a completed side-effecting step.
+      if (typeof options.checkpoints.loadRecord === "function") {
+        const checkpointRecord = await options.checkpoints.loadRecord(checkpointLookup);
+        if (checkpointRecord != null) {
+          const recordAccountId = checkpointRecord.accountId ?? null;
+          if (checkpointRecord.agentId !== agentId
+            || checkpointRecord.taskId !== task.taskId
+            || checkpointRecord.traceId !== task.traceId
+            || checkpointRecord.stepId !== step.stepId
+            || (checkpointRecord.executionRunId ?? null) !== (task.executionRunId ?? null)
+            || recordAccountId !== accountId) {
+            throw new Error("Completed agent checkpoint identity does not match the requested agent step.");
+          }
+          if (!["started", "completed", "failed"].includes(checkpointRecord.phase)) {
+            throw new Error("Agent checkpoint phase is invalid and cannot be resumed.");
+          }
+          const checkpointState = cloneJsonObject(
+            checkpointRecord.state,
+            "Agent resume checkpoint record",
+            MAX_CHECKPOINT_BYTES,
+          );
+          if (checkpointRecord.phase === "completed") {
+            if (typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
+              throw new Error("Completed agent checkpoint replay requires an explicit execution-run identity.");
+            }
+            if (!Number.isInteger(checkpointRecord.attempt) || checkpointRecord.attempt < 1
+              || !Number.isInteger(checkpointState.attempt) || checkpointState.attempt < 1
+              || checkpointRecord.attempt !== checkpointState.attempt
+              || checkpointState.executorId !== expectedExecutorId) {
+              throw new Error("Completed agent checkpoint metadata is invalid and cannot be replayed.");
+            }
+            const completedOutput = cloneJson(
+              checkpointState.output,
+              "Agent completed checkpoint output",
+              MAX_OUTPUT_BYTES,
+            );
+            if (!completedOutput || typeof completedOutput !== "object" || Array.isArray(completedOutput)
+              || completedOutput.agentId !== agentId) {
+              throw new Error("Completed agent checkpoint output is missing or belongs to another agent.");
+            }
+            if (workspaces) {
+              const workspaceReplayAllowed = await permitted({
+                operation: "workspace.read",
+                agentId,
+                permissionKeys: ["entity.workspace.read"],
+                task,
+                step,
+                context,
+              });
+              if (!workspaceReplayAllowed) {
+                throw new Error("The Core permission check denied " + agentId + " task workspace access.");
+              }
+            }
+            return completedOutput;
+          }
+          resumeCheckpoint = checkpointState;
+        }
+      } else {
+        resumeCheckpoint = await options.checkpoints.load(checkpointLookup);
+      }
+
       const privateMemory = normalizeMemoryItems(await options.memory.read({
         agentId,
         taskId: task.taskId,
@@ -370,14 +440,6 @@ export function createEntityCoreAgentRuntime(options = {}) {
         limit: maxMemoryItems,
         accountId,
       }), maxMemoryItems);
-      const resumeCheckpoint = await options.checkpoints.load({
-        agentId,
-        taskId: task.taskId,
-        traceId: task.traceId,
-        executionRunId: task.executionRunId ?? null,
-        stepId: step.stepId,
-        ...(accountId ? { accountId } : {}),
-      });
       const skills = normalizeSkills(await loadSkills({
         agentId,
         taskId: task.taskId,

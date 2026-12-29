@@ -1,4 +1,5 @@
 import type {
+  EntityAgentCheckpoint,
   EntityAgentMemoryDraft,
   EntityAgentWorkspace,
   EntityAgentWorkspaceArtifactDraft,
@@ -54,12 +55,21 @@ export function createEntityCoreAgentStateAdapters(options: {
     }): Promise<EntityState>;
   };
   checkpoints: {
+    loadRecord(input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+      executionRunId?: string | null;
+      stepId: string;
+      accountId?: string | null;
+    }): Promise<EntityAgentCheckpoint | null>;
     load(input: {
       agentId: EntityCoreAgentId;
       taskId: string;
       traceId: string;
       executionRunId?: string | null;
       stepId: string;
+      accountId?: string | null;
     }): Promise<Record<string, unknown> | null>;
     save(input: {
       agentId: EntityCoreAgentId;
