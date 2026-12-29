@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
+import { inspectEntityCoreExternalResearchQuery } from "./entity-core-external-query-safety.mjs";
 import {
   listRecoveredResearchPages,
   removeRecoveredResearchPage,
@@ -365,13 +366,14 @@ export function FreeWebResearch() {
     }
   }
 
+  const directQueryInspection = inspectEntityCoreExternalResearchQuery(query.trim());
   const directQuery = encodeURIComponent(query.trim());
-  const directLinks = [
+  const directLinks = directQueryInspection.allowed ? [
     { name: "Google", href: "https://www.google.com/search?q=" + directQuery },
     { name: "Bing", href: "https://www.bing.com/search?q=" + directQuery },
     { name: "DuckDuckGo", href: "https://html.duckduckgo.com/html/?q=" + directQuery },
     { name: "Brave Search", href: "https://search.brave.com/search?q=" + directQuery },
-  ];
+  ] : [];
 
   return (
     <section className="free-web-research" aria-labelledby="free-web-research-title">
@@ -455,14 +457,18 @@ export function FreeWebResearch() {
         </div>
       ) : null}
 
-      <div className="free-web-direct">
-        <span className="tiny muted">Open a search engine directly when community HTML search is unavailable:</span>
-        <div>
-          {directLinks.map((link) => (
-            <a key={link.name} href={link.href} target="_blank" rel="noopener noreferrer">{link.name}</a>
-          ))}
+      {directLinks.length > 0 ? (
+        <div className="free-web-direct">
+          <span className="tiny muted">Open a search engine directly when community HTML search is unavailable:</span>
+          <div>
+            {directLinks.map((link) => (
+              <a key={link.name} href={link.href} target="_blank" rel="noopener noreferrer">{link.name}</a>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : query.trim().length >= 2 ? (
+        <p className="free-web-error" role="note">Direct search-engine links are withheld because this query appears to contain private information. Remove the private details before searching externally.</p>
+      ) : null}
       <form className="free-web-manual-import" onSubmit={(event) => void importManualUrl(event)}>
         <label>
           Paste a public page URL from Google or another search engine
