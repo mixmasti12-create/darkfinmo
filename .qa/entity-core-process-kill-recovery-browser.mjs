@@ -721,7 +721,6 @@ try {
       item.agentId === "data-scout" && item.phase === "completed"
         && item.executionRunId === beforeReload.executionRunId),
       "The resumed Data Scout run must persist a completed specialist checkpoint.");
-  }
   } else if (isRiskResumeMode) {
     assert.ok(interruptedBeforeResume);
     assert.equal(beforeReload.taskId, interruptedBeforeResume.taskId);
