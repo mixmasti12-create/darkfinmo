@@ -1181,6 +1181,41 @@ test("cancelling while public search response bodies are streaming aborts active
 });
 
 
+test("does not parse challenge-page headings as SearXNG search evidence", async () => {
+  let jsonRequests = 0;
+  const challengeHtml = '<html><head><title>Cloudflare security check</title></head><body>'
+    + '<h1>Checking your browser</h1>'
+    + '<h2><a href="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/">'
+    + 'Continue after human verification</a></h2>'
+    + '<p>Complete the security challenge to continue.</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonRequests += 1;
+        return textResponse(challengeHtml);
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      if (url.hostname === "news.google.com") {
+        return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("Reserve Bank of India policy");
+
+  assert.equal(result.searchSources[0].status, "unavailable",
+    "challenge markup containing a heading/link must not be mistaken for a public result");
+  assert.equal(result.results.length, 0,
+    "an access-check destination must never become a research source");
+  assert.equal(jsonRequests, 0,
+    "a CAPTCHA/access challenge must not trigger a response-format retry");
+});
+
 test("retries an unparseable SearXNG HTML page through that same instance's enabled JSON API", async () => {
   const requests = [];
   const unrecognizedHtml = '<html><head><title>Updated search theme</title></head>'
