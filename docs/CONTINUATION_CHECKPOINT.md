@@ -840,7 +840,7 @@ The connected GitHub integration exposes read-only branch-protection/ruleset ins
 
 ### Open pull-request validation snapshot
 
-The current open PR search returns 13 PRs: 12 code PRs (#855–#866) plus stale draft documentation PR #808. The following exact current heads have completed their PR-event GitHub Actions workflows successfully and each reports a successful CircleCI `ci/circleci: verify` status:
+At checkpoint creation the open PR search returned 13 PRs: 12 code PRs (#855–#866) plus stale draft documentation PR #808. This checkpoint update then opened PR #867, bringing the current open total to 14 (12 code PRs and two documentation PRs). PR #867 is this one-file documentation refresh; its exact-head CI must be rechecked after this reconciliation commit. The following exact current heads have completed their PR-event GitHub Actions workflows successfully and each reports a successful CircleCI `ci/circleci: verify` status:
 
 | PR | Current exact head | Scope |
 |---|---|---|
