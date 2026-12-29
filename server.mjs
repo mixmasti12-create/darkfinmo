@@ -1043,10 +1043,17 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, stockIntelligence.status());
         return;
       }
-      if (req.method === 'GET' && path === '/api/v1/intelligence/search') {
-        const query = requestUrl.searchParams.get('q') || '';
-        const timeRange = requestUrl.searchParams.get('time_range') || '';
-        const exchange = requestUrl.searchParams.get('exchange') || '';
+      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/intelligence/search') {
+        const body = req.method === 'POST' ? await readJson(req) : null;
+        const query = req.method === 'POST'
+          ? (typeof body.query === 'string' ? body.query : '')
+          : requestUrl.searchParams.get('q') || '';
+        const timeRange = req.method === 'POST'
+          ? (typeof body.timeRange === 'string' ? body.timeRange : '')
+          : requestUrl.searchParams.get('time_range') || '';
+        const exchange = req.method === 'POST'
+          ? (typeof body.exchange === 'string' ? body.exchange : '')
+          : requestUrl.searchParams.get('exchange') || '';
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await stockIntelligence.research(query, { timeRange, exchange }));
@@ -1068,8 +1075,11 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, worldBankData.status());
         return;
       }
-      if (req.method === 'GET' && path === '/api/v1/research/world-bank') {
-        const query = requestUrl.searchParams.get('q') || '';
+      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/world-bank') {
+        const body = req.method === 'POST' ? await readJson(req) : null;
+        const query = req.method === 'POST'
+          ? (typeof body.query === 'string' ? body.query : '')
+          : requestUrl.searchParams.get('q') || '';
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await worldBankData.research(query));
@@ -1095,9 +1105,14 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, webSearch.status());
         return;
       }
-      if (req.method === 'GET' && path === '/api/v1/research/search') {
-        const query = requestUrl.searchParams.get('q') || '';
-        const timeRange = requestUrl.searchParams.get('time_range') || '';
+      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/search') {
+        const body = req.method === 'POST' ? await readJson(req) : null;
+        const query = req.method === 'POST'
+          ? (typeof body.query === 'string' ? body.query : '')
+          : requestUrl.searchParams.get('q') || '';
+        const timeRange = req.method === 'POST'
+          ? (typeof body.timeRange === 'string' ? body.timeRange : '')
+          : requestUrl.searchParams.get('time_range') || '';
         const searchController = new AbortController();
         const requestStartedAt = Date.now();
         const requestId = randomBytes(8).toString('hex');
@@ -1152,7 +1167,7 @@ export function createDarkFinmoServer(options = {}) {
             event: 'public_search_request',
             requestId,
             occurredAt: new Date().toISOString(),
-            method: 'GET',
+            method: req.method,
             route: '/api/v1/research/search',
             outcome,
             responseStatus,
@@ -1183,10 +1198,17 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, socialResearch.status());
         return;
       }
-      if (req.method === 'GET' && path === '/api/v1/research/social/search') {
-        const query = requestUrl.searchParams.get('q') || '';
-        const hashtags = requestUrl.searchParams.get('hashtags') || '';
-        const limit = requestUrl.searchParams.get('limit') || undefined;
+      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/social/search') {
+        const body = req.method === 'POST' ? await readJson(req) : null;
+        const query = req.method === 'POST'
+          ? (typeof body.query === 'string' ? body.query : '')
+          : requestUrl.searchParams.get('q') || '';
+        const hashtags = req.method === 'POST'
+          ? (typeof body.hashtags === 'string' ? body.hashtags : '')
+          : requestUrl.searchParams.get('hashtags') || '';
+        const limit = req.method === 'POST'
+          ? (typeof body.limit === 'string' ? body.limit : undefined)
+          : requestUrl.searchParams.get('limit') || undefined;
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
@@ -1255,9 +1277,14 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, scholarlyResearch.status());
         return;
       }
-      if (req.method === 'GET' && path === '/api/v1/research/scholarly') {
-        const query = requestUrl.searchParams.get('q') || '';
-        const rows = requestUrl.searchParams.get('rows') || undefined;
+      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/scholarly') {
+        const body = req.method === 'POST' ? await readJson(req) : null;
+        const query = req.method === 'POST'
+          ? (typeof body.query === 'string' ? body.query : '')
+          : requestUrl.searchParams.get('q') || '';
+        const rows = req.method === 'POST'
+          ? (typeof body.rows === 'string' ? body.rows : undefined)
+          : requestUrl.searchParams.get('rows') || undefined;
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await scholarlyResearch.search(query, { rows }));
