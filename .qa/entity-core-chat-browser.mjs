@@ -1007,7 +1007,7 @@ try {
   });
   await quotaPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await quotaPage.locator(".entity-chat").waitFor({ state: "visible" });
-  const quotaFailurePrompt = "Research a public software security announcement."; 
+  const quotaFailurePrompt = "Research a public software security announcement.";
   await quotaPage.getByRole("textbox", { name: "Message Entity Core" }).fill(quotaFailurePrompt);
   await quotaPage.getByRole("button", { name: "Send ↑", exact: true }).click();
   await quotaPage.locator(".entity-chat-message.is-assistant")
