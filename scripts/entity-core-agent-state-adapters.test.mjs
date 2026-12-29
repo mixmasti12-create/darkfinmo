@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
+import { createInitialEntityState, resumeInterruptedEntityTask } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentStateAdapters } from "../src/entity-core-agent-state-adapters.mjs";
 import { createEntityCoreSpecialistFactory } from "../src/entity-core-specialist-factory.mjs";
 import { createEntityCoreSpecialistRuntimeBridge } from "../src/entity-core-specialist-runtime-bridge.mjs";
@@ -316,6 +316,140 @@ test("state adapters surface non-persistent storage failures instead of reportin
   assert.equal(state.agentMemories["data-scout"], undefined);
 });
 
+
+test("a read-only recovery run gets a fresh tool receipt without mutating the abandoned run receipt", async () => {
+  let sequence = 0;
+  let state = {
+    ...createInitialEntityState(),
+    tasks: [{
+      taskId: "task-tool-recovery",
+      traceId: "trace-tool-recovery",
+      conversationId: "conversation-tool-recovery",
+      query: "Research a public topic.",
+      domain: "general",
+      capabilityId: "general.public-web-research",
+      status: "running",
+      summary: "Data Scout was executing before process loss.",
+      evidenceMemoryIds: [],
+      createdAt: "2026-12-29T10:00:00.000Z",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      completedAt: null,
+      executionRunId: "run-before-process-loss",
+      resumeAttempts: 0,
+      executionPlan: {
+        version: 1,
+        capabilityId: "general.public-web-research",
+        approvalGate: "user-action",
+        steps: [{
+          stepId: "collect-public-evidence",
+          instruction: "Collect public evidence.",
+          expectedOutcome: "A bounded source manifest.",
+          agentId: "data-scout",
+          executorId: "entity-core-public-research",
+          dependsOn: [],
+        }],
+      },
+    }],
+    taskTrace: [],
+    executionToolInvocations: [],
+  };
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    now: () => new Date("2026-12-29T10:00:01.000Z"),
+    makeId: (prefix) => prefix + "-receipt-" + (++sequence),
+  });
+
+  const abandoned = await adapters.toolInvocations.start({
+    taskId: "task-tool-recovery",
+    traceId: "trace-tool-recovery",
+    executionRunId: "run-before-process-loss",
+    stepId: "collect-public-evidence",
+    agentId: "data-scout",
+    accountId: null,
+    toolId: "entity-core-public-research",
+    capabilityId: "general.public-web-research",
+    contractId: "entity-core.public-research.v1",
+    permissionKeys: ["entity.research.read"],
+    inputManifest: { queryFingerprint: "mutex-research-1" },
+  });
+  assert.equal(state.executionToolInvocations[0].status, "started");
+
+  state = {
+    ...state,
+    tasks: state.tasks.map((item) => item.taskId === "task-tool-recovery"
+      ? { ...item, status: "interrupted", updatedAt: "2026-12-29T10:01:00.000Z" }
+      : item),
+  };
+  state = resumeInterruptedEntityTask(
+    state,
+    "task-tool-recovery",
+    "conversation-tool-recovery",
+    new Date("2026-12-29T10:02:00.000Z"),
+    (prefix) => prefix + "-resume-" + (++sequence),
+    "browser-session-after-restart",
+  );
+  const resumedTask = state.tasks.find((item) => item.taskId === "task-tool-recovery");
+  assert.equal(resumedTask.status, "running");
+  assert.notEqual(resumedTask.executionRunId, "run-before-process-loss");
+  assert.equal(resumedTask.resumeAttempts, 1);
+
+  const resumed = await adapters.toolInvocations.start({
+    taskId: resumedTask.taskId,
+    traceId: resumedTask.traceId,
+    executionRunId: resumedTask.executionRunId,
+    stepId: "collect-public-evidence",
+    agentId: "data-scout",
+    accountId: null,
+    toolId: "entity-core-public-research",
+    capabilityId: "general.public-web-research",
+    contractId: "entity-core.public-research.v1",
+    permissionKeys: ["entity.research.read"],
+    inputManifest: { queryFingerprint: "mutex-research-1" },
+  });
+  assert.notEqual(resumed.invocationId, abandoned.invocationId);
+
+  const oldReceipt = state.executionToolInvocations.find((item) => item.invocationId === abandoned.invocationId);
+  const newReceipt = state.executionToolInvocations.find((item) => item.invocationId === resumed.invocationId);
+  assert.equal(oldReceipt.executionRunId, "run-before-process-loss");
+  assert.equal(oldReceipt.status, "started",
+    "The abandoned invocation remains an immutable record of the interrupted execution.");
+  assert.equal(oldReceipt.inputHash, abandoned.inputHash);
+  assert.equal(newReceipt.executionRunId, resumedTask.executionRunId);
+  assert.equal(newReceipt.status, "started");
+
+  await assert.rejects(
+    () => adapters.toolInvocations.start({
+      taskId: resumedTask.taskId,
+      traceId: resumedTask.traceId,
+      executionRunId: resumedTask.executionRunId,
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      accountId: null,
+      toolId: "entity-core-public-research",
+      capabilityId: "general.public-web-research",
+      contractId: "entity-core.public-research.v1",
+      permissionKeys: ["entity.research.read"],
+      inputManifest: { queryFingerprint: "mutex-research-1" },
+    }),
+    /already has an open tool invocation for this run step/,
+    "A second dispatch for the same step/run is rejected before the handler can execute twice.",
+  );
+
+  const completed = await adapters.toolInvocations.finish({
+    invocationId: resumed.invocationId,
+    status: "succeeded",
+    output: { taskDisposition: "completed", summary: "Data Scout completed the fresh read-only run." },
+  });
+  const completedReceipt = completed.executionToolInvocations.find((item) =>
+    item.invocationId === resumed.invocationId);
+  assert.equal(completedReceipt.status, "succeeded");
+  assert.match(completedReceipt.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(state.executionToolInvocations.find((item) => item.invocationId === abandoned.invocationId).status, "started");
+});
 
 test("verification adapter stores distinct source-provenance and Quant integrity reviews bound to exact tool and model invocations", async () => {
   let state = createInitialEntityState();
