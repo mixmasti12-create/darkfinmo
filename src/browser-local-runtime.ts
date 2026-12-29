@@ -6,6 +6,7 @@ import {
   DEFAULT_SHARED_BROWSER_MODEL_ID,
   subscribeBrowserModelKernelStatus,
 } from "./browser-model-kernel-status.ts";
+import { getBrowserModelArtifactPin } from "./browser-model-artifact-manifest.ts";
 
 export const DEFAULT_BROWSER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 export const COMPATIBLE_BROWSER_MODEL_ID = COMPATIBLE_SHARED_BROWSER_MODEL_ID;
@@ -57,13 +58,13 @@ export interface BrowserModelProbe {
   contentRange?: string | null;
   contentLength?: string | null;
 }
-const MODEL_REPOSITORIES: Record<string, string> = Object.fromEntries(
-  BROWSER_MODEL_CATALOG.map((model) => [model.modelId, model.modelId] as const),
-);
 function modelAssetUrl(modelId: string, filename: string): string {
-  const repository = MODEL_REPOSITORIES[modelId];
-  if (!repository) throw new Error("Unsupported browser model diagnostic target.");
-  return "https://huggingface.co/mlc-ai/" + repository + "/resolve/main/" + filename;
+  const pin = getBrowserModelArtifactPin(modelId);
+  if (!pin) throw new Error("Unsupported browser model diagnostic target.");
+  // Diagnostics must probe the same immutable snapshot that the inference
+  // worker loads; checking resolve/main can report a healthy mutable artifact
+  // while the exact approved revision used by the loader is unavailable.
+  return pin.modelUrl + "/" + encodeURIComponent(filename);
 }
 async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserModelProbe> {
   const controller = new AbortController();
