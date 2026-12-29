@@ -62,10 +62,14 @@ test("state adapters persist per-agent memory and checkpoint data through inject
   assert.equal(checkpointRecord.executionRunId, "run-checkpoint-1");
   assert.equal(checkpointRecord.attempt, 1);
   assert.deepEqual(checkpointRecord.state, checkpoint);
-  assert.equal(await adapters.checkpoints.loadRecord({
-    agentId: "data-scout", taskId: "task-1", traceId: "different-trace",
-    executionRunId: "run-checkpoint-1", stepId: "collect",
-  }), null, "checkpoint metadata must remain bound to its exact trace identity");
+  await assert.rejects(
+    adapters.checkpoints.loadRecord({
+      agentId: "data-scout", taskId: "task-1", traceId: "different-trace",
+      executionRunId: "run-checkpoint-1", stepId: "collect",
+    }),
+    /trace does not match the requested execution identity/,
+    "checkpoint metadata must remain bound to its exact trace identity",
+  );
   assert.equal(await adapters.checkpoints.load({
     agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1",
     executionRunId: "run-checkpoint-1", stepId: "collect",
