@@ -226,6 +226,22 @@ function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
   return { results: filtered, outOfRangeCount, unverifiedCount };
 }
 
+function normalizeSearxPublishedDate(value) {
+  if (typeof value !== "string") return normalizePublishedDate(value);
+  const candidate = value.trim();
+  // SearXNG MainResult.pubdate is documented as strftime("%Y-%m-%d %H:%M:%S%z"),
+  // for example "2026-12-29 10:30:00+0000". Convert only this exact,
+  // timezone-qualified shape into the strict ISO input accepted by the
+  // shared publication-date normalizer.
+  const searxPubdate = candidate.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})([+-]\d{4})$/);
+  if (searxPubdate) {
+    const iso = searxPubdate[1] + "T" + searxPubdate[2]
+      + searxPubdate[3].slice(0, 3) + ":" + searxPubdate[3].slice(3);
+    return normalizePublishedDate(iso);
+  }
+  return normalizePublishedDate(candidate);
+}
+
 function parseSearxJsonResults(payload, base) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)
     || !Array.isArray(payload.results)) {
@@ -248,7 +264,7 @@ function parseSearxJsonResults(payload, base) {
       url,
       snippet,
       engine,
-      ...normalizePublishedDate(publishedValue),
+      ...normalizeSearxPublishedDate(publishedValue),
     });
   }
   if (payload.results.length === 0) {
