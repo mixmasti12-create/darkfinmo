@@ -14,7 +14,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
-import { assertEntityCoreExternalResearchQuerySafe } from './src/entity-core-external-query-safety.mjs';
+import { assertEntityCoreExternalResearchQuerySafe, assertEntityCoreExternalResearchHashtagsSafe } from './src/entity-core-external-query-safety.mjs';
 import { createResearchPageService } from './research-page.mjs';
 import { createSocialResearchService } from './social-research.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
@@ -1211,6 +1211,7 @@ export function createDarkFinmoServer(options = {}) {
           : requestUrl.searchParams.get('limit') || undefined;
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
+          assertEntityCoreExternalResearchHashtagsSafe(hashtags);
           sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
         } catch (error) {
           const known = new Set(['invalid_query', 'external_research_query_privacy_blocked', 'invalid_hashtags', 'invalid_result_limit', 'social_rate_limited']);
