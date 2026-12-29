@@ -1279,6 +1279,14 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
   assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
   assert.match(chat, /entityCoreReviewedChildTask/);
+  assert.match(chat, /executeFinanceNewsRiskAuditCapability\(input\.priorOutputs,\s*input\.context\.entityCoreReviewedChildTask,\s*\)/,
+    "Risk Auditor recovery must receive the exact cross-task Data Scout child reference.");
+  assert.match(chat, /reviewedChildRecord\?\.stepId !== "collect-finance-evidence"/);
+  assert.match(chat, /item\.toolId === "entity-core-finance-news"/);
+  assert.match(chat, /const scoutSources = Array\.isArray\(scoutOutput\?\.output\?\.sources\)/,
+    "Recovery must reconstruct Risk review from the persisted Data Scout source manifest.");
+  assert.match(chat, /scoutOutput\?\.output\?\.quantitativeReviewMaterial/,
+    "Recovery must retain the original Data Scout quantitative review material.");
   assert.match(agentDispatch, /reviewedTaskId/);
   assert.match(stateAdapters, /reviewedTaskId/);
   assert.match(stateAdapters, /Cross-task Risk verification requires two completed-scope sibling children/);
