@@ -186,12 +186,22 @@ test("private workspaces and checkpoints are isolated by the currently signed-in
     await adapters.checkpoints.load({ ...checkpointInput, accountId: accountA }),
     { owner: "account-a", evidenceRefs: ["source-a"] },
   );
+  const ownerCheckpointRecord = await adapters.checkpoints.loadRecord({
+    ...checkpointInput,
+    accountId: accountA,
+  });
+  assert.equal(ownerCheckpointRecord.phase, "completed");
+  assert.equal(ownerCheckpointRecord.accountId, accountA);
+  assert.equal(ownerCheckpointRecord.executionRunId, "shared-run");
+  assert.deepEqual(ownerCheckpointRecord.state, { owner: "account-a", evidenceRefs: ["source-a"] });
 
   activeAccountId = accountB;
   assert.deepEqual((await adapters.workspaces.load(workspaceInput)).artifacts, [],
     "account B cannot retrieve account A's task workspace");
   assert.equal(await adapters.checkpoints.load(checkpointInput), null,
     "account B cannot retrieve account A's execution checkpoint");
+  assert.equal(await adapters.checkpoints.loadRecord(checkpointInput), null,
+    "account B cannot retrieve account A's full execution checkpoint record");
   await adapters.workspaces.append({
     ...workspaceInput,
     entries: [{ title: "Owner B notes", content: "Account B private evidence summary." }],
