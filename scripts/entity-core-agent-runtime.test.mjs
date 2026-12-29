@@ -3450,6 +3450,16 @@ test("completed checkpoint replay fails closed on identity mismatch or malformed
       error: /identity does not match/,
     },
     {
+      name: "outer attempt differs from completed state",
+      record: { ...base, attempt: 2 },
+      error: /metadata is invalid/,
+    },
+    {
+      name: "completed state attempt differs from outer record",
+      record: { ...base, state: { ...base.state, attempt: 2 } },
+      error: /metadata is invalid/,
+    },
+    {
       name: "wrong agent executor",
       record: { ...base, state: { ...base.state, executorId: "entity-core-agent:data-scout" } },
       error: /metadata is invalid/,
