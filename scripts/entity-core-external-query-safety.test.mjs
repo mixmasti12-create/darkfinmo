@@ -271,6 +271,7 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
   const social = await readFile(new URL("../src/social-research.tsx", import.meta.url), "utf8");
   const marketHistory = await readFile(new URL("../src/market-history-panel.tsx", import.meta.url), "utf8");
   const autonomousConsole = await readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8");
+  const diagnostics = await readFile(new URL("../src/entity-core-diagnostics.tsx", import.meta.url), "utf8");
   for (const [name, source, route] of [
     ["Entity Core public search", chat, "/api/v1/research/search"],
     ["Entity Core issuer search", chat, "/api/v1/intelligence/search"],
@@ -293,6 +294,10 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     "Autonomous Entity Console POST helper must put research text in the JSON body.");
   assert.ok(!autonomousConsole.includes("/api/v1/research/search?q="),
     "Autonomous Entity Console must not put research query text in a URL.");
+  assert.match(diagnostics, /fetch\("\/api\/v1\/intelligence\/search",\{method:"POST"/,
+    "Entity Core diagnostics must send its research probe in a POST body.");
+  assert.match(diagnostics, /body:JSON\.stringify\(\{query:"RBI repo rate"/,
+    "Entity Core diagnostics must keep its query in the request body.");
   assert.match(freeWeb, /directQueryInspection = inspectEntityCoreExternalResearchQuery\(query\.trim\(\)\)/,
     "Free Web Research must screen direct provider fallbacks before linking query text.");
   assert.match(freeWeb, /directLinks = directQueryInspection\.allowed \?/, 
