@@ -1064,7 +1064,10 @@ test("accepts a result at exactly half-query term coverage", async () => {
         },
       ],
     }],
-    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+    fetchImpl: async (rawUrl) => {
+      if (new URL(rawUrl).hostname === "news.google.com") rssRequests += 1;
+      throw new Error("RSS fallback should not be used for an ordinary research query.");
+    },
   });
 
   const result = await service.search("RBI repo rate policy");
@@ -1099,6 +1102,7 @@ test("does not treat an abbreviation embedded in a longer word as an exact phras
 });
 
 test("withholds every low-relevance result when no provider returns a strong candidate", async () => {
+  let rssRequests = 0;
   const service = createFreeWebSearchService({
     sourceAdapters: [{
       id: "single-public-search", name: "Single public search",
@@ -1119,6 +1123,7 @@ test("withholds every low-relevance result when no provider returns a strong can
   assert.equal(result.withheldLowRelevanceCount, 1);
   assert.match(result.warning, /no public result met the relevance threshold/i);
   assert.match(result.warning, /no search lead was passed to Entity Core/i);
+  assert.equal(rssRequests, 0, "ordinary research with no news intent and no date window must not invoke news RSS");
 });
 
 
