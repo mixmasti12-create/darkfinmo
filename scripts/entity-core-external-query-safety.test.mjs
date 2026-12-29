@@ -269,6 +269,8 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
   const freeWeb = await readFile(new URL("../src/free-web-research.tsx", import.meta.url), "utf8");
   const desk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
   const social = await readFile(new URL("../src/social-research.tsx", import.meta.url), "utf8");
+  const marketHistory = await readFile(new URL("../src/market-history-panel.tsx", import.meta.url), "utf8");
+  const autonomousConsole = await readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8");
   for (const [name, source, route] of [
     ["Entity Core public search", chat, "/api/v1/research/search"],
     ["Entity Core issuer search", chat, "/api/v1/intelligence/search"],
@@ -276,6 +278,8 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     ["Free Web Research", freeWeb, "/api/v1/research/search"],
     ["Research Desk", desk, "/api/v1/research/scholarly"],
     ["Social Research", social, "/api/v1/research/social/search"],
+    ["Market History issuer search", marketHistory, "/api/v1/intelligence/search"],
+    ["Autonomous Entity Console public search", autonomousConsole, "/api/v1/research/search"],
   ]) {
     const routeIndex = source.indexOf(route);
     assert.ok(routeIndex >= 0, name + " must reference its same-origin search endpoint.");
