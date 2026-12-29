@@ -101,8 +101,8 @@ test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-
   assert.ok(policy);
   assert.equal(policy.searchProviderCount, 3);
   assert.deepEqual(policy.searchProviders, [
-    "alpha.example.test (SearXNG HTML)",
-    "beta.example.test (SearXNG HTML)",
+    "alpha.example.test (SearXNG public search)",
+    "beta.example.test (SearXNG public search)",
     "DuckDuckGo HTML",
   ]);
   assert.ok(result.results.every(item => item.retrievedAt === result.retrievedAt));
@@ -476,7 +476,7 @@ test("default anonymous metasearch pool includes the independently healthy BareS
   const status = service.status();
   const bareSearch = status.sourceRegistry.find((item) => item.id === "searxng-baresearch-org");
   assert.equal(status.metasearchNodesConfigured, 5);
-  assert.equal(bareSearch?.name, "baresearch.org (SearXNG HTML)");
+  assert.equal(bareSearch?.name, "baresearch.org (SearXNG public search)");
   assert.equal(bareSearch?.type, "public_metasearch_node");
   assert.equal(bareSearch?.accessMode, "anonymous_public_http");
   assert.equal(bareSearch?.requiresApiKey, false);
@@ -1230,6 +1230,8 @@ test("retries an unparseable SearXNG HTML page through that same instance's enab
   assert.equal(result.results[0].publishedDate, "2026-12-29");
   assert.equal(result.results[0].publicationDateStatus, "available");
   assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(result.searchSources[0].name, "search.example.test (SearXNG public search)");
+  assert.deepEqual(result.results[0].searchProviders, ["search.example.test (SearXNG public search)"]);
   assert.equal(result.searchSources[1].status, "no_results");
   assert.equal(result.newsOnlyFallback, false);
 });
