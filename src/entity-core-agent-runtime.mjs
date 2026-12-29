@@ -351,6 +351,16 @@ export function createEntityCoreAgentRuntime(options = {}) {
       });
       if (!allowed) throw new Error("The Core permission check denied " + agentId + " execution.");
 
+      const memoryAllowed = await permitted({
+        operation: "memory.read",
+        agentId,
+        permissionKeys: ["entity.memory.read"],
+        task,
+        step,
+        context,
+      });
+      if (!memoryAllowed) throw new Error("Private memory access was not authorized for " + agentId + ".");
+
       const accountId = typeof context.entityCoreCanonicalAccountId === "string"
         ? context.entityCoreCanonicalAccountId : null;
       const checkpointLookup = {
@@ -400,6 +410,19 @@ export function createEntityCoreAgentRuntime(options = {}) {
               || completedOutput.agentId !== agentId) {
               throw new Error("Completed agent checkpoint output is missing or belongs to another agent.");
             }
+            if (workspaces) {
+              const workspaceReplayAllowed = await permitted({
+                operation: "workspace.read",
+                agentId,
+                permissionKeys: ["entity.workspace.read"],
+                task,
+                step,
+                context,
+              });
+              if (!workspaceReplayAllowed) {
+                throw new Error("The Core permission check denied " + agentId + " task workspace access.");
+              }
+            }
             return completedOutput;
           }
           resumeCheckpoint = checkpointState;
@@ -408,15 +431,6 @@ export function createEntityCoreAgentRuntime(options = {}) {
         resumeCheckpoint = await options.checkpoints.load(checkpointLookup);
       }
 
-      const memoryAllowed = await permitted({
-        operation: "memory.read",
-        agentId,
-        permissionKeys: ["entity.memory.read"],
-        task,
-        step,
-        context,
-      });
-      if (!memoryAllowed) throw new Error("Private memory access was not authorized for " + agentId + ".");
       const privateMemory = normalizeMemoryItems(await options.memory.read({
         agentId,
         taskId: task.taskId,
