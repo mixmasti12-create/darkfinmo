@@ -1191,7 +1191,7 @@ test("retries an unparseable SearXNG HTML page through that same instance's enab
       title: "Reserve Bank of India monetary policy decision",
       url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=policy",
       content: "Reserve Bank of India monetary policy decision and repo rate statement.",
-      pubdate: "2026-12-29T10:30:00+00:00",
+      pubdate: "2026-12-29 10:30:00+0000",
       engines: ["google"],
     }],
   };
