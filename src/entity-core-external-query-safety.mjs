@@ -120,7 +120,10 @@ export function assertEntityCoreExternalResearchHashtagsSafe(value) {
   }
   const tags = value.split(/[,\s]+/).map((item) => item.trim().replace(/^#+/, "")).filter(Boolean);
   const expanded = tags.map((tag) => {
-    let text = tag.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+    let text = tag
+      .replace(/([A-Z]{2,})([a-z]{2,})/g, "$1 $2")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ");
     text = text.replace(PERSONAL_HASHTAG_PREFIX, "$1 ");
     return text;
   }).join(" ");
