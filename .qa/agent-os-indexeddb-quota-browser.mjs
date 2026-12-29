@@ -130,8 +130,47 @@ try {
     assert.equal(count, 0,
       "A failed seed transaction must not leave partially initialized records in " + storeName + ".");
   }
+
+  // The one-shot quota fault has now cleared. The same worker/client must be
+  // able to retry initialization without requiring a full page reload.
+  const recovered = await page.evaluate(async (version) => {
+    const client = window.__darkfinmoQuotaFailureClient;
+    const health = await client.request("/health");
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-agent-os-browser", version);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("Could not reopen Browser Agent OS after its retry."));
+    });
+    try {
+      const names = Array.from(db.objectStoreNames);
+      const transaction = db.transaction(names, "readonly");
+      const counts = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
+        const request = transaction.objectStore(name).count();
+        request.onsuccess = () => resolve([name, request.result]);
+        request.onerror = () => reject(request.error ?? new Error("Could not inspect retried Browser Agent OS state."));
+      })));
+      const completed = new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error ?? new Error("Retried Browser Agent OS inspection failed."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Retried Browser Agent OS inspection was aborted."));
+      });
+      await completed;
+      return { health, counts: Object.fromEntries(counts) };
+    } finally {
+      db.close();
+    }
+  }, schemaVersion);
+  assert.equal(recovered.health.status, "ok",
+    "The same Browser Agent OS worker must recover after the transient initialization failure.");
+  assert.ok((recovered.counts.agents ?? 0) >= 6,
+    "A successful in-place retry must seed the full permanent workforce.");
+  assert.ok((recovered.counts.skills ?? 0) > 0 && (recovered.counts.workspaces ?? 0) > 0,
+    "A successful in-place retry must seed skills and private workspaces.");
+  assert.ok((recovered.counts.meta ?? 0) >= 2,
+    "A successful in-place retry must commit schema and creator metadata.");
+
   assert.deepEqual(pageErrors, [], "Quota-aborted Browser Agent OS initialization must not produce uncaught page errors.");
-  console.log("PASS: Browser Agent OS rejects a synchronous quota failure during workforce seeding and leaves every IndexedDB store empty; no partial agent, workspace, skill or memory initialization is exposed.");
+  console.log("PASS: Browser Agent OS atomically rejects a synchronous quota failure with every store empty, then retries successfully in the same worker after the one-shot storage fault clears.");
 } finally {
   await page.evaluate(() => window.__darkfinmoQuotaFailureClient?.dispose()).catch(() => undefined);
   await context.close();
