@@ -762,9 +762,9 @@ test("Browser Agent OS rejects an evidence idempotency key reused for a differen
   const core = await read("src/browser-agent-os/core.ts");
   const helper = await read("src/browser-agent-os/evidence-idempotency.mjs");
   assert.match(core, /url\.hash = ""/);
-  assert.match(core, /existingUrl\.toString\(\) !== url\.toString\(\)/);
-  assert.match(core, /different source URL; refusing to reuse an unrelated evidence record/);
+  assert.match(core, /assertEvidenceSourceIdentity\(existing\.sourceLocation, url\.toString\(\)\)/);
   assert.match(helper, /createSourceEvidenceIdempotencyKey/);
+  assert.match(helper, /assertEvidenceSourceIdentity/);
   assert.match(helper, /crypto\.subtle\.digest\("SHA-256"/);
 });
 
