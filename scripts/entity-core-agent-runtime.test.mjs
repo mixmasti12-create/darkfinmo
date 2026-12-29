@@ -3299,6 +3299,37 @@ test("completed same-run agent checkpoints replay their stored output without re
   assert.equal(skillLoads, 0, "completed replay does not need to reload skills");
   assert.deepEqual(authorizationOperations, ["agent.execute", "memory.read", "workspace.read"],
     "current execution, private-memory and workspace read permissions must be checked before replay");
+
+  for (const deniedOperation of ["memory.read", "workspace.read"]) {
+    let deniedHandlerCalls = 0;
+    const denied = makeRuntime({
+      handlers: {
+        "risk-auditor": async () => {
+          deniedHandlerCalls += 1;
+          return { summary: "Denied checkpoint replay must not execute." };
+        },
+      },
+      authorize: async ({ operation }) => operation !== deniedOperation,
+      checkpoints: {
+        load: async () => null,
+        loadRecord: async () => clone(storedRecord),
+        save: async () => {},
+      },
+      workspaces: {
+        load: async () => ({ agentId: "risk-auditor", taskId, traceId, artifacts: [] }),
+        append: async () => {},
+      },
+    });
+    await assert.rejects(
+      denied.runtime.getExecutors()[expectedExecutorId](clone(request)),
+      deniedOperation === "memory.read"
+        ? /Private memory access was not authorized/
+        : /task workspace access/,
+      deniedOperation + " denial must block cached checkpoint output.",
+    );
+    assert.equal(deniedHandlerCalls, 0,
+      deniedOperation + " denial must not restart the completed agent handler.");
+  }
 });
 
 test("completed checkpoint replay fails closed on identity mismatch or malformed cached output", async () => {
