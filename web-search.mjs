@@ -198,6 +198,10 @@ function normalizeTimeRange(raw) {
   }
   return raw;
 }
+function shouldAttemptNewsOnlyFallback(query, timeRange) {
+  if (timeRange) return true;
+  return /\\b(?:news|headlines?|breaking(?: news)?|latest|recent|today|yesterday|press releases?|current events?)\\b/i.test(query);
+}
 function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
   if (!timeRange) {
     return { results, outOfRangeCount: 0, unverifiedCount: 0 };
@@ -805,6 +809,72 @@ export function createFreeWebSearchService(options = {}) {
       }
     }
 
+    const preFallbackDateFilteredResults = filterResultsToRequestedTimeRange(
+      [...mergedByUrl.values()],
+      timeRange,
+      now(),
+    );
+    const hasRelevantPreFallbackResult = preFallbackDateFilteredResults.results.some((result) =>
+      meetsSearchRelevanceThreshold(measureSearchResultRelevance(query, result)));
+    let newsFallbackWarning = null;
+    if (mergedByUrl.size > 0
+      && !newsOnlyFallback
+      && !hasRelevantPreFallbackResult
+      && shouldAttemptNewsOnlyFallback(query, timeRange)) {
+      const fallbackAttemptAt = new Date(now()).toISOString();
+      try {
+        const rssAdapter = {
+          id: "google-news-rss",
+          name: "Google News RSS (news-only fallback)",
+          type: "public_rss_feed",
+          accessMode: "anonymous_public_http",
+          requiresApiKey: false,
+          run: ({ signal }) => queryGoogleNewsRss(fetchImpl, query, timeRange, signal),
+        };
+        const results = await runSourceAdapter(rssAdapter, attemptContext, timeoutMs);
+        const sourceName = "Google News RSS (news-only fallback)";
+        recordHealth("google-news-rss", results.length ? "ok" : "no_results", results.length, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: sourceName, type: "public_news_rss",
+          status: results.length ? "ok" : "no_results", resultCount: results.length,
+        });
+        let safeStoriesAdded = 0;
+        for (const raw of results) {
+          const safeUrl = safeHttpUrl(raw.url);
+          if (!safeUrl) continue;
+          const parsedUrl = new URL(safeUrl);
+          parsedUrl.hash = "";
+          const canonicalUrl = parsedUrl.toString();
+          if (!mergedByUrl.has(canonicalUrl)) {
+            mergedByUrl.set(canonicalUrl, {
+              ...raw, url: canonicalUrl,
+              searchProviderIds: ["google-news-rss"],
+              searchProviders: [sourceName],
+              searchProviderCount: 1,
+            });
+            safeStoriesAdded += 1;
+          }
+        }
+        if (safeStoriesAdded > 0) {
+          newsOnlyFallback = true;
+          provider = "Free public RSS search";
+        } else {
+          newsFallbackWarning = "Google News RSS returned no new safe story URLs for this news-oriented search.";
+        }
+      } catch (rssError) {
+        throwIfSearchAborted(requestSignal);
+        const noNewsResults = rssError?.code === "search_node_no_results";
+        recordHealth("google-news-rss", noNewsResults ? "no_results" : "unavailable", 0, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: "Google News RSS (news-only fallback)",
+          type: "public_news_rss", status: noNewsResults ? "no_results" : "unavailable", resultCount: 0,
+        });
+        newsFallbackWarning = noNewsResults
+          ? "Google News RSS returned no matching stories; low-relevance general-web leads remained withheld."
+          : "Google News RSS was unavailable during the news-only fallback; low-relevance general-web leads remained withheld.";
+      }
+    }
+
     throwIfSearchAborted(requestSignal);
     const dateFilteredResults = filterResultsToRequestedTimeRange(
       [...mergedByUrl.values()],
@@ -853,7 +923,7 @@ export function createFreeWebSearchService(options = {}) {
         ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
         : dateFilteredResults.outOfRangeCount > 0
           ? "Google News RSS returned stories, but all dated stories fell outside the requested time range; none were passed to Entity Core."
-          : "No usable general web pages or news-only Google News RSS stories were returned. Try a more specific query or use a direct search engine."
+          : "No general-web or news-only RSS story passed the relevance and publication-date checks. Try a more specific query or use a direct search engine."
       : successfulSources.length < 2
         ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
         : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.";
@@ -874,7 +944,7 @@ export function createFreeWebSearchService(options = {}) {
       unverifiedPublicationDateCount: dateFilteredResults.unverifiedCount,
       results: timestampedResults,
       apiKeyRequired: false,
-      warning: [relevanceWarning, dateRangeWarning, sourceWarning].filter(Boolean).join(" "),
+      warning: [relevanceWarning, dateRangeWarning, sourceWarning, newsFallbackWarning].filter(Boolean).join(" "),
       cache: { hit: false, ageSeconds: 0 },
     };
     throwIfSearchAborted(requestSignal);
