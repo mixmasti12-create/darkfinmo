@@ -251,8 +251,11 @@ function parseSearxJsonResults(payload, base) {
       ...normalizePublishedDate(publishedValue),
     });
   }
+  if (payload.results.length === 0) {
+    throw makeError("search_node_no_results", "SearXNG JSON API explicitly returned no results.");
+  }
   if (!results.length) {
-    throw makeError("search_node_no_results", "SearXNG JSON API returned no usable results.");
+    throw makeError("search_node_unavailable", "SearXNG JSON response contained no safe, usable result URLs.");
   }
   return results;
 }
