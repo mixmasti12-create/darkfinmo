@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executePublicNewsResearch } from "../src/browser-agent-os/news-research-execution.mjs";
-import { createSourceEvidenceIdempotencyKey } from "../src/browser-agent-os/evidence-idempotency.mjs";
+import { createSourceEvidenceIdempotencyKey, assertEvidenceSourceIdentity } from "../src/browser-agent-os/evidence-idempotency.mjs";
 import { consumeVerifiedDataScoutBrief, verifyDataScoutNewsIntegrity } from "../src/browser-agent-os/verified-news-consumption.mjs";
 
 const SEARCH_AT = "2026-12-10T10:00:00.000Z";
@@ -57,6 +57,13 @@ test("source-bound evidence keys are deterministic, task-scoped and ignore URL f
   assert.notEqual(keyA, keyB, "Different publisher URLs must not share an evidence idempotency key.");
   assert.notEqual(keyA, otherTaskKey, "Evidence idempotency must remain task-scoped.");
   assert.match(keyA, /^source:[a-f0-9]{64}$/);
+  assert.equal(assertEvidenceSourceIdentity(sourceA, sourceAWithoutFragment), true,
+    "Evidence replay for the same canonical URL must remain idempotent.");
+  assert.throws(() => assertEvidenceSourceIdentity(sourceA, sourceB), /different source URL/,
+    "An idempotency key must not be reused for a different publisher URL.");
+  assert.throws(() => assertEvidenceSourceIdentity(sourceA, "http://www.rbi.org.in/unsafe"),
+    /HTTPS URL/,
+    "Evidence source identity must reject non-HTTPS stored or requested values.");
 });
 
 test("a reordered public-news retry reuses evidence only for the same source URL", async () => {
