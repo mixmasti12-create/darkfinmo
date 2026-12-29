@@ -1817,19 +1817,31 @@ export function createAgentOS(options = {}) {
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
       if (!activeRun) throw fail("run_not_active", "Review handoff requires an active source run.", 409);
+      let reviewMessage = null;
+      const parent = task.parent_task_id ? taskRow(task.parent_task_id) : null;
+      const parentWillNotifyCommander = parent?.status === "waiting_children";
+      if (input.reviewRequestPayload && !parentWillNotifyCommander) {
+        reviewMessage = sendMessage({
+          senderAgentId: agentId,
+          recipientAgentId: "commander",
+          missionId: task.mission_id,
+          messageType: "review_request",
+          payload: input.reviewRequestPayload,
+        });
+      }
       interruptOpenToolInvocations(activeRun.run_id, now, "task_handed_to_review");
       db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task handed to Commander for review.' WHERE run_id=?")
         .run(now, activeRun.run_id);
       db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
-      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review", runId: activeRun.run_id }, createdAt: now });
-      if (task.parent_task_id) {
-        const parent = taskRow(task.parent_task_id);
-        if (parent.status === "waiting_children") {
-          blockParentForChildFailure(task.parent_task_id, taskRow(taskId), agentId, reason, now);
-        }
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review", runId: activeRun.run_id, ...(reviewMessage ? { messageId: reviewMessage.messageId } : {}) }, createdAt: now });
+      if (parentWillNotifyCommander) {
+        reviewMessage = blockParentForChildFailure(task.parent_task_id, taskRow(taskId), agentId, reason, now) ?? reviewMessage;
       }
-      return parseTask(taskRow(taskId));
+      return {
+        ...parseTask(taskRow(taskId)),
+        ...(reviewMessage?.messageId ? { reviewMessageId: reviewMessage.messageId } : {}),
+      };
     });
   }
   function failTask(input = {}) {

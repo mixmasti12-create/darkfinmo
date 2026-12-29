@@ -409,6 +409,44 @@ export function createAgentRuntime(options = {}) {
           "Node Agent OS rejected this task because the accountable business capability mapping is missing or mismatched (" + businessAssignment.reasonCode + ").", 403);
       }
       while (state.stepCount < maxSteps) {
+        const nextStepNumber = state.stepCount + 1;
+        const priorRunInvocations = core.listToolInvocations({ taskId: task.taskId, limit: 500 })
+          .filter(item => item.stepNumber === nextStepNumber && item.runId !== runId);
+        if (priorRunInvocations.length) {
+          const prior = priorRunInvocations[priorRunInvocations.length - 1];
+          const reason = "Commander review is required before retrying step " + nextStepNumber
+            + ": a prior run recorded tool " + prior.toolId + " as " + prior.status
+            + " but no matching completed step checkpoint is available. The tool may already have changed durable state; automatic replay is blocked.";
+          const blockedTask = core.blockTaskForReview({
+            agentId,
+            taskId: task.taskId,
+            reason,
+            reviewRequestPayload: {
+              taskId: task.taskId,
+              runId,
+              reason,
+              completedSteps: state.toolResults.length,
+              reviewScope: "tool_invocation_reconciliation",
+              stepNumber: nextStepNumber,
+              priorInvocationId: prior.invocationId,
+              priorRunId: prior.runId,
+              priorToolId: prior.toolId,
+              priorStatus: prior.status,
+            },
+          });
+          return {
+            status: "needs_review",
+            taskId: task.taskId,
+            runId,
+            reasonCode: "tool_invocation_reconciliation_required",
+            reason,
+            priorInvocationId: prior.invocationId,
+            priorInvocationRunId: prior.runId,
+            priorInvocationStatus: prior.status,
+            messageId: blockedTask.reviewMessageId ?? null,
+            steps: summaries,
+          };
+        }
         const context = taskContext(agentId, task, state);
         const action = await askNextAction(agentId, task, context, state);
         const decision = text(action.decision, "decision", 40);
