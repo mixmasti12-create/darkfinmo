@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
+import { inspectEntityCoreExternalResearchQuery } from "./entity-core-external-query-safety.mjs";
 import "./market-history-panel.css";
 import { IssuerFilingImporter } from "./issuer-filing-importer";
 import { StockPicker } from "./stock-picker";
@@ -1094,6 +1095,7 @@ export function MarketHistoryPanel() {
                     const phrase = instrument
                       ? instrument.symbol + " " + instrument.name + " official filings financial results"
                       : report.query;
+                    if (!inspectEntityCoreExternalResearchQuery(phrase).allowed) return null;
                     return (
                       <a key={provider.name} href={directSearchHref(provider.href, phrase)} target="_blank" rel="noopener noreferrer">
                         {provider.name}
