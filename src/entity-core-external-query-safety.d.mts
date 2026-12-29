@@ -1,0 +1,19 @@
+export type EntityCoreExternalQueryPrivacyReason =
+  | "email_address"
+  | "authentication_secret"
+  | "payment_card_number"
+  | "government_identifier"
+  | "personal_contact_or_location"
+  | "personal_health_information"
+  | "personal_financial_information";
+
+export interface EntityCoreExternalResearchQueryInspection {
+  readonly allowed: boolean;
+  readonly reasonCode: EntityCoreExternalQueryPrivacyReason | "invalid_query" | null;
+}
+
+export function inspectEntityCoreExternalResearchQuery(
+  value: unknown,
+): EntityCoreExternalResearchQueryInspection;
+
+export function assertEntityCoreExternalResearchQuerySafe(value: unknown): true;
