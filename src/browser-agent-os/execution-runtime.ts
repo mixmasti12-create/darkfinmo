@@ -405,7 +405,7 @@ async function executeLocalTool(
       let excludedSourceCount = 0;
       const pageCaptureFailureReasons: string[] = [];
       const excludedSourceLeads: Array<Record<string, unknown>> = [];
-      for (const [index, result] of search.results.entries()) {
+      for (const result of search.results) {
         if (!isApprovedFinanceOrNewsSourceUrl(result.url)) {
           excludedSourceCount += 1;
           excludedSourceLeads.push({
