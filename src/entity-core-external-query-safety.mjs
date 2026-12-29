@@ -95,6 +95,7 @@ export function assertEntityCoreExternalResearchQuerySafe(value) {
       + "It was not sent to external research sources. Remove the private details or restate the request in general terms.",
     );
     error.code = "external_research_query_privacy_blocked";
+    error.statusCode = 400;
     error.reasonCode = inspection.reasonCode;
     throw error;
   }
