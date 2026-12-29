@@ -973,6 +973,70 @@ try {
     "Entity Core must not start research when the task state write did not commit to IndexedDB.");
   await unavailableStoragePage.close();
 
+  // A browser can expose IndexedDB normally while refusing writes because its
+  // origin quota is exhausted. Exercise that transaction failure separately
+  // from an unavailable IDBFactory so the task path cannot mistake API support
+  // for a durable commit.
+  const quotaContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  const quotaPage = await quotaContext.newPage();
+  quotaPage.setDefaultTimeout(15_000);
+  const quotaPageErrors = [];
+  quotaPage.on("pageerror", (error) => quotaPageErrors.push(error.message));
+  await quotaPage.addInitScript(() => {
+    const originalPut = IDBObjectStore.prototype.put;
+    Object.defineProperty(IDBObjectStore.prototype, "put", {
+      configurable: true,
+      writable: true,
+      value: function (...args) {
+        if (this.name === "entity-state") {
+          throw new DOMException("Simulated browser origin quota exhaustion.", "QuotaExceededError");
+        }
+        return originalPut.apply(this, args);
+      },
+    });
+  });
+  let quotaResearchCalls = 0;
+  await quotaPage.route("**/api/v1/research/search*", async (route) => {
+    quotaResearchCalls += 1;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ retrievedAt: "2026-12-05T12:00:00.000Z", results: [] }) });
+  });
+  await quotaPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  await quotaPage.locator(".entity-chat").waitFor({ state: "visible" });
+  const quotaFailurePrompt = "Research a public software security announcement.";
+  await quotaPage.getByRole("textbox", { name: "Message Entity Core" }).fill(quotaFailurePrompt);
+  await quotaPage.getByRole("button", { name: "Send ↑", exact: true }).click();
+  await quotaPage.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /cannot safely start or continue this task because durable browser storage is unavailable/i })
+    .waitFor({ state: "visible" });
+  assert.equal(quotaResearchCalls, 0,
+    "Entity Core must not dispatch research when IndexedDB exists but the task write fails with QuotaExceededError.");
+  const durableQuotaState = await quotaPage.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("Could not inspect quota-failure state."));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(["entity-state"], "readonly");
+        const request = transaction.objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error ?? new Error("Could not read quota-failure state."));
+      });
+    } finally {
+      db.close();
+    }
+  });
+  assert.equal((durableQuotaState?.tasks ?? []).some((task) => task.query === quotaFailurePrompt), false,
+    "The rejected task must not appear in durable Entity Core state after a quota write failure.");
+  assert.deepEqual(quotaPageErrors, [], "Quota exhaustion must be handled without an uncaught browser error.");
+  await quotaContext.close();
+
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
   console.log("PASS: Entity Core cross-tab task exclusion, fail-closed durable persistence, general research/recovery, Finance & News graph, duplicate-submit suppression, UX review, local history and document recovery.");
 } finally {
