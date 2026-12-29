@@ -226,6 +226,21 @@ async function readFinanceTask() {
 }
 
 if (isRiskPrepareMode) {
+  await page.exposeFunction("__darkfinmoRiskDigestDiagnostic", async (diagnostic) => {
+    const task = await readFinanceTask().catch(() => null);
+    const activeRisk = task?.agentCheckpoints?.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.stepId === "audit-finance-evidence"
+      && item.phase === "started") ?? null;
+    console.log("RISK_AUDIT_DIGEST_DIAGNOSTIC " + JSON.stringify({
+      ...diagnostic,
+      activeRiskTaskId: activeRisk?.taskId ?? null,
+      activeRiskRunId: activeRisk?.executionRunId ?? null,
+      activeRiskPhase: activeRisk?.phase ?? null,
+      parentStatus: task?.parentStatus ?? null,
+      riskTaskStatus: task?.riskTaskStatus ?? null,
+    }));
+  });
   await page.exposeFunction("__darkfinmoHoldActiveRiskAuditDigest", async () => {
     const task = await readFinanceTask();
     assert.ok(task, "The current Finance & News task tree must be readable at the Risk digest boundary.");
@@ -302,9 +317,17 @@ if (isRiskPrepareMode) {
     const subtle = globalThis.crypto?.subtle;
     const prototype = subtle ? Object.getPrototypeOf(subtle) : null;
     const originalDigest = prototype?.digest;
+    const ownDigest = subtle ? Object.getOwnPropertyDescriptor(subtle, "digest") : null;
     if (typeof originalDigest !== "function") {
       throw new Error("Web Crypto SHA-256 digest is unavailable for active Risk recovery acceptance.");
     }
+    window.__darkfinmoRiskDigestDiagnostic?.({
+      event: "hook-installed",
+      subtlePresent: Boolean(subtle),
+      subtleExtensible: subtle ? Object.isExtensible(subtle) : false,
+      prototypeDigestConfigurable: Boolean(Object.getOwnPropertyDescriptor(prototype, "digest")?.configurable),
+      ownDigest: Boolean(ownDigest),
+    });
     let stateReadInFlight = null;
     const readEntityState = async () => {
       if (!stateReadInFlight) {
@@ -343,6 +366,13 @@ if (isRiskPrepareMode) {
             item.agentId === "risk-auditor"
             && item.stepId === "audit-finance-evidence"
             && item.phase === "started");
+          window.__darkfinmoRiskDigestDiagnostic?.({
+            event: "target-excerpt-digest",
+            byteLength: bytes.byteLength,
+            activeRiskStarted: Boolean(activeRiskCheckpoint),
+            candidateRiskTaskId: activeRiskCheckpoint?.taskId ?? null,
+            candidateRiskRunId: activeRiskCheckpoint?.executionRunId ?? null,
+          });
           if (activeRiskCheckpoint) {
             await window.__darkfinmoHoldActiveRiskAuditDigest();
           }
@@ -621,7 +651,7 @@ try {
     const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
     await page.getByRole("textbox", { name: "Message Entity Core" }).fill(request);
     await page.getByRole("button", { name: "Send ↑", exact: true }).click();
-    if (mode === "prepare") await new Promise(() => {});
+    if (mode === "prepare" || mode === "risk-prepare") await new Promise(() => {});
   }
 
   const trace = page.locator('[aria-label="Task execution trace"]');
