@@ -154,6 +154,8 @@ async function readFinanceTask() {
         .map((item) => ({
           taskId: item.taskId,
           agentId: item.agentId,
+          taskId: item.taskId,
+          traceId: item.traceId ?? null,
           stepId: item.stepId,
           phase: item.phase,
           attempt: item.attempt,
