@@ -83,6 +83,50 @@ async function callCheckpoint(client, input) {
   return result.rows[0].value;
 }
 
+
+async function waitForTaskLedgerLockWaiters(admin, expectedCount, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  let observedCount = 0;
+  while (Date.now() < deadline) {
+    const result = await admin.query(
+      "SELECT count(*)::integer AS count FROM pg_stat_activity " +
+        "WHERE datname = current_database() AND wait_event_type = 'Lock' " +
+        "AND (query ILIKE '%claim_entity_core_task_execution%' " +
+        "OR query ILIKE '%record_entity_core_task_event%' " +
+        "OR query ILIKE '%save_entity_core_task_checkpoint%')",
+    );
+    observedCount = Number(result.rows[0]?.count ?? 0);
+    if (observedCount >= expectedCount) return observedCount;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(
+    "Expected " + expectedCount + " canonical task-ledger calls to queue behind the held task-row lock; observed " + observedCount + ".",
+  );
+}
+
+async function insertFencingTask(admin, taskId, label) {
+  const createdAt = new Date().toISOString();
+  await admin.query(
+    "INSERT INTO public.entity_core_tasks (" +
+      "task_id,user_id,client_task_id,trace_id,conversation_id,source_surface," +
+      "capability_id,objective,idempotency_key,execution_policy,status," +
+      "assigned_agent_ids,plan_json,evidence_refs,version,event_sequence," +
+      "checkpoint_sequence,created_at,updated_at" +
+    ") VALUES (" +
+      "$1,$2,$3,$4,$5,'entity_core_web','general.public-web-research'," +
+      "'Synthetic test task for concurrent claim fencing.',$6,'manual_only'," +
+      "'planned','[\\"commander\\",\\"data-scout\\"]'::jsonb,NULL,'[]'::jsonb,1,1,0,$7,$7)",
+    [
+      taskId,
+      OWNER,
+      "task-ledger-concurrent-" + label + "-" + taskId,
+      "trace-" + taskId,
+      "conversation-" + taskId,
+      randomUUID(),
+      createdAt,
+    ],
+  );
+}
 test("expired canonical task claim fences the former generation from renew, release, event and checkpoint writes", {
   skip: !isDisposableLocalUrl(ADMIN_URL) || !isDisposableLocalUrl(OWNER_URL)
     ? "Set task-ledger test database URLs to the disposable localhost PostgreSQL database."
@@ -134,7 +178,7 @@ test("expired canonical task claim fences the former generation from renew, rele
     authenticated = new Pool({
       connectionString: "postgresql://" + AUTH_LOGIN + ":" + AUTH_PASSWORD
         + "@127.0.0.1:5432/darkfinmo_scheduler_test",
-      max: 1,
+      max: 3,
     });
     const client = await authenticated.connect();
 
@@ -309,6 +353,157 @@ test("expired canonical task claim fences the former generation from renew, rele
         [taskId],
       );
       assert.deepEqual(claimEvents.rows.map((row) => Number(row.generation)), [1, 2]);
+
+      // Force two claimants to queue behind one held parent-task row lock.
+      // Releasing the blocker makes both claim RPCs race through their real
+      // row-lock order; exactly one may acquire the canonical claim.
+      const concurrentTaskId = randomUUID();
+      await insertFencingTask(admin, concurrentTaskId, "two-claimants");
+      const contenderA = await authenticated.connect();
+      const contenderB = await authenticated.connect();
+      const claimBarrier = await admin.connect();
+      let concurrentClaimPromises = [];
+      let concurrentClaimWaiters = 0;
+      try {
+        await Promise.all([contenderA, contenderB].map((connection) =>
+          connection.query("SELECT set_config('request.jwt.claims',$1,false)", [
+            JSON.stringify({ sub: OWNER }),
+          ]),
+        ));
+        await claimBarrier.query("BEGIN");
+        await claimBarrier.query(
+          "SELECT task_id FROM public.entity_core_tasks WHERE task_id=$1 FOR UPDATE",
+          [concurrentTaskId],
+        );
+        concurrentClaimPromises = [
+          callClaim(contenderA, concurrentTaskId, CLAIMANT),
+          callClaim(contenderB, concurrentTaskId, OTHER_CLAIMANT),
+        ];
+        try {
+          concurrentClaimWaiters = await waitForTaskLedgerLockWaiters(admin, 2);
+        } finally {
+          await claimBarrier.query("ROLLBACK");
+        }
+      } finally {
+        claimBarrier.release();
+      }
+      const concurrentClaimResults = await Promise.all(concurrentClaimPromises);
+      assert.equal(concurrentClaimWaiters, 2,
+        "both independent claim RPCs must be observed waiting before the parent lock is released");
+      assert.equal(concurrentClaimResults.filter(item => item.acquired).length, 1,
+        "two concurrent claimants must never both acquire the same task");
+      assert.equal(concurrentClaimResults.filter(item => !item.acquired && item.reason === "already_claimed").length, 1,
+        "the losing concurrent claimant must observe the committed active claim");
+      assert.deepEqual(
+        concurrentClaimResults.filter(item => item.acquired).map(item => Number(item.generation)),
+        [1],
+        "the single winning concurrent claim must start at generation one",
+      );
+
+      // Force an expired-lease takeover to win the row-lock queue ahead of
+      // writes from the old generation. Both stale writers must wake only
+      // after generation two is committed, then fail before idempotent replay.
+      const interleavingTaskId = randomUUID();
+      await insertFencingTask(admin, interleavingTaskId, "takeover-stale-writers");
+      const originalClaim = await callClaim(client, interleavingTaskId, CLAIMANT);
+      const interleavingEventKey = randomUUID();
+      const interleavingCheckpointKey = randomUUID();
+      const interleavingDetails = { cursor: 5, acceptedSourceCount: 2 };
+      const interleavingState = { cursor: 5, acceptedSourceCount: 2 };
+      const originalEvent = await callEvent(client, {
+        taskId: interleavingTaskId,
+        claimantId: CLAIMANT,
+        generation: originalClaim.generation,
+        idempotencyKey: interleavingEventKey,
+        expectedVersion: originalClaim.version,
+        summary: "Old generation recorded a durable progress event.",
+        details: interleavingDetails,
+      });
+      const originalCheckpoint = await callCheckpoint(client, {
+        taskId: interleavingTaskId,
+        claimantId: CLAIMANT,
+        generation: originalClaim.generation,
+        idempotencyKey: interleavingCheckpointKey,
+        expectedVersion: originalEvent.version,
+        sourceSequence: 1,
+        state: interleavingState,
+      });
+      await admin.query(
+        "UPDATE public.entity_core_task_execution_claims " +
+          "SET lease_expires_at = clock_timestamp() - interval '1 second' " +
+          "WHERE task_id=$1 AND user_id=$2",
+        [interleavingTaskId, OWNER],
+      );
+
+      const takeoverBarrier = await admin.connect();
+      let takeoverPromise;
+      let staleEventPromise;
+      let staleCheckpointPromise;
+      let takeoverWaiters = 0;
+      let staleEventWaiters = 0;
+      let staleCheckpointWaiters = 0;
+      try {
+        await takeoverBarrier.query("BEGIN");
+        await takeoverBarrier.query(
+          "SELECT task_id FROM public.entity_core_tasks WHERE task_id=$1 FOR UPDATE",
+          [interleavingTaskId],
+        );
+
+        // Enqueue takeover first, then the two old-generation writes. Waiting
+        // for each to appear in pg_stat_activity makes the lock order explicit.
+        takeoverPromise = callClaim(contenderB, interleavingTaskId, OTHER_CLAIMANT);
+        takeoverWaiters = await waitForTaskLedgerLockWaiters(admin, 1);
+        staleEventPromise = callEvent(contenderA, {
+          taskId: interleavingTaskId,
+          claimantId: CLAIMANT,
+          generation: originalClaim.generation,
+          idempotencyKey: interleavingEventKey,
+          expectedVersion: originalCheckpoint.version,
+          summary: "Old generation recorded a durable progress event.",
+          details: interleavingDetails,
+        });
+        staleEventWaiters = await waitForTaskLedgerLockWaiters(admin, 2);
+        staleCheckpointPromise = callCheckpoint(contenderA, {
+          taskId: interleavingTaskId,
+          claimantId: CLAIMANT,
+          generation: originalClaim.generation,
+          idempotencyKey: interleavingCheckpointKey,
+          expectedVersion: originalCheckpoint.version,
+          sourceSequence: 1,
+          state: interleavingState,
+        });
+        staleCheckpointWaiters = await waitForTaskLedgerLockWaiters(admin, 3);
+      } finally {
+        await takeoverBarrier.query("ROLLBACK");
+        takeoverBarrier.release();
+      }
+
+      const takeover = await takeoverPromise;
+      const staleWrites = await Promise.allSettled([staleEventPromise, staleCheckpointPromise]);
+      assert.equal(takeoverWaiters, 1,
+        "the replacement claim must be queued before old-generation writes");
+      assert.equal(staleEventWaiters, 2,
+        "the stale event must be queued behind the replacement claim");
+      assert.equal(staleCheckpointWaiters, 3,
+        "the stale checkpoint must be queued behind the replacement claim and stale event");
+      assert.equal(takeover.acquired, true);
+      assert.equal(takeover.generation, originalClaim.generation + 1,
+        "the takeover must rotate the generation before stale writers are released");
+      assert.deepEqual(
+        staleWrites.map(item => item.status),
+        ["rejected", "rejected"],
+        "both stale writes must fail after the replacement claim wins the lock queue",
+      );
+      assert.deepEqual(
+        staleWrites.map(item => item.reason?.code),
+        ["42501", "42501"],
+        "stale event/checkpoint writes must fail the SQL claim authorization check",
+      );
+
+      await contenderA.query("SELECT 1");
+      await contenderB.query("SELECT 1");
+      contenderA.release();
+      contenderB.release();
     } finally {
       client.release();
     }
