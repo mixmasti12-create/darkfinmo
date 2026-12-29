@@ -637,7 +637,7 @@ try {
   const workflowStatus = (record) => isRiskResumeMode ? record?.parentStatus : record?.status;
   const resumeAttempts = (record) => isRiskResumeMode ? record?.parentResumeAttempts : record?.resumeAttempts;
   while (!currentFinanceTask
-    || ["created", "running"].includes(workflowStatus(currentFinanceTask))
+    || ["created", "planned", "running", "waiting"].includes(workflowStatus(currentFinanceTask))
     || (isResumeMode && workflowStatus(currentFinanceTask) === "interrupted"
       && resumeAttempts(currentFinanceTask) === resumeAttempts(interruptedBeforeResume))) {
     if (Date.now() >= workflowDeadline) break;
@@ -730,6 +730,10 @@ try {
     assert.equal(beforeReload.riskTaskId, interruptedBeforeResume.riskTaskId,
       "Risk recovery must resume the same specialist child task.");
     assert.equal(beforeReload.riskTraceId, interruptedBeforeResume.riskTraceId);
+    assert.equal(beforeReload.riskTaskStatus, "completed",
+      "The Risk child must complete only after the resumed source-provenance review returns.");
+    assert.equal(interruptedBeforeResume.dataScoutExecutionRunId, process.env.DARKFINMO_EXPECTED_DATA_SCOUT_RUN_ID);
+    assert.equal(interruptedBeforeResume.parentExecutionRunId, process.env.DARKFINMO_EXPECTED_PARENT_RUN_ID);
     assert.notEqual(beforeReload.riskExecutionRunId, interruptedBeforeResume.riskExecutionRunId,
       "The active Risk child must restart with a new execution-run ID.");
     assert.notEqual(beforeReload.parentExecutionRunId, interruptedBeforeResume.parentExecutionRunId,
