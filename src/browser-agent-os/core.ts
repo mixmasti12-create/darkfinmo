@@ -1,5 +1,6 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { safeFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
+import { assertEvidenceSourceIdentity } from "./evidence-idempotency.mjs";
 import { resolveBusinessCapabilityTaskAssignment, type BusinessCapabilityAgentId } from "../../shared/business-capability-contract.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
@@ -2975,16 +2976,19 @@ export class BrowserAgentOSCore {
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under the active specialist's task.");
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    const url = safeFinanceOrNewsSourceUrl(input.sourceLocation);
+    url.hash = "";
     if (idempotencyKey) {
       const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
         item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
       );
       if (existing) {
+        const existingSourceLocation = typeof existing.sourceLocation === "string" ? existing.sourceLocation : "";
+        assertEvidenceSourceIdentity(existingSourceLocation, url.toString());
         await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
         return existing;
       }
     }
-    const url = safeFinanceOrNewsSourceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
     const content = cleanText(input.content, "content", 8000);
     const sourceName = typeof input.sourceName === "string" ? input.sourceName.trim().slice(0, 160) : null;

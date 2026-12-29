@@ -6,6 +6,7 @@ import {
   validateTaskInputs,
 } from "./runtime-contract.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
+import { createSourceEvidenceIdempotencyKey } from "./evidence-idempotency.mjs";
 import { executePublicNewsResearch } from "./news-research-execution.mjs";
 import { consumeVerifiedDataScoutBrief } from "./verified-news-consumption.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
@@ -404,7 +405,7 @@ async function executeLocalTool(
       let excludedSourceCount = 0;
       const pageCaptureFailureReasons: string[] = [];
       const excludedSourceLeads: Array<Record<string, unknown>> = [];
-      for (const [index, result] of search.results.entries()) {
+      for (const result of search.results) {
         if (!isApprovedFinanceOrNewsSourceUrl(result.url)) {
           excludedSourceCount += 1;
           excludedSourceLeads.push({
@@ -480,7 +481,7 @@ async function executeLocalTool(
           agentId,
           taskId: task.taskId,
           runId,
-          idempotencyKey: task.taskId + ":targeted-research:" + proposalId + ":" + index,
+          idempotencyKey: await createSourceEvidenceIdempotencyKey(task.taskId + ":targeted-research:" + proposalId, evidenceSourceUrl),
           sourceName: evidenceSourceName,
           publicationDate: evidencePublicationDate,
           eventDate: null,
@@ -561,7 +562,7 @@ async function executeLocalTool(
         throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 3,500 characters.");
       }
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
-        agentId, taskId: task.taskId, runId, idempotencyKey: task.taskId + ":source:" + index,
+        agentId, taskId: task.taskId, runId, idempotencyKey: await createSourceEvidenceIdempotencyKey(task.taskId + ":source", sourceLocation),
         sourceName: source.sourceName, publicationDate: source.publicationDate, eventDate: source.eventDate,
         claim, sourceLocation, content: source.content, retrievedAtUtc, ttlSeconds: source.ttlSeconds ?? 3600,
       });
@@ -800,7 +801,7 @@ async function executeLocalTool(
         agentId,
         taskId: task.taskId,
         runId,
-        idempotencyKey: task.taskId + ":news:" + index,
+        idempotencyKey: await createSourceEvidenceIdempotencyKey(task.taskId + ":news", sourceLocation),
         sourceName: publisher,
         publicationDate: typeof article.publicationDate === "string" ? article.publicationDate.slice(0, 80) : null,
         eventDate: typeof article.eventDate === "string" ? article.eventDate.slice(0, 80) : null,

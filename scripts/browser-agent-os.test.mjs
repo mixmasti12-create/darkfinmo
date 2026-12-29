@@ -758,6 +758,16 @@ test("Entity Core retrieves a bounded number of public pages after search and ke
   assert.match(readerTests, /rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges/);
 });
 
+test("Browser Agent OS rejects an evidence idempotency key reused for a different source URL", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const helper = await read("src/browser-agent-os/evidence-idempotency.mjs");
+  assert.match(core, /url\.hash = ""/);
+  assert.match(core, /assertEvidenceSourceIdentity\(existingSourceLocation, url\.toString\(\)\)/);
+  assert.match(helper, /createSourceEvidenceIdempotencyKey/);
+  assert.match(helper, /assertEvidenceSourceIdentity/);
+  assert.match(helper, /crypto\.subtle\.digest\("SHA-256"/);
+});
+
 test("UX Intelligence news event timeline skill is versioned and treats grouping as unverified", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /skillId: "news-event-timeline"/);

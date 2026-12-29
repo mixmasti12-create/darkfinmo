@@ -2,6 +2,7 @@ import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
 import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
+import { createSourceEvidenceIdempotencyKey } from "./evidence-idempotency.mjs";
 
 const MAX_ARTICLES = 3;
 const MAX_STORED_PAGE_TEXT = 4_200;
@@ -150,7 +151,7 @@ export async function collectPublicNewsEvidence(rawQuery, options = {}) {
       : item.snippet.slice(0, 350);
     const stored = await options.recordEvidence({
       taskId, runId,
-      idempotencyKey: taskId + ":public-news-search:" + index,
+      idempotencyKey: await createSourceEvidenceIdempotencyKey(taskId + ":public-news-search", item.sourceUrl),
       sourceName: item.publisherName,
       publicationDate: item.publicationDate,
       eventDate: null,
