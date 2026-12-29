@@ -552,7 +552,7 @@ async function handleFinanceResearch(route) {
     });
     return;
   }
-  if (url.pathname === "/api/v1/research/world-bank" && request.method() === "GET") {
+  if (url.pathname === "/api/v1/research/world-bank" && (request.method() === "GET" || request.method() === "POST")) {
     await jsonReply(route, 200, {
       retrievedAt: "2026-12-05T10:47:00.000Z",
       note: null,
