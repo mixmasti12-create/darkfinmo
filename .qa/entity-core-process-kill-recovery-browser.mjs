@@ -227,6 +227,12 @@ async function readFinanceTask() {
 
 if (isRiskPrepareMode) {
   await page.exposeFunction("__darkfinmoRiskDigestDiagnostic", async (diagnostic) => {
+    if (diagnostic?.event === "hook-installed") {
+      // The application may not have created its IndexedDB schema yet.
+      // Installation telemetry must therefore be read-only and schema-free.
+      console.log("RISK_AUDIT_DIGEST_DIAGNOSTIC " + JSON.stringify(diagnostic));
+      return;
+    }
     const task = await readFinanceTask().catch(() => null);
     const activeRisk = task?.agentCheckpoints?.find((item) =>
       item.agentId === "risk-auditor"
