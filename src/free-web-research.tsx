@@ -199,13 +199,12 @@ export function FreeWebResearch() {
     setSearchNode("");
     setSearchedAt("");
     try {
-      const params = new URLSearchParams({ q: cleanQuery });
-      if (timeRange) params.set("time_range", timeRange);
       const { response, body } = await runWithTimeout(async () => {
-        const response = await fetch("/api/v1/research/search?" + params.toString(), {
-          method: "GET",
+        const response = await fetch("/api/v1/research/search", {
+          method: "POST",
           cache: "no-store",
-          headers: { accept: "application/json" },
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ query: cleanQuery, timeRange }),
           signal: request.controller.signal,
         });
         const body = await response.json() as Partial<FreeSearchResponse> & { message?: string };
