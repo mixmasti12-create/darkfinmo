@@ -295,9 +295,13 @@ try {
       }),
     });
   });
-  await context.route("**/api/v1/intelligence/search?*", async (route) => {
-    const requestUrl = new URL(route.request().url());
-    const payload = requestUrl.searchParams.get("q") === "TCS" ? indiaReport : report;
+  await context.route("**/api/v1/intelligence/search", async (route) => {
+    const request = route.request();
+    const requestBody = request.method() === "POST" ? request.postDataJSON() : null;
+    const query = typeof requestBody?.query === "string"
+      ? requestBody.query
+      : new URL(request.url()).searchParams.get("q");
+    const payload = query === "TCS" ? indiaReport : report;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
