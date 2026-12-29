@@ -356,7 +356,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       input.executionRunId ?? null,
       ownerAccountId,
     );
-    if (!checkpoint || checkpoint.traceId !== input.traceId) return null;
+    if (!checkpoint) return null;
+    if (checkpoint.traceId !== input.traceId) {
+      throw new Error("Entity agent checkpoint trace does not match the requested execution identity.");
+    }
     return JSON.parse(JSON.stringify(checkpoint));
   }
 
