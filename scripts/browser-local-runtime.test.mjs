@@ -341,7 +341,7 @@ test("browser model selector requires shader-f16 and at least 6 GiB before recom
 });
 
 test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
-  const [kernel, modelWorker, status, runtime, core, mission, entityConsole] = await Promise.all([
+  const [kernel, modelWorker, status, runtime, core, mission, entityConsole, artifactManifest] = await Promise.all([
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
@@ -349,6 +349,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-artifact-manifest.ts", import.meta.url), "utf8"),
   ]);
   for (const modelId of [
     "Llama-3.2-1B-Instruct-q4f16_1-MLC",
@@ -361,7 +362,15 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
   }
   assert.match(modelWorker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
-  assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
+  assert.match(runtime, /getBrowserModelArtifactPin/);
+  assert.match(runtime, /return pin\.modelUrl \+ "\/" \+ encodeURIComponent\(filename\)/);
+  assert.doesNotMatch(runtime, /\/resolve\/main\//);
+  for (const modelId of [
+    "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+    "SmolLM2-360M-Instruct-q4f16_1-MLC",
+    "SmolLM2-360M-Instruct-q4f32_1-MLC",
+  ]) assert.ok(artifactManifest.includes(modelId), "Pinned artifact manifest is missing " + modelId);
   assert.match(mission, /Download and load selected model/);
   assert.match(mission, /Assign model to all five agents/);
   assert.match(entityConsole, /const sharedStatus = getBrowserModelKernelStatus\(\)/);
