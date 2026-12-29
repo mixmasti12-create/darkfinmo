@@ -20,6 +20,9 @@ const context = await chromium.launchPersistentContext(profileDir, {
 for (const restoredPage of context.pages()) await restoredPage.close().catch(() => undefined);
 const page = await context.newPage();
 page.setDefaultTimeout(20_000);
+const isResumeMode = mode === "resume" || mode === "risk-resume";
+const isRiskResumeMode = mode === "risk-resume";
+const isRiskPrepareMode = mode === "risk-prepare";
 
 const calls = { publicSearch: 0, instrumentSearch: 0, pageRead: 0 };
 const pageErrors = [];
@@ -151,6 +154,8 @@ async function readFinanceTask() {
         .map((item) => ({
           taskId: item.taskId,
           agentId: item.agentId,
+          taskId: item.taskId,
+          traceId: item.traceId ?? null,
           stepId: item.stepId,
           phase: item.phase,
           attempt: item.attempt,
@@ -197,6 +202,7 @@ async function readFinanceTask() {
         riskTaskId: sourceRiskTask?.taskId ?? null,
         riskTraceId: sourceRiskTask?.traceId ?? null,
         riskExecutionRunId: sourceRiskTask?.executionRunId ?? null,
+        riskTaskStatus: sourceRiskTask?.status ?? null,
         childTasks: children.map((item) => ({
           taskId: item.taskId,
           parentTaskId: item.parentTaskId,
@@ -219,6 +225,193 @@ async function readFinanceTask() {
       db.close();
     }
   });
+}
+
+if (isRiskPrepareMode) {
+  await page.exposeFunction("__darkfinmoRiskDigestDiagnostic", async (diagnostic) => {
+    if (diagnostic?.event === "hook-installed") {
+      // The application may not have created its IndexedDB schema yet.
+      // Installation telemetry must therefore be read-only and schema-free.
+      console.log("RISK_AUDIT_DIGEST_DIAGNOSTIC " + JSON.stringify(diagnostic));
+      return;
+    }
+    const task = await readFinanceTask().catch(() => null);
+    const activeRisk = task?.agentCheckpoints?.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.stepId === "audit-finance-evidence"
+      && item.phase === "started") ?? null;
+    const activeRiskInvocation = task?.invocations?.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === activeRisk?.taskId
+      && item.executionRunId === activeRisk?.executionRunId
+      && item.stepId === "audit-finance-evidence") ?? null;
+    console.log("RISK_AUDIT_DIGEST_DIAGNOSTIC " + JSON.stringify({
+      ...diagnostic,
+      activeRiskTaskId: activeRisk?.taskId ?? null,
+      activeRiskRunId: activeRisk?.executionRunId ?? null,
+      activeRiskPhase: activeRisk?.phase ?? null,
+      activeRiskInvocationStatus: activeRiskInvocation?.status ?? null,
+      activeRiskInvocationId: activeRiskInvocation?.invocationId ?? null,
+      sourceReviewCount: (task?.verifications ?? []).filter((item) =>
+        item.taskId === activeRisk?.taskId
+        && item.executionRunId === activeRisk?.executionRunId
+        && item.reviewScope === "source-provenance").length,
+      parentStatus: task?.parentStatus ?? null,
+      riskTaskStatus: task?.riskTaskStatus ?? null,
+    }));
+  });
+  await page.exposeFunction("__darkfinmoHoldActiveRiskAuditDigest", async () => {
+    try {
+      const task = await readFinanceTask();
+      assert.ok(task, "The current Finance & News task tree must be readable at the Risk digest boundary.");
+      assert.equal(task.parentStatus, "running",
+        "Commander must still be waiting for the active Risk Auditor step.");
+      assert.equal(task.riskTaskStatus, "running",
+        "The Risk Auditor child task must still be active while the source audit runs.");
+      const checkpoint = task.agentCheckpoints.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === task.riskTaskId
+        && item.traceId === task.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === task.riskExecutionRunId
+        && item.phase === "started");
+      assert.ok(checkpoint, "The exact Risk Auditor started checkpoint must be durable at the held digest.");
+      const invocation = task.invocations.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === task.riskTaskId
+        && item.traceId === task.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === task.riskExecutionRunId);
+      assert.equal(invocation?.status, "started",
+        "The Risk Auditor tool invocation must be open while the review handler is suspended.");
+      assert.equal(task.verifications.some((item) =>
+        item.taskId === task.riskTaskId
+        && item.executionRunId === task.riskExecutionRunId
+        && item.reviewerAgentId === "risk-auditor"
+        && item.reviewedAgentId === "data-scout"
+        && item.reviewScope === "source-provenance"), false,
+      "No source-provenance verification may exist before the active Risk handler returns.");
+      assert.equal(task.checkpoints.some((item) =>
+        item.taskId === task.parentTaskId
+        && item.stageId === "finance-report-published"
+        && item.status === "completed"), false,
+      "Commander must not have a published-deliverable checkpoint while Risk is active.");
+      assert.equal(task.invocations.some((item) =>
+        item.taskId === task.parentTaskId
+        && item.executionRunId === task.parentExecutionRunId
+        && item.agentId === "commander"
+        && item.stepId === "publish-finance-report"
+        && item.status === "succeeded"), false,
+      "Commander must not have a successful publish invocation before the Risk receipt.");
+      const payload = {
+        task,
+        riskCheckpoint: { ...checkpoint },
+        riskInvocation: { ...invocation },
+        verificationCount: task.verifications.filter((item) =>
+          item.taskId === task.riskTaskId
+          && item.executionRunId === task.riskExecutionRunId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewScope === "source-provenance").length,
+        publishedCheckpointCount: task.checkpoints.filter((item) =>
+          item.taskId === task.parentTaskId
+          && item.stageId === "finance-report-published"
+          && item.status === "completed").length,
+        publishedInvocationCount: task.invocations.filter((item) =>
+          item.taskId === task.parentTaskId
+          && item.executionRunId === task.parentExecutionRunId
+          && item.agentId === "commander"
+          && item.stepId === "publish-finance-report"
+          && item.status === "succeeded").length,
+        calls: { ...calls },
+      };
+      console.log("RISK_AUDIT_HOLD_READY " + JSON.stringify({
+        taskId: task.taskId,
+        riskTaskId: task.riskTaskId,
+        riskRunId: task.riskExecutionRunId,
+        checkpointPhase: checkpoint.phase,
+        invocationStatus: invocation.status,
+      }));
+      process.send?.({ type: "risk-audit-ready", payload });
+    } catch (error) {
+      const message = error instanceof Error ? error.stack || error.message : String(error);
+      console.error("RISK_AUDIT_HOLD_ERROR", message);
+      process.send?.({ type: "worker-error", error: message });
+      throw error;
+    }
+    // Hold the browser-side async hash while the actual Finance & News Risk
+    // handler is waiting for candidate validation. The parent OS process test
+    // will SIGKILL Chromium and this worker before the digest can return.
+    await new Promise(() => {});
+  });
+
+  await page.addInitScript((expectedExcerpt) => {
+    const subtle = globalThis.crypto?.subtle;
+    const prototype = subtle ? Object.getPrototypeOf(subtle) : null;
+    const originalDigest = prototype?.digest;
+    const ownDigest = subtle ? Object.getOwnPropertyDescriptor(subtle, "digest") : null;
+    if (typeof originalDigest !== "function") {
+      throw new Error("Web Crypto SHA-256 digest is unavailable for active Risk recovery acceptance.");
+    }
+    window.__darkfinmoRiskDigestDiagnostic?.({
+      event: "hook-installed",
+      subtlePresent: Boolean(subtle),
+      subtleExtensible: subtle ? Object.isExtensible(subtle) : false,
+      prototypeDigestConfigurable: Boolean(Object.getOwnPropertyDescriptor(prototype, "digest")?.configurable),
+      ownDigest: Boolean(ownDigest),
+    });
+    let stateReadInFlight = null;
+    const readEntityState = async () => {
+      if (!stateReadInFlight) {
+        stateReadInFlight = (async () => {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open("darkfinmo-entity-memory", 4);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            return await new Promise((resolve, reject) => {
+              const request = db.transaction("entity-state", "readonly")
+                .objectStore("entity-state").get("primary");
+              request.onsuccess = () => resolve(request.result?.state ?? null);
+              request.onerror = () => reject(request.error);
+            });
+          } finally {
+            db.close();
+          }
+        })().finally(() => { stateReadInFlight = null; });
+      }
+      return stateReadInFlight;
+    };
+    Object.defineProperty(prototype, "digest", {
+      configurable: true,
+      writable: true,
+      value: async function(algorithm, data) {
+        const bytes = data instanceof ArrayBuffer
+          ? new Uint8Array(data)
+          : ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : null;
+        if (bytes && new TextDecoder().decode(bytes) === expectedExcerpt) {
+          const state = await readEntityState();
+          const activeRiskCheckpoint = (state?.agentCheckpoints ?? []).find((item) =>
+            item.agentId === "risk-auditor"
+            && item.stepId === "audit-finance-evidence"
+            && item.phase === "started");
+          window.__darkfinmoRiskDigestDiagnostic?.({
+            event: "target-excerpt-digest",
+            byteLength: bytes.byteLength,
+            activeRiskStarted: Boolean(activeRiskCheckpoint),
+            candidateRiskTaskId: activeRiskCheckpoint?.taskId ?? null,
+            candidateRiskRunId: activeRiskCheckpoint?.executionRunId ?? null,
+          });
+          if (activeRiskCheckpoint) {
+            await window.__darkfinmoHoldActiveRiskAuditDigest();
+          }
+        }
+        return originalDigest.call(this, algorithm, data);
+      },
+    });
+  }, pageExcerpt);
 }
 
 try {
@@ -376,7 +569,7 @@ try {
     "The test must not silently download or invoke a generative model.");
 
   let interruptedBeforeResume = null;
-  if (mode === "resume") {
+  if (isResumeMode) {
     const recovery = page.locator('[aria-label="Interrupted task recovery"]');
     try {
       await recovery.waitFor({ state: "visible", timeout: 30_000 });
@@ -395,38 +588,89 @@ try {
         + JSON.stringify({ taskState, shell, pageErrors }));
     }
     interruptedBeforeResume = await readFinanceTask();
-    assert.ok(interruptedBeforeResume, "The original task must be restored after the process restart.");
-    assert.equal(interruptedBeforeResume.status, "interrupted",
-      "Startup under the new process session must immediately expose the interrupted task.");
-    assert.equal(interruptedBeforeResume.taskId, process.env.DARKFINMO_EXPECTED_TASK_ID);
-    assert.equal(interruptedBeforeResume.traceId, process.env.DARKFINMO_EXPECTED_TRACE_ID);
-    assert.equal(interruptedBeforeResume.executionRunId, process.env.DARKFINMO_EXPECTED_RUN_ID);
-    assert.equal(interruptedBeforeResume.checkpoints.find((item) => item.stageId === "public-search")?.status, "completed");
-    assert.ok(interruptedBeforeResume.agentCheckpoints.some((item) =>
-      item.agentId === "data-scout" && item.phase === "started"
-        && item.executionRunId === interruptedBeforeResume.executionRunId),
-      "The prior Data Scout started checkpoint must be retained for audit.");
-    const restoredWorkspace = interruptedBeforeResume.agentWorkspaces
-      .find((workspace) => workspace.agentId === "data-scout"
-        && workspace.taskId === interruptedBeforeResume.taskId
-        && workspace.traceId === interruptedBeforeResume.traceId);
-    const restoredArtifact = restoredWorkspace?.artifacts.find((artifact) =>
-      artifact.id === process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID
-    );
-    assert.ok(restoredArtifact,
-      "The exact Data Scout private workspace artifact written before SIGKILL must survive fresh-process recovery.");
-    assert.equal(restoredArtifact.content, process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT);
-    assert.equal(restoredArtifact.stepId, "process-recovery-fixture");
-    assert.equal(interruptedBeforeResume.parentTaskId, process.env.DARKFINMO_EXPECTED_PARENT_TASK_ID,
-      "The interrupted Data Scout child must retain its exact Commander parent identity.");
-    assert.equal(interruptedBeforeResume.parentStatus, "interrupted",
-      "The Commander parent must also be marked interrupted after the process restart.");
-    const childRecoveryRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.taskId}"]`);
+    assert.ok(interruptedBeforeResume, "The original task tree must be restored after the process restart.");
+    const recoveryDataScoutTaskId = interruptedBeforeResume.taskId;
+    const recoveryRiskTaskId = interruptedBeforeResume.riskTaskId;
+    let recoveryChildTaskId = recoveryDataScoutTaskId;
+
+    if (!isRiskResumeMode) {
+      assert.equal(interruptedBeforeResume.status, "interrupted",
+        "Startup under the new process session must immediately expose the interrupted Data Scout task.");
+      assert.equal(interruptedBeforeResume.taskId, process.env.DARKFINMO_EXPECTED_TASK_ID);
+      assert.equal(interruptedBeforeResume.traceId, process.env.DARKFINMO_EXPECTED_TRACE_ID);
+      assert.equal(interruptedBeforeResume.executionRunId, process.env.DARKFINMO_EXPECTED_RUN_ID);
+      assert.equal(interruptedBeforeResume.checkpoints.find((item) => item.stageId === "public-search")?.status, "completed");
+      assert.ok(interruptedBeforeResume.agentCheckpoints.some((item) =>
+        item.agentId === "data-scout" && item.phase === "started"
+          && item.executionRunId === interruptedBeforeResume.executionRunId),
+        "The prior Data Scout started checkpoint must be retained for audit.");
+      const restoredWorkspace = interruptedBeforeResume.agentWorkspaces
+        .find((workspace) => workspace.agentId === "data-scout"
+          && workspace.taskId === interruptedBeforeResume.taskId
+          && workspace.traceId === interruptedBeforeResume.traceId);
+      const restoredArtifact = restoredWorkspace?.artifacts.find((artifact) =>
+        artifact.id === process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID
+      );
+      assert.ok(restoredArtifact,
+        "The exact Data Scout private workspace artifact written before SIGKILL must survive fresh-process recovery.");
+      assert.equal(restoredArtifact.content, process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT);
+      assert.equal(restoredArtifact.stepId, "process-recovery-fixture");
+      assert.equal(interruptedBeforeResume.parentTaskId, process.env.DARKFINMO_EXPECTED_PARENT_TASK_ID,
+        "The interrupted Data Scout child must retain its exact Commander parent identity.");
+      assert.equal(interruptedBeforeResume.parentStatus, "interrupted",
+        "The Commander parent must also be marked interrupted after the process restart.");
+    } else {
+      assert.equal(interruptedBeforeResume.taskId, process.env.DARKFINMO_EXPECTED_TASK_ID,
+        "The completed Data Scout task identity must survive the active Risk process kill.");
+      assert.equal(interruptedBeforeResume.traceId, process.env.DARKFINMO_EXPECTED_TRACE_ID);
+      assert.equal(interruptedBeforeResume.executionRunId, process.env.DARKFINMO_EXPECTED_RUN_ID);
+      assert.equal(interruptedBeforeResume.status, "completed",
+        "Data Scout has completed before the actual Risk review was interrupted.");
+      assert.equal(interruptedBeforeResume.parentTaskId, process.env.DARKFINMO_EXPECTED_PARENT_TASK_ID);
+      assert.equal(interruptedBeforeResume.parentStatus, "interrupted",
+        "The Commander parent must be marked interrupted while its Risk child was active.");
+      assert.equal(interruptedBeforeResume.riskTaskId, process.env.DARKFINMO_EXPECTED_RISK_TASK_ID);
+      assert.equal(interruptedBeforeResume.riskTraceId, process.env.DARKFINMO_EXPECTED_RISK_TRACE_ID);
+      assert.equal(interruptedBeforeResume.riskExecutionRunId, process.env.DARKFINMO_EXPECTED_RISK_RUN_ID);
+      assert.equal(interruptedBeforeResume.riskTaskStatus, "interrupted",
+        "The actual active Risk child must be interrupted by the fresh process session.");
+      const interruptedRiskCheckpoint = interruptedBeforeResume.agentCheckpoints.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === recoveryRiskTaskId
+        && item.traceId === interruptedBeforeResume.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === interruptedBeforeResume.riskExecutionRunId);
+      assert.equal(interruptedRiskCheckpoint?.phase, "started",
+        "The abandoned Risk run must retain its exact started checkpoint after Chromium/Node SIGKILL.");
+      const interruptedRiskInvocation = interruptedBeforeResume.invocations.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === recoveryRiskTaskId
+        && item.traceId === interruptedBeforeResume.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === interruptedBeforeResume.riskExecutionRunId);
+      assert.equal(interruptedRiskInvocation?.status, "started",
+        "The interrupted Risk tool invocation must not be represented as succeeded.");
+      assert.equal(interruptedBeforeResume.verifications.some((item) =>
+        item.taskId === recoveryRiskTaskId
+        && item.executionRunId === interruptedBeforeResume.riskExecutionRunId
+        && item.reviewerAgentId === "risk-auditor"
+        && item.reviewedAgentId === "data-scout"
+        && item.reviewScope === "source-provenance"), false,
+      "The interrupted Risk run must not have emitted a passing source-provenance verification.");
+      assert.equal(interruptedBeforeResume.checkpoints.some((item) =>
+        item.taskId === interruptedBeforeResume.parentTaskId
+        && item.stageId === "finance-report-published"
+        && item.status === "completed"), false,
+      "The Commander report must remain unpublished after the Risk review was killed.");
+      recoveryChildTaskId = recoveryRiskTaskId;
+    }
+
+    const childRecoveryRow = recovery.locator(".entity-chat-task-recovery-item[data-task-id=\"" + recoveryChildTaskId + "\"]");
     await childRecoveryRow.waitFor({ state: "visible" });
     const childResumeButton = childRecoveryRow.getByRole("button", { name: "Resume task", exact: true });
     assert.equal(await childResumeButton.isEnabled(), false,
       "A specialist child without a separate owner message must not be resumed outside its Commander parent.");
-    const parentRecoveryRow = recovery.locator(`.entity-chat-task-recovery-item[data-task-id="${interruptedBeforeResume.parentTaskId}"]`);
+    const parentRecoveryRow = recovery.locator(".entity-chat-task-recovery-item[data-task-id=\"" + interruptedBeforeResume.parentTaskId + "\"]");
     await parentRecoveryRow.waitFor({ state: "visible" });
     const resumeTaskButton = parentRecoveryRow.getByRole("button", { name: "Resume task", exact: true });
     assert.equal(await resumeTaskButton.count(), 1,
@@ -438,7 +682,7 @@ try {
     const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
     await page.getByRole("textbox", { name: "Message Entity Core" }).fill(request);
     await page.getByRole("button", { name: "Send ↑", exact: true }).click();
-    if (mode === "prepare") await new Promise(() => {});
+    if (mode === "prepare" || mode === "risk-prepare") await new Promise(() => {});
   }
 
   const trace = page.locator('[aria-label="Task execution trace"]');
@@ -449,20 +693,19 @@ try {
   // The task ledger is authoritative. Wait for a terminal task state before
   // asserting on its rendered trace, and report persisted stage details on
   // failure instead of hiding the executor's actual disposition behind a UI timeout.
-  const workflowDeadline = Date.now() + (mode === "resume" ? 70_000 : 35_000);
+  const workflowDeadline = Date.now() + (isResumeMode ? 90_000 : 35_000);
   let currentFinanceTask = await readFinanceTask();
+  const workflowStatus = (record) => isRiskResumeMode ? record?.parentStatus : record?.status;
+  const resumeAttempts = (record) => isRiskResumeMode ? record?.parentResumeAttempts : record?.resumeAttempts;
   while (!currentFinanceTask
-    || ["created", "running"].includes(currentFinanceTask.status)
-    // Resume begins asynchronously after the click: the task remains interrupted
-    // while submit reacquires the profile lock and commits the new execution run.
-    // Do not mistake that short-lived ledger state for a terminal disposition.
-    || (mode === "resume" && currentFinanceTask.status === "interrupted"
-      && (currentFinanceTask.resumeAttempts ?? 0) === (interruptedBeforeResume?.resumeAttempts ?? 0))) {
+    || ["created", "planned", "running", "waiting"].includes(workflowStatus(currentFinanceTask))
+    || (isResumeMode && workflowStatus(currentFinanceTask) === "interrupted"
+      && resumeAttempts(currentFinanceTask) === resumeAttempts(interruptedBeforeResume))) {
     if (Date.now() >= workflowDeadline) break;
     await page.waitForTimeout(250);
     currentFinanceTask = await readFinanceTask();
   }
-  if (!currentFinanceTask || currentFinanceTask.status !== "completed") {
+  if (!currentFinanceTask || workflowStatus(currentFinanceTask) !== "completed") {
     const traceText = await trace.innerText().catch(() => "");
     const bodyText = await page.locator("body").innerText().catch(() => "");
     throw new Error("Finance & News task did not complete. Persisted diagnostic state: "
@@ -502,6 +745,10 @@ try {
   const beforeReload = await readFinanceTask();
   assert.ok(beforeReload, "The canonical Entity Core Finance & News task must be persisted.");
   assert.equal(beforeReload.status, "completed");
+  if (isRiskResumeMode) {
+    assert.equal(beforeReload.parentStatus, "completed",
+      "Commander must complete only after the restarted Risk Auditor review passes.");
+  }
   if (mode === "resume") {
     assert.ok(interruptedBeforeResume);
     assert.equal(beforeReload.taskId, interruptedBeforeResume.taskId);
@@ -535,6 +782,97 @@ try {
       item.agentId === "data-scout" && item.phase === "completed"
         && item.executionRunId === beforeReload.executionRunId),
       "The resumed Data Scout run must persist a completed specialist checkpoint.");
+  } else if (isRiskResumeMode) {
+    assert.ok(interruptedBeforeResume);
+    assert.equal(beforeReload.taskId, interruptedBeforeResume.taskId);
+    assert.equal(beforeReload.traceId, interruptedBeforeResume.traceId);
+    assert.equal(beforeReload.dataScoutExecutionRunId, interruptedBeforeResume.dataScoutExecutionRunId,
+      "The already-completed Data Scout child must retain its original execution run.");
+    assert.equal(beforeReload.riskTaskId, interruptedBeforeResume.riskTaskId,
+      "Risk recovery must resume the same specialist child task.");
+    assert.equal(beforeReload.riskTraceId, interruptedBeforeResume.riskTraceId);
+    assert.equal(beforeReload.riskTaskStatus, "completed",
+      "The Risk child must complete only after the resumed source-provenance review returns.");
+    assert.equal(interruptedBeforeResume.dataScoutExecutionRunId, process.env.DARKFINMO_EXPECTED_DATA_SCOUT_RUN_ID);
+    assert.equal(interruptedBeforeResume.parentExecutionRunId, process.env.DARKFINMO_EXPECTED_PARENT_RUN_ID);
+    assert.notEqual(beforeReload.riskExecutionRunId, interruptedBeforeResume.riskExecutionRunId,
+      "The active Risk child must restart with a new execution-run ID.");
+    assert.notEqual(beforeReload.parentExecutionRunId, interruptedBeforeResume.parentExecutionRunId,
+      "The Commander parent must also create its own new execution run.");
+    assert.equal(beforeReload.parentResumeAttempts, 1);
+
+    const oldRiskCheckpoint = beforeReload.agentCheckpoints.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === beforeReload.riskTaskId
+      && item.stepId === "audit-finance-evidence"
+      && item.executionRunId === interruptedBeforeResume.riskExecutionRunId);
+    assert.equal(oldRiskCheckpoint?.phase, "started",
+      "The first Risk execution remains an immutable started/interrupted audit record.");
+    const newRiskCheckpoint = beforeReload.agentCheckpoints.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === beforeReload.riskTaskId
+      && item.stepId === "audit-finance-evidence"
+      && item.executionRunId === beforeReload.riskExecutionRunId);
+    assert.equal(newRiskCheckpoint?.phase, "completed",
+      "The resumed Risk child must persist one completed checkpoint on the new run.");
+
+    const oldRiskInvocation = beforeReload.invocations.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === beforeReload.riskTaskId
+      && item.stepId === "audit-finance-evidence"
+      && item.executionRunId === interruptedBeforeResume.riskExecutionRunId);
+    assert.equal(oldRiskInvocation?.status, "started",
+      "The abandoned Risk tool invocation must never be rewritten as a successful review.");
+    const newRiskInvocation = beforeReload.invocations.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === beforeReload.riskTaskId
+      && item.stepId === "audit-finance-evidence"
+      && item.executionRunId === beforeReload.riskExecutionRunId);
+    assert.ok(newRiskInvocation);
+    assert.notEqual(newRiskInvocation.invocationId, oldRiskInvocation.invocationId);
+    assert.equal(newRiskInvocation.status, "succeeded");
+
+    const sourceRiskReceipt = beforeReload.verifications.find((item) =>
+      item.taskId === beforeReload.riskTaskId
+      && item.traceId === beforeReload.riskTraceId
+      && item.executionRunId === beforeReload.riskExecutionRunId
+      && item.reviewerAgentId === "risk-auditor"
+      && item.reviewedAgentId === "data-scout"
+      && item.reviewedTaskId === beforeReload.dataScoutTaskId
+      && item.reviewedStepId === "collect-finance-evidence"
+      && item.reviewerStepId === "audit-finance-evidence"
+      && item.reviewScope === "source-provenance");
+    assert.ok(sourceRiskReceipt,
+      "The new Risk run must persist its exact source-provenance verification against the completed Data Scout child.");
+    assert.equal(sourceRiskReceipt.verificationStatus, "passed");
+    assert.equal(sourceRiskReceipt.reviewedExecutionRunId, beforeReload.dataScoutExecutionRunId);
+    assert.equal(sourceRiskReceipt.reviewerToolInvocationId, newRiskInvocation.invocationId);
+    assert.equal(sourceRiskReceipt.reviewedToolInvocationId,
+      beforeReload.invocations.find((item) =>
+        item.agentId === "data-scout"
+        && item.taskId === beforeReload.dataScoutTaskId
+        && item.executionRunId === beforeReload.dataScoutExecutionRunId
+        && item.stepId === "collect-finance-evidence")?.invocationId);
+    assert.equal(beforeReload.verifications.some((item) =>
+      item.taskId === beforeReload.riskTaskId
+      && item.executionRunId === interruptedBeforeResume.riskExecutionRunId
+      && item.reviewScope === "source-provenance"
+      && item.reviewerAgentId === "risk-auditor"), false,
+    "No Risk verification may be attributed to the SIGKILLed execution run.");
+
+    const commanderPublish = beforeReload.invocations.find((item) =>
+      item.agentId === "commander"
+      && item.taskId === beforeReload.parentTaskId
+      && item.executionRunId === beforeReload.parentExecutionRunId
+      && item.stepId === "publish-finance-report");
+    assert.equal(commanderPublish?.status, "succeeded",
+      "Commander publication must use the new parent execution run after the new Risk receipt is persisted.");
+    assert.equal(calls.publicSearch, 0,
+      "Recovery must not repeat the already completed public web search.");
+    assert.equal(calls.instrumentSearch, 0,
+      "Recovery must not rerun completed Data Scout instrument lookup.");
+    assert.equal(calls.pageRead, 0,
+      "Recovery must not retrieve the already captured source page again.");
   }
   assert.equal(beforeReload.sourcePageExcerpt, pageExcerpt,
     "The browser page-text sanitizer must preserve every printable source character.");
@@ -674,7 +1012,7 @@ try {
   assert.deepEqual(pageErrors, [], "The browser must not emit uncaught application errors.");
 
   console.log("PASS: Entity Core Data Scout → source Risk → candidate-derived Quant sensitivity → quantitative Risk → Commander → report Risk → publish, including exact invocation receipts, private task-workspace artifacts for all participating employees and IndexedDB page-reload recovery.");
-  if (mode === "resume") process.send?.({
+  if (isResumeMode) process.send?.({
     type: "recovery-complete",
     payload: {
       taskId: beforeReload.taskId,
@@ -682,6 +1020,9 @@ try {
       oldExecutionRunId: interruptedBeforeResume?.executionRunId,
       newExecutionRunId: beforeReload.executionRunId,
       resumeAttempts: beforeReload.resumeAttempts,
+      oldRiskExecutionRunId: interruptedBeforeResume?.riskExecutionRunId ?? null,
+      newRiskExecutionRunId: beforeReload.riskExecutionRunId ?? null,
+      riskTaskId: beforeReload.riskTaskId ?? null,
       calls,
     },
   });
@@ -718,18 +1059,25 @@ function processTree(rootPid) {
 }
 
 function startWorker(mode, profileDir, expectedTask = null) {
+  const expectedEnvironment = expectedTask ? {
+    DARKFINMO_EXPECTED_TASK_ID: expectedTask.taskId,
+    DARKFINMO_EXPECTED_PARENT_TASK_ID: expectedTask.parentTaskId,
+    DARKFINMO_EXPECTED_TRACE_ID: expectedTask.traceId,
+    DARKFINMO_EXPECTED_RUN_ID: expectedTask.executionRunId,
+    DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID: expectedTask.workspaceArtifactId,
+    DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT: expectedTask.workspaceArtifactContent,
+    DARKFINMO_EXPECTED_RISK_TASK_ID: expectedTask.riskTaskId,
+    DARKFINMO_EXPECTED_RISK_TRACE_ID: expectedTask.riskTraceId,
+    DARKFINMO_EXPECTED_RISK_RUN_ID: expectedTask.riskExecutionRunId,
+    DARKFINMO_EXPECTED_PARENT_RUN_ID: expectedTask.parentExecutionRunId,
+    DARKFINMO_EXPECTED_DATA_SCOUT_RUN_ID: expectedTask.dataScoutExecutionRunId,
+  } : {};
   return spawn(process.execPath, [scriptPath, "--worker", mode], {
     env: {
       ...process.env,
       DARKFINMO_RECOVERY_PROFILE: profileDir,
-      ...(expectedTask ? {
-        DARKFINMO_EXPECTED_TASK_ID: expectedTask.taskId,
-        DARKFINMO_EXPECTED_PARENT_TASK_ID: expectedTask.parentTaskId,
-        DARKFINMO_EXPECTED_TRACE_ID: expectedTask.traceId,
-        DARKFINMO_EXPECTED_RUN_ID: expectedTask.executionRunId,
-        DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID: expectedTask.workspaceArtifactId,
-        DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT: expectedTask.workspaceArtifactContent,
-      } : {}),
+      ...Object.fromEntries(Object.entries(expectedEnvironment).filter(([, value]) =>
+        typeof value === "string" && value.length > 0)),
     },
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   });
@@ -806,6 +1154,53 @@ async function killWorkerProcessTree(child) {
   });
 }
 
+async function runRiskAuditorParent() {
+  const profileDir = mkdtempSync(path.join(tmpdir(), "darkfinmo-entity-core-active-risk-recovery-"));
+  let riskPrepareWorker = null;
+  let riskResumeWorker = null;
+  try {
+    riskPrepareWorker = startWorker("risk-prepare", profileDir);
+    const prepared = await waitForWorkerMessage(riskPrepareWorker, "risk-audit-ready", 120_000);
+    assert.ok(prepared.task?.taskId);
+    assert.ok(prepared.task?.riskTaskId);
+    assert.equal(prepared.task.status, "completed",
+      "Data Scout must have completed before the active Risk Auditor process kill.");
+    assert.equal(prepared.task.parentStatus, "running");
+    assert.equal(prepared.task.riskTaskStatus, "running");
+    assert.equal(prepared.riskCheckpoint?.phase, "started");
+    assert.equal(prepared.riskInvocation?.status, "started");
+    assert.equal(prepared.verificationCount, 0);
+    assert.equal(prepared.publishedCheckpointCount, 0);
+    assert.equal(prepared.publishedInvocationCount, 0);
+
+    await killWorkerProcessTree(riskPrepareWorker);
+    riskPrepareWorker = null;
+
+    riskResumeWorker = startWorker("risk-resume", profileDir, prepared.task);
+    const recovered = await waitForWorkerMessage(riskResumeWorker, "recovery-complete", 150_000);
+    await waitForWorkerExit(riskResumeWorker);
+    riskResumeWorker = null;
+    assert.equal(recovered.taskId, prepared.task.taskId);
+    assert.equal(recovered.traceId, prepared.task.traceId);
+    assert.equal(recovered.riskTaskId, prepared.task.riskTaskId);
+    assert.equal(recovered.oldRiskExecutionRunId, prepared.task.riskExecutionRunId);
+    assert.notEqual(recovered.newRiskExecutionRunId, prepared.task.riskExecutionRunId,
+      "The recovered Risk child must create a new execution run.");
+    assert.equal(recovered.calls.publicSearch, 0);
+    assert.equal(recovered.calls.instrumentSearch, 0);
+    assert.equal(recovered.calls.pageRead, 0);
+    console.log("PASS: Chromium and its Node worker were SIGKILLed inside the actual Finance & News Risk page-digest review boundary; the same Commander/Risk task tree resumed, retained the old started Risk record, persisted a new exact Risk receipt and published only after that receipt.");
+  } finally {
+    if (riskPrepareWorker && riskPrepareWorker.exitCode === null) {
+      await killWorkerProcessTree(riskPrepareWorker).catch(() => undefined);
+    }
+    if (riskResumeWorker && riskResumeWorker.exitCode === null) {
+      await killWorkerProcessTree(riskResumeWorker).catch(() => undefined);
+    }
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+}
+
 async function runParent() {
   const profileDir = mkdtempSync(path.join(tmpdir(), "darkfinmo-entity-core-process-recovery-"));
   let prepareWorker = null;
@@ -838,6 +1233,7 @@ async function runParent() {
     assert.equal(completed.calls.instrumentSearch, 1);
     assert.equal(completed.calls.pageRead, 1);
     console.log("PASS: Entity Core recovered the same task after Chromium and its Node worker were SIGKILLed, restored a pre-existing Data Scout private workspace artifact, created a new execution run, and reused the durable completed public-search checkpoint.");
+    await runRiskAuditorParent();
   } finally {
     if (prepareWorker && prepareWorker.exitCode === null) await killWorkerProcessTree(prepareWorker).catch(() => undefined);
     if (resumeWorker && resumeWorker.exitCode === null) await killWorkerProcessTree(resumeWorker).catch(() => undefined);

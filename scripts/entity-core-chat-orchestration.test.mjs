@@ -1279,6 +1279,14 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
   assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
   assert.match(chat, /entityCoreReviewedChildTask/);
+  assert.match(chat, /executeFinanceNewsRiskAuditCapability\(\s*input\.priorOutputs,\s*input\.context\.entityCoreReviewedChildTask,\s*\)/,
+    "Risk Auditor recovery must receive the exact cross-task Data Scout child reference.");
+  assert.match(chat, /reviewedChildRecord\?\.stepId !== "collect-finance-evidence"/);
+  assert.match(chat, /item\.toolId === "entity-core-finance-news"/);
+  assert.match(chat, /const scoutSources = Array\.isArray\(scoutOutput\?\.output\?\.sources\)/,
+    "Recovery must reconstruct Risk review from the persisted Data Scout source manifest.");
+  assert.match(chat, /scoutOutput\?\.output\?\.quantitativeReviewMaterial/,
+    "Recovery must retain the original Data Scout quantitative review material.");
   assert.match(agentDispatch, /reviewedTaskId/);
   assert.match(stateAdapters, /reviewedTaskId/);
   assert.match(stateAdapters, /Cross-task Risk verification requires two completed-scope sibling children/);
@@ -1291,6 +1299,10 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /persisted\.parentTaskId === trackedTask!\.taskId/);
   assert.match(chat, /const childRoleFor = \(child: EntityTaskRecord\)/);
   assert.match(chat, /const readDirectChildren = \(parent: EntityTaskRecord, state: EntityState\)/);
+  assert.match(chat, /agentId === "data-scout" && priorRisk\s*&& matchingChildren\[0\]\?\.status !== "completed"/,
+    "A completed Data Scout child with its exact persisted output and invocation receipt must remain reusable when Risk is already present.");
+  assert.doesNotMatch(chat, /agentId === "data-scout" && priorRisk\)\s*\{\s*throw new Error\("Commander cannot recover Data Scout after Risk Auditor has already started"\)/,
+    "The pre-recovery guard must not reject a completed Data Scout child before the receipt-checked reuse path.");
   assert.match(chat, /childIds\.length > 2/);
   assert.match(chat, /new Set\(childIds\)\.size !== childIds\.length/);
   assert.match(chat, /existingChild\.status !== "interrupted"/);

@@ -3883,10 +3883,74 @@ export function EntityCoreChat() {
       };
       const restoreFinanceNewsExecutionState = (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+        reviewedChildInput?: unknown,
       ) => {
         if (taskCapability !== "finance-news.direct-research") return;
-        const scoutOutput = priorOutputs.find((item) =>
-          item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+        let reviewedScoutOutput: Record<string, unknown> | null = null;
+        if (reviewedChildInput !== undefined && reviewedChildInput !== null) {
+          const reviewedChildRecord = reviewedChildInput && typeof reviewedChildInput === "object"
+            && !Array.isArray(reviewedChildInput)
+            ? reviewedChildInput as Record<string, unknown> : null;
+          const reviewedChildTaskId = reviewedChildRecord?.taskId;
+          const reviewedChildTraceId = reviewedChildRecord?.traceId;
+          const reviewedChildRunId = reviewedChildRecord?.executionRunId;
+          const reviewedOutputValue = reviewedChildRecord?.output;
+          const reviewedOutput = reviewedOutputValue && typeof reviewedOutputValue === "object"
+            && !Array.isArray(reviewedOutputValue)
+            ? reviewedOutputValue as Record<string, unknown> : null;
+          const receiptValue = reviewedOutput?.entityCoreToolInvocation;
+          const receipt = receiptValue && typeof receiptValue === "object" && !Array.isArray(receiptValue)
+            ? receiptValue as Record<string, unknown> : null;
+          const siblingTask = typeof reviewedChildTaskId === "string"
+            && typeof reviewedChildTraceId === "string"
+            && typeof reviewedChildRunId === "string"
+            ? taskState?.tasks?.find((item) =>
+                item.taskId === reviewedChildTaskId
+                && item.traceId === reviewedChildTraceId
+                && item.executionRunId === reviewedChildRunId
+                && item.parentTaskId === activeTask?.parentTaskId
+                && item.canonicalAccountId === activeTask?.canonicalAccountId
+                && item.status === "completed")
+            : undefined;
+          const reviewedInvocation = receipt
+            && typeof receipt.invocationId === "string"
+            && typeof receipt.outputHash === "string"
+            && typeof reviewedChildTaskId === "string"
+            && typeof reviewedChildTraceId === "string"
+            && typeof reviewedChildRunId === "string"
+            ? (taskState?.executionToolInvocations ?? []).find((item) =>
+                item.invocationId === receipt.invocationId
+                && item.taskId === reviewedChildTaskId
+                && item.traceId === reviewedChildTraceId
+                && item.executionRunId === reviewedChildRunId
+                && item.stepId === "collect-finance-evidence"
+                && item.agentId === "data-scout"
+                && item.toolId === "entity-core-finance-news"
+                && item.status === "succeeded"
+                && item.resultDisposition === "completed"
+                && item.outputHash === receipt.outputHash)
+            : undefined;
+          if (reviewedChildRecord?.stepId !== "collect-finance-evidence"
+            || typeof reviewedChildTaskId !== "string"
+            || typeof reviewedChildTraceId !== "string"
+            || typeof reviewedChildRunId !== "string"
+            || !reviewedOutput
+            || reviewedOutput.taskDisposition !== "completed"
+            || !Array.isArray(reviewedOutput.sources)
+            || reviewedOutput.sources.length > MAX_RESEARCH_SOURCES
+            || !receipt
+            || typeof receipt.invocationId !== "string"
+            || typeof receipt.outputHash !== "string"
+            || !siblingTask
+            || !reviewedInvocation) {
+            throw new Error("Risk Auditor recovery refused a Data Scout child without its exact completed sibling task, source manifest and invocation receipt.");
+          }
+          reviewedScoutOutput = reviewedOutput;
+        }
+        const scoutOutput = reviewedScoutOutput
+          ? { stepId: "collect-finance-evidence", agentId: "data-scout" as const, output: reviewedScoutOutput }
+          : priorOutputs.find((item) =>
+              item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         const sourceRiskOutput = priorOutputs.find((item) =>
@@ -3919,17 +3983,22 @@ export function EntityCoreChat() {
             ? macroData.output.sources as EntityChatSource[] : [];
           const instrumentSources = Array.isArray(instrumentResearch?.output?.sources)
             ? instrumentResearch.output.sources as EntityChatSource[] : [];
+          const scoutSources = Array.isArray(scoutOutput?.output?.sources)
+            ? scoutOutput.output.sources as EntityChatSource[] : null;
           const warnings = [
+            scoutOutput?.output?.warning,
             publicSearch?.output?.warning,
             macroData?.output?.warning,
             instrumentResearch?.output?.warning,
           ].filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
           const savedAnalysis = [
+            scoutOutput?.output?.analysis,
             instrumentResearch?.output?.analysis,
             publicSearch?.output?.analysis,
             macroData?.output?.analysis,
           ].find((item): item is string => typeof item === "string" && Boolean(item.trim())) ?? null;
-          let restoredSources = [...instrumentSources, ...macroSources, ...publicSources].slice(0, MAX_RESEARCH_SOURCES);
+          let restoredSources = [...(scoutSources ?? [...instrumentSources, ...macroSources, ...publicSources])]
+            .slice(0, MAX_RESEARCH_SOURCES);
           const sourceRiskCompleted = Boolean(sourceRiskOutput)
             || (savedReview?.status === "completed" && savedEvidence?.status === "completed");
           if (sourceRiskCompleted) {
@@ -3948,7 +4017,9 @@ export function EntityCoreChat() {
               ? { sourceDiversity: savedAudit.sourceDiversity as EntityCoreSourceDiversity }
               : {}),
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
-              ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
+              ? (scoutOutput?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined)
+                ?? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined)
+                ?? null
               : null,
             ...(scoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
@@ -4898,9 +4969,10 @@ export function EntityCoreChat() {
 
       const executeFinanceNewsRiskAuditCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+        reviewedChildInput?: unknown,
       ) => {
         beginCapabilityExecution();
-        restoreFinanceNewsExecutionState(priorOutputs);
+        restoreFinanceNewsExecutionState(priorOutputs, reviewedChildInput);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult) {
             throw new Error("Risk Auditor received no completed Finance & News evidence collection.");
@@ -7633,7 +7705,10 @@ export function EntityCoreChat() {
               return input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
                 || input.step.stepId === "audit-finance-quantitative-output"
                 ? executeFinanceNewsQuantRiskAuditCapability(input)
-                : executeFinanceNewsRiskAuditCapability(input.priorOutputs);
+                : executeFinanceNewsRiskAuditCapability(
+                    input.priorOutputs,
+                    input.context.entityCoreReviewedChildTask,
+                  );
             },
             "entity-core-finance-news-synthesis": async (input) => {
               setActiveCapabilityIdentity(input);
@@ -8670,8 +8745,9 @@ export function EntityCoreChat() {
             }
             const priorScout = directChildren.find((child) => childRoleFor(child) === "data-scout");
             const priorRisk = directChildren.find((child) => childRoleFor(child) === "risk-auditor");
-            if (agentId === "data-scout" && priorRisk) {
-              throw new Error("Commander cannot recover Data Scout after Risk Auditor has already started.");
+            if (agentId === "data-scout" && priorRisk
+              && matchingChildren[0]?.status !== "completed") {
+              throw new Error("Commander cannot recover an incomplete Data Scout child after Risk Auditor has already started.");
             }
             if (agentId === "risk-auditor" && (!priorScout || priorScout.status !== "completed")) {
               throw new Error("Risk Auditor child dispatch requires the exact completed Data Scout child.");
