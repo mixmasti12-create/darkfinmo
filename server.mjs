@@ -1138,7 +1138,7 @@ export function createDarkFinmoServer(options = {}) {
               error: error.code,
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
               apiKeyRequired: false,
-              fallbackAvailable: true
+              fallbackAvailable: error.code !== "external_research_query_privacy_blocked"
             });
             return;
           }
@@ -1274,7 +1274,7 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Scholarly search is unavailable.').slice(0, 220),
               provider: 'Crossref',
               apiKeyRequired: false,
-              fallbackAvailable: true
+              fallbackAvailable: error.code !== "external_research_query_privacy_blocked"
             });
             return;
           }
