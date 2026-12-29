@@ -180,7 +180,7 @@ test("expired canonical task claim fences the former generation from renew, rele
     authenticated = new Pool({
       connectionString: "postgresql://" + AUTH_LOGIN + ":" + AUTH_PASSWORD
         + "@127.0.0.1:5432/darkfinmo_scheduler_test",
-      max: 3,
+      max: 4,
     });
     const client = await authenticated.connect();
     let contenderA;
@@ -471,6 +471,7 @@ test("expired canonical task claim fences the former generation from renew, rele
           summary: "Old generation recorded a durable progress event.",
           details: interleavingDetails,
         });
+        backgroundPromises.push(staleEventPromise);
         staleEventWaiters = await waitForTaskLedgerLockWaiters(admin, 2);
         staleCheckpointPromise = callCheckpoint(contenderC, {
           taskId: interleavingTaskId,
@@ -481,7 +482,7 @@ test("expired canonical task claim fences the former generation from renew, rele
           sourceSequence: 1,
           state: interleavingState,
         });
-        backgroundPromises.push(staleEventPromise, staleCheckpointPromise);
+        backgroundPromises.push(staleCheckpointPromise);
         staleCheckpointWaiters = await waitForTaskLedgerLockWaiters(admin, 3);
       } finally {
         await takeoverBarrier.query("ROLLBACK");
