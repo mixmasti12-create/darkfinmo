@@ -6,6 +6,7 @@ import {
   inspectEntityCoreExternalResearchQuery,
 } from "../src/entity-core-external-query-safety.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
+import { createDarkFinmoServer } from "../server.mjs";
 import { createFreeWebSearchService } from "../web-search.mjs";
 
 test("ordinary public research terms remain eligible for external search", () => {
@@ -143,7 +144,7 @@ test("server API query entry points apply the same privacy guard before provider
   for (const [name, call] of routeChecks) {
     const callIndex = server.indexOf(call);
     assert.ok(callIndex >= 0, name + " provider call must remain discoverable.");
-    const routeStart = server.lastIndexOf("if (req.method === 'GET'", callIndex);
+    const routeStart = server.lastIndexOf("if ((req.method === 'GET' || req.method === 'POST')", callIndex);
     const routeBlock = server.slice(routeStart, callIndex + call.length);
     assert.ok(routeBlock.includes("assertEntityCoreExternalResearchQuerySafe(query)"),
       name + " route must reject private query data.");
@@ -154,4 +155,133 @@ test("server API query entry points apply the same privacy guard before provider
     "The web-search service must defend callers that do not enter through an HTTP route.");
   assert.equal(server.split('fallbackAvailable: error.code !== "external_research_query_privacy_blocked"').length - 1, 2,
     "General and scholarly privacy blocks must not advertise an external fallback for the same sensitive query.");
+});
+
+
+test("in-app research surfaces send queries in POST bodies and server accepts those bodies", async () => {
+  const calls = [];
+  const telemetry = [];
+  const server = createDarkFinmoServer({
+    webSearch: {
+      status: () => ({ apiKeyRequired: false }),
+      search: async (query, options = {}) => {
+        calls.push({ service: "web", query, options });
+        return {
+          query,
+          status: "ok",
+          provider: "test-search",
+          retrievedAt: "2026-12-29T00:00:00.000Z",
+          results: [],
+          searchSources: [],
+        };
+      },
+    },
+    stockIntelligence: {
+      status: () => ({ feature: "test" }),
+      research: async (query, options = {}) => {
+        calls.push({ service: "stock", query, options });
+        return { query, requestedExchange: options.exchange ?? null };
+      },
+    },
+    worldBankData: {
+      status: () => ({ available: true }),
+      research: async (query) => {
+        calls.push({ service: "world-bank", query });
+        return { query, provider: "test-world-bank" };
+      },
+    },
+    socialResearch: {
+      status: () => ({ available: true }),
+      search: async (query, options = {}) => {
+        calls.push({ service: "social", query, options });
+        return { query, hashtags: options.hashtags, limit: options.limit };
+      },
+    },
+    scholarlyResearch: {
+      status: () => ({ available: true }),
+      search: async (query, options = {}) => {
+        calls.push({ service: "scholarly", query, options });
+        return { query, rows: options.rows, results: [] };
+      },
+    },
+    publicSearchTelemetry: (event) => telemetry.push(event),
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  const origin = "http://127.0.0.1:" + address.port;
+  async function post(path, body) {
+    const response = await fetch(origin + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { response, body: await response.json() };
+  }
+
+  try {
+    const publicQuery = "general policy question";
+    const publicResult = await post("/api/v1/research/search", { query: publicQuery, timeRange: "month" });
+    assert.equal(publicResult.response.status, 200);
+    assert.equal(publicResult.body.query, publicQuery);
+
+    const stockQuery = "RBI repo rate";
+    const stockResult = await post("/api/v1/intelligence/search", { query: stockQuery, exchange: "nse-equity" });
+    assert.equal(stockResult.response.status, 200);
+    assert.equal(stockResult.body.query, stockQuery);
+    assert.equal(stockResult.body.requestedExchange, "nse-equity");
+
+    const macroQuery = "India GDP growth";
+    const macroResult = await post("/api/v1/research/world-bank", { query: macroQuery });
+    assert.equal(macroResult.response.status, 200);
+    assert.equal(macroResult.body.query, macroQuery);
+
+    const socialQuery = "renewable energy policy";
+    const socialResult = await post("/api/v1/research/social/search", {
+      query: socialQuery, hashtags: "climate,energy", limit: "15",
+    });
+    assert.equal(socialResult.response.status, 200);
+    assert.equal(socialResult.body.query, socialQuery);
+    assert.equal(socialResult.body.hashtags, "climate,energy");
+
+    const scholarlyQuery = "renewable energy policy";
+    const scholarlyResult = await post("/api/v1/research/scholarly", { query: scholarlyQuery, rows: "10" });
+    assert.equal(scholarlyResult.response.status, 200);
+    assert.equal(scholarlyResult.body.query, scholarlyQuery);
+
+    assert.deepEqual(calls.map(({ service }) => service), ["web", "stock", "world-bank", "social", "scholarly"]);
+    assert.equal(calls[0].options.timeRange, "month");
+    assert.equal(calls[1].options.exchange, "nse-equity");
+    assert.equal(calls[3].options.hashtags, "climate,energy");
+    assert.equal(calls[4].options.rows, "10");
+    assert.equal(telemetry.length, 1);
+    assert.equal(telemetry[0].method, "POST");
+    assert.equal(JSON.stringify(telemetry).includes(publicQuery), false,
+      "public-search telemetry must not include query text");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const freeWeb = await readFile(new URL("../src/free-web-research.tsx", import.meta.url), "utf8");
+  const desk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
+  const social = await readFile(new URL("../src/social-research.tsx", import.meta.url), "utf8");
+  for (const [name, source, route] of [
+    ["Entity Core public search", chat, "/api/v1/research/search"],
+    ["Entity Core issuer search", chat, "/api/v1/intelligence/search"],
+    ["Entity Core macro search", chat, "/api/v1/research/world-bank"],
+    ["Free Web Research", freeWeb, "/api/v1/research/search"],
+    ["Research Desk", desk, "/api/v1/research/scholarly"],
+    ["Social Research", social, "/api/v1/research/social/search"],
+  ]) {
+    const routeIndex = source.indexOf(route);
+    assert.ok(routeIndex >= 0, name + " must reference its same-origin search endpoint.");
+    const window = source.slice(routeIndex, routeIndex + 650);
+    assert.match(window, /method:\s*["']POST["']/, name + " must use POST.");
+    assert.match(window, /body:\s*JSON\.stringify/, name + " must put query parameters in JSON body.");
+    assert.doesNotMatch(window, /\?q=/, name + " must not put query text in the URL.");
+  }
 });
