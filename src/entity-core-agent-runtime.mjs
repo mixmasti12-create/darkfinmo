@@ -399,6 +399,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             }
             if (!Number.isInteger(checkpointRecord.attempt) || checkpointRecord.attempt < 1
               || !Number.isInteger(checkpointState.attempt) || checkpointState.attempt < 1
+              || checkpointRecord.attempt !== checkpointState.attempt
               || checkpointState.executorId !== expectedExecutorId) {
               throw new Error("Completed agent checkpoint metadata is invalid and cannot be replayed.");
             }
