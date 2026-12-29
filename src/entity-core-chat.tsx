@@ -614,8 +614,10 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
   let searchResult: { response: Response; body: unknown };
   try {
     searchResult = await runWithTimeout(async () => {
-      const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(searchQuery.query), {
-        headers: { Accept: "application/json" },
+      const response = await fetch("/api/v1/research/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: searchQuery.query }),
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
@@ -691,8 +693,10 @@ async function runStockIntelligenceResearch(query: string, parentSignal?: AbortS
   let searchResult: { response: Response; body: unknown };
   try {
     searchResult = await runWithTimeout(async () => {
-      const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
-        headers: { Accept: "application/json" },
+      const response = await fetch("/api/v1/intelligence/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query }),
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
@@ -1005,8 +1009,10 @@ async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): 
   let searchResult: { response: Response; body: unknown };
   try {
     searchResult = await runWithTimeout(async () => {
-      const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
-        headers: { Accept: "application/json" },
+      const response = await fetch("/api/v1/research/world-bank", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query }),
         cache: "no-store",
         signal: linkedAbort.controller.signal,
       });
