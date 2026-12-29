@@ -518,7 +518,7 @@ const connectorPrivateMarker = "PRIVATE_PROVIDER_RESPONSE_MUST_NOT_REACH_CHAT";
 async function handleFinanceResearch(route) {
   const request = route.request();
   const url = new URL(request.url());
-  financeRequests.push({ method: request.method(), path: url.pathname });
+  financeRequests.push({ method: request.method(), path: url.pathname, queryInUrl: url.searchParams.has("q") });
   if (url.pathname === "/api/v1/research/search" && (request.method() === "GET" || request.method() === "POST")) {
     const body = request.method() === "POST" ? requestJson(request) : null;
     const query = (typeof body?.query === "string" ? body.query : url.searchParams.get("q") ?? "").toLowerCase();
@@ -881,7 +881,8 @@ async function submitCodingConversation(page, prompt, { expectResearch = false }
       typeof item.sourceUrl === "string" && item.sourceUrl.startsWith("https://")
         && /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
     "Technical source memories must retain HTTPS URLs and retrieval timestamps.");
-    assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+    assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "POST"));
+    assert.equal(calls.some((item) => item.path === "/api/v1/research/search" && item.queryInUrl), false);
     assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
     assert.equal(calls.some((item) => item.path.includes("/world-bank")), false);
     assert.ok(task.traceEvents.some((event) =>
@@ -1016,9 +1017,11 @@ async function submitFinanceChat(page, prompt) {
   assert.match(commanderReview.reviewOutputHash, /^sha256:[a-f0-9]{64}$/);
 
   const calls = financeRequests.slice(priorRequestCount);
-  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "POST"));
+    assert.equal(calls.some((item) => item.path === "/api/v1/research/search" && item.queryInUrl), false);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
-  assert.ok(calls.some((item) => item.path === "/api/v1/research/world-bank" && item.method === "GET"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/world-bank" && item.method === "POST"));
+  assert.equal(calls.some((item) => item.path === "/api/v1/research/world-bank" && item.queryInUrl), false);
   assert.equal(calls.some((item) => item.path === "/api/v1/intelligence/search"), false,
     "A macro-only task must not be misrouted to instrument lookup.");
   return { responseText, task, calls };
@@ -1077,7 +1080,8 @@ async function submitPublicResearchChat(page, prompt) {
       && /public-research-synthesis/.test(String(event.toolId))),
   "Commander must record the deterministic retrieval summary rather than a model invocation.");
   const calls = financeRequests.slice(priorResearchCalls);
-  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "POST"));
+    assert.equal(calls.some((item) => item.path === "/api/v1/research/search" && item.queryInUrl), false);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
   assert.equal(calls.some((item) => item.path.includes("/world-bank")), false);
   assert.equal(connectorRequests.length, priorConnectorCalls,
