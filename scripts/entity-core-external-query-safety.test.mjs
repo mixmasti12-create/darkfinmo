@@ -279,7 +279,7 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     ["Research Desk", desk, "/api/v1/research/scholarly"],
     ["Social Research", social, "/api/v1/research/social/search"],
     ["Market History issuer search", marketHistory, "/api/v1/intelligence/search"],
-    ["Autonomous Entity Console public search", autonomousConsole, "/api/v1/research/search"],
+
   ]) {
     const routeIndex = source.indexOf(route);
     assert.ok(routeIndex >= 0, name + " must reference its same-origin search endpoint.");
@@ -287,5 +287,10 @@ test("in-app research surfaces send queries in POST bodies and server accepts th
     assert.match(window, /method:\s*["']POST["']/, name + " must use POST.");
     assert.match(window, /body:\s*JSON\.stringify/, name + " must put query parameters in JSON body.");
     assert.doesNotMatch(window, /\?q=/, name + " must not put query text in the URL.");
-  }
+  }  assert.ok(autonomousConsole.includes('postJson("/api/v1/research/search", { query: goal.query })'),
+    "Autonomous Entity Console must send goal research through its POST helper.");
+  assert.ok(autonomousConsole.includes('method: "POST"') && autonomousConsole.includes("body: JSON.stringify(payload)"),
+    "Autonomous Entity Console POST helper must put research text in the JSON body.");
+  assert.ok(!autonomousConsole.includes("/api/v1/research/search?q="),
+    "Autonomous Entity Console must not put research query text in a URL.");
 });
