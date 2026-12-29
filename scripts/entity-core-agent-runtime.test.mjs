@@ -3187,3 +3187,228 @@ test("Risk Auditor interruption retains its started checkpoint and isolates a re
   // simulated restart snapshot has been taken.
   assert.ok(abandonedExecution instanceof Promise);
 });
+
+test("completed same-run agent checkpoints replay their stored output without repeating side effects", async () => {
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const taskId = "task-risk-completed-replay";
+  const traceId = "trace-risk-completed-replay";
+  const executionRunId = "run-risk-completed-replay";
+  const stepId = "review-completed-evidence";
+  const expectedExecutorId = "entity-core-agent:risk-auditor";
+  const completedOutput = {
+    summary: "Risk Auditor completed the exact review before restart.",
+    evidenceRefs: ["evidence-risk-receipt-01"],
+    agentId: "risk-auditor",
+    memoryWriteStatus: "saved",
+    workspaceWriteStatus: "saved",
+  };
+  const storedRecord = {
+    checkpointId: "checkpoint-risk-completed-replay",
+    agentId: "risk-auditor",
+    taskId,
+    traceId,
+    executionRunId,
+    accountId,
+    stepId,
+    phase: "completed",
+    attempt: 1,
+    recordedAt: "2026-12-29T09:00:00.000Z",
+    state: {
+      attempt: 1,
+      executorId: expectedExecutorId,
+      output: completedOutput,
+    },
+  };
+
+  let handlerCalls = 0;
+  let memoryReads = 0;
+  let memoryWrites = 0;
+  let workspaceReads = 0;
+  let workspaceWrites = 0;
+  let checkpointWrites = 0;
+  let skillLoads = 0;
+  const authorizationOperations = [];
+  const { runtime } = makeRuntime({
+    handlers: {
+      "risk-auditor": async () => {
+        handlerCalls += 1;
+        return { summary: "This must never execute for a completed checkpoint." };
+      },
+    },
+    authorize: async ({ operation }) => {
+      authorizationOperations.push(operation);
+      return true;
+    },
+    memory: {
+      read: async () => {
+        memoryReads += 1;
+        return [];
+      },
+      append: async () => { memoryWrites += 1; },
+    },
+    workspaces: {
+      load: async () => {
+        workspaceReads += 1;
+        return { agentId: "risk-auditor", taskId, traceId, artifacts: [] };
+      },
+      append: async () => { workspaceWrites += 1; },
+    },
+    loadSkills: async () => {
+      skillLoads += 1;
+      return [];
+    },
+    checkpoints: {
+      load: async () => {
+        throw new Error("The full checkpoint-record adapter must replace the legacy state-only load.");
+      },
+      loadRecord: async (input) => {
+        assert.deepEqual(input, {
+          agentId: "risk-auditor",
+          taskId,
+          traceId,
+          executionRunId,
+          stepId,
+          accountId,
+        });
+        return clone(storedRecord);
+      },
+      save: async () => { checkpointWrites += 1; },
+    },
+  });
+
+  const request = invocation("risk-auditor", expectedExecutorId);
+  request.task.taskId = taskId;
+  request.task.traceId = traceId;
+  request.task.executionRunId = executionRunId;
+  request.task.capabilityId = "finance-news.direct-research";
+  request.step.stepId = stepId;
+  request.step.attempt = 1;
+  request.context.entityCoreCanonicalAccountId = accountId;
+
+  const result = await runtime.getExecutors()[expectedExecutorId](request);
+
+  assert.deepEqual(result, completedOutput,
+    "a completed checkpoint must return the exact persisted step output");
+  assert.equal(handlerCalls, 0, "the agent handler and its possible external effects must not run again");
+  assert.equal(memoryReads, 0, "completed replay must not re-read private memory");
+  assert.equal(memoryWrites, 0, "completed replay must not append duplicate private memory");
+  assert.equal(workspaceReads, 0, "completed replay must not reopen the task workspace");
+  assert.equal(workspaceWrites, 0, "completed replay must not append duplicate artifacts");
+  assert.equal(checkpointWrites, 0, "completed replay must not rewrite or downgrade the immutable checkpoint");
+  assert.equal(skillLoads, 0, "completed replay does not need to reload skills");
+  assert.deepEqual(authorizationOperations, ["agent.execute"],
+    "the current agent execution permission must still be checked before replay");
+});
+
+test("completed checkpoint replay fails closed on identity mismatch or malformed cached output", async () => {
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const request = invocation("risk-auditor", "entity-core-agent:risk-auditor");
+  request.task.taskId = "task-risk-replay-validation";
+  request.task.traceId = "trace-risk-replay-validation";
+  request.task.executionRunId = "run-risk-replay-validation";
+  request.step.stepId = "audit";
+  request.context.entityCoreCanonicalAccountId = accountId;
+
+  const base = {
+    checkpointId: "checkpoint-risk-replay-validation",
+    agentId: "risk-auditor",
+    taskId: request.task.taskId,
+    traceId: request.task.traceId,
+    executionRunId: request.task.executionRunId,
+    accountId,
+    stepId: request.step.stepId,
+    phase: "completed",
+    attempt: 1,
+    recordedAt: "2026-12-29T09:00:00.000Z",
+    state: {
+      attempt: 1,
+      executorId: "entity-core-agent:risk-auditor",
+      output: {
+        summary: "Valid saved result.",
+        evidenceRefs: ["evidence-01"],
+        agentId: "risk-auditor",
+      },
+    },
+  };
+
+  const invalidCases = [
+    {
+      name: "wrong trace identity",
+      record: { ...base, traceId: "foreign-trace" },
+      error: /identity does not match/,
+    },
+    {
+      name: "wrong account identity",
+      record: { ...base, accountId: "22222222-2222-4222-8222-222222222222" },
+      error: /identity does not match/,
+    },
+    {
+      name: "wrong execution run",
+      record: { ...base, executionRunId: "another-run" },
+      error: /identity does not match/,
+    },
+    {
+      name: "wrong agent executor",
+      record: { ...base, state: { ...base.state, executorId: "entity-core-agent:data-scout" } },
+      error: /metadata is invalid/,
+    },
+    {
+      name: "output owned by another agent",
+      record: { ...base, state: { ...base.state, output: { ...base.state.output, agentId: "data-scout" } } },
+      error: /belongs to another agent/,
+    },
+  ];
+
+  for (const invalid of invalidCases) {
+    let handlerCalls = 0;
+    let checkpointWrites = 0;
+    const { runtime } = makeRuntime({
+      handlers: {
+        "risk-auditor": async () => {
+          handlerCalls += 1;
+          return { summary: "Invalid checkpoints must not execute." };
+        },
+      },
+      checkpoints: {
+        load: async () => null,
+        loadRecord: async () => invalid.record,
+        save: async () => { checkpointWrites += 1; },
+      },
+    });
+
+    await assert.rejects(
+      runtime.getExecutors()["entity-core-agent:risk-auditor"](cloneRequest(request)),
+      invalid.error,
+      invalid.name,
+    );
+    assert.equal(handlerCalls, 0, invalid.name + " must not invoke the handler.");
+    assert.equal(checkpointWrites, 0, invalid.name + " must not modify the persisted record.");
+  }
+
+  let legacyHandlerCalls = 0;
+  const legacyRecord = {
+    ...base,
+    executionRunId: null,
+  };
+  const legacy = makeRuntime({
+    handlers: {
+      "risk-auditor": async () => {
+        legacyHandlerCalls += 1;
+        return { summary: "Legacy completed execution must not be replayed ambiguously." };
+      },
+    },
+    checkpoints: {
+      load: async () => null,
+      loadRecord: async () => legacyRecord,
+      save: async () => {},
+    },
+  });
+  const legacyRequest = cloneRequest(request);
+  legacyRequest.task.executionRunId = null;
+  await assert.rejects(
+    legacy.runtime.getExecutors()["entity-core-agent:risk-auditor"](legacyRequest),
+    /explicit execution-run identity/,
+  );
+  assert.equal(legacyHandlerCalls, 0);
+});
