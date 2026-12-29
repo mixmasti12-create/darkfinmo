@@ -1279,7 +1279,7 @@ test("Finance & News Commander executes Data Scout and Risk Auditor as separate 
   assert.match(chat, /"collect-finance-evidence",\s*"data-scout",\s*"entity-core-finance-news"/);
   assert.match(chat, /"audit-finance-evidence",\s*"risk-auditor",\s*"entity-core-finance-news-risk-audit"/);
   assert.match(chat, /entityCoreReviewedChildTask/);
-  assert.match(chat, /executeFinanceNewsRiskAuditCapability\(input\.priorOutputs,\s*input\.context\.entityCoreReviewedChildTask,\s*\)/,
+  assert.match(chat, /executeFinanceNewsRiskAuditCapability\(\s*input\.priorOutputs,\s*input\.context\.entityCoreReviewedChildTask,\s*\)/,
     "Risk Auditor recovery must receive the exact cross-task Data Scout child reference.");
   assert.match(chat, /reviewedChildRecord\?\.stepId !== "collect-finance-evidence"/);
   assert.match(chat, /item\.toolId === "entity-core-finance-news"/);
