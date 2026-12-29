@@ -108,16 +108,17 @@ try {
     try {
       const names = Array.from(db.objectStoreNames);
       const transaction = db.transaction(names, "readonly");
+      const completed = new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error ?? new Error("Rollback inspection transaction failed."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Rollback inspection transaction aborted."));
+      });
       const counts = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
         const request = transaction.objectStore(name).count();
         request.onsuccess = () => resolve([name, request.result]);
         request.onerror = () => reject(request.error ?? new Error("Could not inspect Browser Agent OS store count."));
       })));
-      await new Promise((resolve, reject) => {
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error ?? new Error("Rollback inspection transaction failed."));
-        transaction.onabort = () => reject(transaction.error ?? new Error("Rollback inspection transaction aborted."));
-      });
+      await completed;
       return Object.fromEntries(counts);
     } finally {
       db.close();
@@ -144,16 +145,16 @@ try {
     try {
       const names = Array.from(db.objectStoreNames);
       const transaction = db.transaction(names, "readonly");
-      const counts = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
-        const request = transaction.objectStore(name).count();
-        request.onsuccess = () => resolve([name, request.result]);
-        request.onerror = () => reject(request.error ?? new Error("Could not inspect retried Browser Agent OS state."));
-      })));
       const completed = new Promise((resolve, reject) => {
         transaction.oncomplete = resolve;
         transaction.onerror = () => reject(transaction.error ?? new Error("Retried Browser Agent OS inspection failed."));
         transaction.onabort = () => reject(transaction.error ?? new Error("Retried Browser Agent OS inspection was aborted."));
       });
+      const counts = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
+        const request = transaction.objectStore(name).count();
+        request.onsuccess = () => resolve([name, request.result]);
+        request.onerror = () => reject(request.error ?? new Error("Could not inspect retried Browser Agent OS state."));
+      })));
       await completed;
       return { health, counts: Object.fromEntries(counts) };
     } finally {
