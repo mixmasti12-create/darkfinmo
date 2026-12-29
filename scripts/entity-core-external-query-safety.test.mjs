@@ -192,11 +192,16 @@ test("server API query entry points apply the same privacy guard before provider
     assert.ok(routeBlock.indexOf("assertEntityCoreExternalResearchQuerySafe(query)") < routeBlock.indexOf(call),
       name + " route must guard before invoking its provider.");
   }
-  const socialRouteCall = server.indexOf("socialResearch.search(query, { hashtags, limit })");
-  const socialRouteStart = server.lastIndexOf("if ((req.method === 'GET' || req.method === 'POST')", socialRouteCall);
-  const socialRouteBlock = server.slice(socialRouteStart, socialRouteCall);
+  const socialRouteMarker = "if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/social/search')";
+  const socialRouteStart = server.indexOf(socialRouteMarker);
+  const socialRouteCall = server.indexOf("socialResearch.search(query, { hashtags, limit })", socialRouteStart);
+  assert.ok(socialRouteStart >= 0 && socialRouteCall > socialRouteStart,
+    "The social-search route and provider call must remain discoverable.");
+  const socialRouteBlock = server.slice(socialRouteStart, socialRouteCall + "socialResearch.search(query, { hashtags, limit })".length);
   assert.ok(socialRouteBlock.includes("assertEntityCoreExternalResearchHashtagsSafe(hashtags)"),
     "Social research must screen the separate hashtag field before provider dispatch.");
+  assert.ok(socialRouteBlock.indexOf("assertEntityCoreExternalResearchQuerySafe(query)")
+    < socialRouteBlock.indexOf("assertEntityCoreExternalResearchHashtagsSafe(hashtags)"));
   assert.ok(socialRouteBlock.indexOf("assertEntityCoreExternalResearchHashtagsSafe(hashtags)")
     < socialRouteBlock.indexOf("socialResearch.search(query, { hashtags, limit })"));
 
