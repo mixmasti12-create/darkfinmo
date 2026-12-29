@@ -152,4 +152,6 @@ test("server API query entry points apply the same privacy guard before provider
   }
   assert.match(webSearch, /assertEntityCoreExternalResearchQuerySafe\(query\)/,
     "The web-search service must defend callers that do not enter through an HTTP route.");
+  assert.equal((server.match(/fallbackAvailable: error\\.code !== "external_research_query_privacy_blocked"/g) ?? []).length, 2,
+    "General and scholarly privacy blocks must not advertise an external fallback for the same sensitive query.");
 });
