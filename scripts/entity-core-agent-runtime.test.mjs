@@ -3332,6 +3332,75 @@ test("completed same-run agent checkpoints replay their stored output without re
   }
 });
 
+test("started full checkpoint records still resume through the agent handler", async () => {
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const taskId = "task-risk-started-record";
+  const traceId = "trace-risk-started-record";
+  const executionRunId = "run-risk-started-record";
+  const stepId = "audit-started-review";
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const resumeState = {
+    attempt: 1,
+    executorId: "entity-core-agent:risk-auditor",
+    cursor: "after-source-classification",
+  };
+  const record = {
+    checkpointId: "checkpoint-risk-started-record",
+    agentId: "risk-auditor",
+    taskId,
+    traceId,
+    executionRunId,
+    accountId,
+    stepId,
+    phase: "started",
+    attempt: 1,
+    recordedAt: "2026-12-29T09:00:00.000Z",
+    state: resumeState,
+  };
+  let receivedCheckpoint = null;
+  let handlerCalls = 0;
+  const writes = [];
+  const { runtime } = makeRuntime({
+    handlers: {
+      "risk-auditor": async ({ resumeCheckpoint }) => {
+        handlerCalls += 1;
+        receivedCheckpoint = clone(resumeCheckpoint);
+        return {
+          summary: "Risk Auditor resumed the unfinished review.",
+          evidenceRefs: ["source-risk-01"],
+        };
+      },
+    },
+    checkpoints: {
+      load: async () => {
+        throw new Error("Full record lookup should be used when available.");
+      },
+      loadRecord: async (input) => {
+        assert.deepEqual(input, {
+          agentId: "risk-auditor", taskId, traceId, executionRunId, stepId, accountId,
+        });
+        return clone(record);
+      },
+      save: async (checkpoint) => { writes.push(clone(checkpoint)); },
+    },
+  });
+  const request = invocation("risk-auditor", "entity-core-agent:risk-auditor");
+  request.task.taskId = taskId;
+  request.task.traceId = traceId;
+  request.task.executionRunId = executionRunId;
+  request.step.stepId = stepId;
+  request.context.entityCoreCanonicalAccountId = accountId;
+
+  const result = await runtime.getExecutors()["entity-core-agent:risk-auditor"](request);
+
+  assert.equal(handlerCalls, 1);
+  assert.deepEqual(receivedCheckpoint, resumeState,
+    "started checkpoints must still reach the handler as state-only resume data");
+  assert.equal(result.summary, "Risk Auditor resumed the unfinished review.");
+  assert.deepEqual(writes.map((item) => item.phase), ["started", "completed"]);
+  assert.ok(writes.every((item) => item.executionRunId === executionRunId));
+});
+
 test("completed checkpoint replay fails closed on identity mismatch or malformed cached output", async () => {
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const accountId = "11111111-1111-4111-8111-111111111111";
