@@ -340,6 +340,45 @@ test("restore merges without overwriting existing owner or other-account records
   assert.equal(merged.counts.preservedExistingTaskCount, 0);
 });
 
+test("reimporting the same recovery backup is idempotent and adds no duplicate ledger records", () => {
+  const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
+  const first = mergeEntityCoreRecoverySnapshot({}, snapshot, NOW);
+  const second = mergeEntityCoreRecoverySnapshot(
+    first.state,
+    snapshot,
+    "2026-12-12T02:00:00.000Z",
+  );
+
+  assert.deepEqual(second.state, first.state,
+    "re-importing the same backup must leave the already-merged account ledger unchanged");
+  assert.equal(second.counts.importedTasks, 0);
+  assert.equal(second.counts.importedTaskTraceEvents, 0);
+  assert.equal(second.counts.importedEvidenceMemories, 0);
+  assert.equal(second.counts.importedPrivateMemories, 0);
+  assert.equal(second.counts.importedCheckpoints, 0);
+  assert.equal(second.counts.importedWorkspaceArtifacts, 0);
+  assert.equal(second.counts.importedToolInvocations, 0);
+  assert.equal(second.counts.importedRiskVerifications, 0);
+  assert.equal(second.counts.importedOwnerDispositions, 0);
+  assert.equal(second.counts.importedModelInvocations, 0);
+  assert.equal(second.counts.importedTaskBenchmarkReceipts, 0);
+
+  const unique = (rows, key) => new Set(rows.map((row) => row[key])).size;
+  assert.equal(unique(second.state.tasks, "taskId"), second.state.tasks.length);
+  assert.equal(unique(second.state.taskTrace, "eventId"), second.state.taskTrace.length);
+  assert.equal(unique(second.state.memories, "id"), second.state.memories.length);
+  assert.equal(unique(second.state.executionToolInvocations, "invocationId"),
+    second.state.executionToolInvocations.length);
+  assert.equal(unique(second.state.executionVerifications, "verificationId"),
+    second.state.executionVerifications.length);
+  assert.equal(unique(second.state.executionClaimDispositions, "dispositionId"),
+    second.state.executionClaimDispositions.length);
+
+  const importedRunningTask = second.state.tasks.find((row) => row.taskId === "task-owned-a");
+  assert.equal(importedRunningTask.status, "interrupted",
+    "a repeated import must not resume a task that was running in the source browser");
+});
+
 test("backup validation rejects cross-account task injection and malformed owner identifiers", () => {
   const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
   const crossAccount = structuredClone(snapshot);
