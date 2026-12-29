@@ -372,6 +372,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         ...(accountId ? { accountId } : {}),
       };
       let resumeCheckpoint = null;
+      // A state-only checkpoint cannot distinguish a resumable start from a completed side-effecting step.
       if (typeof options.checkpoints.loadRecord === "function") {
         const checkpointRecord = await options.checkpoints.loadRecord(checkpointLookup);
         if (checkpointRecord != null) {
