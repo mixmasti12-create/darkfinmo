@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "./entity-core-public-search-query.mjs";
+import { assertEntityCoreExternalResearchQuerySafe } from "./entity-core-external-query-safety.mjs";
 import { boundEntityCoreReportText } from "./entity-core-report-bounds.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
@@ -685,6 +686,7 @@ async function runPublicResearch(query: string, parentSignal?: AbortSignal): Pro
 }
 
 async function runStockIntelligenceResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  assertEntityCoreExternalResearchQuerySafe(query);
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
   try {
@@ -998,6 +1000,7 @@ async function buildFinanceResearchAnswer(
   return boundEntityCoreReportText(sections.filter(Boolean).join("\n"), evidenceBoundary);
 }
 async function runWorldBankResearch(query: string, parentSignal?: AbortSignal): Promise<ResearchResponse> {
+  assertEntityCoreExternalResearchQuerySafe(query);
   const linkedAbort = createForwardedResearchAbortController(parentSignal);
   let searchResult: { response: Response; body: unknown };
   try {
