@@ -757,6 +757,18 @@ test("recovered Node task blocks replay after a durable tool write without its s
   assert.equal(invocations.length, 1);
   assert.equal(invocations[0].status, "succeeded");
   assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === task.taskId).status, "blocked");
+  const commanderReviews = core.listMessages("commander").filter(item =>
+    item.messageType === "review_request"
+      && item.payload?.reviewScope === "tool_invocation_reconciliation"
+      && item.payload?.taskId === task.taskId);
+  assert.equal(commanderReviews.length, 1,
+    "Commander receives one durable inbox request in the same transaction as the task block");
+  assert.equal(resumed.messageId, commanderReviews[0].messageId);
+  assert.equal(commanderReviews[0].payload.stepNumber, 1);
+  assert.equal(commanderReviews[0].payload.priorInvocationId, completedBeforeCheckpoint[0].invocationId);
+  assert.equal(commanderReviews[0].payload.priorRunId, completedBeforeCheckpoint[0].runId);
+  assert.equal(commanderReviews[0].payload.priorToolId, "finance.evidence.record");
+  assert.equal(commanderReviews[0].payload.priorStatus, "succeeded");
   assert.ok(core.listTrace({ missionId: mission.missionId }).some(item =>
     item.eventType === "task.review_requested"
       && /no matching completed step checkpoint is available/i.test(item.summary)));
