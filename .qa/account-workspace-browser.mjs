@@ -519,8 +519,9 @@ async function handleFinanceResearch(route) {
   const request = route.request();
   const url = new URL(request.url());
   financeRequests.push({ method: request.method(), path: url.pathname });
-  if (url.pathname === "/api/v1/research/search" && request.method() === "GET") {
-    const query = (url.searchParams.get("q") ?? "").toLowerCase();
+  if (url.pathname === "/api/v1/research/search" && (request.method() === "GET" || request.method() === "POST")) {
+    const body = request.method() === "POST" ? requestJson(request) : null;
+    const query = (typeof body?.query === "string" ? body.query : url.searchParams.get("q") ?? "").toLowerCase();
     const macroFixture = /gdp|inflation|macroeconomic/.test(query);
     await jsonReply(route, 200, {
       retrievedAt: "2026-12-05T10:45:00.000Z",
