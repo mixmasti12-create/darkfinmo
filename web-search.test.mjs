@@ -1123,6 +1123,99 @@ test("withholds every low-relevance result when no provider returns a strong can
 
 
 
+test("uses the news-only RSS fallback for explicit news intent when all HTML leads fail relevance", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI monetary policy latest news - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/rbi-news-update</link>'
+    + '<pubDate>Mon, 28 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>RBI monetary policy latest news and official central bank update.</description>'
+    + '<source url="https://finance.example.test/">Example Finance</source>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      assert.equal(new URL(rawUrl).hostname, "news.google.com");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml,
+      };
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI monetary policy latest news");
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.provider, "Free public RSS search");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/rbi-news-update");
+  assert.equal(result.results[0].engine, "Example Finance");
+  assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "ok");
+  assert.match(result.warning, /News-only fallback/);
+});
+
+test("uses news-only RSS after irrelevant HTML leads when an explicit publication window is requested", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI repo rate policy unchanged - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/rbi-repo-rate</link>'
+    + '<pubDate>Tue, 15 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>India RBI repo rate policy update from the central bank.</description>'
+    + '<source url="https://finance.example.test/">Example Finance</source>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      const url = new URL(rawUrl);
+      assert.equal(url.hostname, "news.google.com");
+      assert.match(url.searchParams.get("q"), /when:1m/);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml,
+      };
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI repo rate policy India", { timeRange: "month" });
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/rbi-repo-rate");
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /News-only fallback/);
+});
+
 test("cancelling while public search response bodies are streaming aborts active readers and skips RSS fallback", async () => {
   const controller = new AbortController();
   const bodyReaders = [];
