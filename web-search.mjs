@@ -1,4 +1,5 @@
 import { readLimitedResponseText } from "./upstream-response-limits.mjs";
+import { assertEntityCoreExternalResearchQuerySafe } from "./src/entity-core-external-query-safety.mjs";
 
 const DEFAULT_INSTANCES = Object.freeze([
   "https://search.jeremyh.xyz",
@@ -681,6 +682,7 @@ export function createFreeWebSearchService(options = {}) {
     }
     throwIfSearchAborted(requestSignal);
     const query = rawQuery.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    assertEntityCoreExternalResearchQuerySafe(query);
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
     const timeRange = normalizeTimeRange(searchOptions?.timeRange);
