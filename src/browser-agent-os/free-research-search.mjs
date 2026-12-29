@@ -63,7 +63,7 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch,
     throw new Error("DarkFinMo's free public search service cannot enforce a request deadline in this runtime.");
   }
 
-  const url = SEARCH_ENDPOINT + "?q=" + encodeURIComponent(query);
+  const url = SEARCH_ENDPOINT;
   const controller = new AbortController();
   let timeoutId;
   let timedOut = false;
@@ -71,10 +71,11 @@ export async function searchFreeResearch(rawQuery, fetchImpl = globalThis.fetch,
     let response;
     try {
       response = await fetchImpl(url, {
-        method: "GET",
+        method: "POST",
         credentials: "same-origin",
         cache: "no-store",
-        headers: { accept: "application/json" },
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query }),
         signal: controller.signal,
       });
     } catch {
