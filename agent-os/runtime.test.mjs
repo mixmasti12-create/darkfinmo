@@ -771,6 +771,25 @@ test("a resumed run receives the last task checkpoint and preserves earlier tool
   t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
   const { mission, task } = missionAndTask(core);
   const first = core.claimNextTask("data-scout");
+  const priorInvocation = core.startToolInvocation({
+    agentId: "data-scout",
+    taskId: task.taskId,
+    missionId: mission.missionId,
+    runId: first.runId,
+    toolId: "finance.public_search",
+    stepNumber: 1,
+    input: { query: "RBI policy repo rate official release" },
+  });
+  core.completeToolInvocation({
+    invocationId: priorInvocation.invocationId,
+    agentId: "data-scout",
+    output: {
+      summary: "One official-domain lead was located.",
+      result: { sourceLead: "https://www.rbi.org.in/" },
+      evidenceFactIds: [],
+      calculationIds: [],
+    },
+  });
   core.saveCheckpoint({
     agentId: "data-scout", taskId: task.taskId, runId: first.runId,
     checkpointName: "after-source-discovery",
@@ -779,6 +798,7 @@ test("a resumed run receives the last task checkpoint and preserves earlier tool
       resumedFromCheckpoint: false,
       toolResults: [{
         stepNumber: 1, toolId: "finance.public_search",
+        toolInvocationId: priorInvocation.invocationId,
         actionSummary: "A previous run found a source lead.",
         resultSummary: "One official-domain lead was located.",
         result: { sourceLead: "https://www.rbi.org.in/" },
@@ -801,6 +821,11 @@ test("a resumed run receives the last task checkpoint and preserves earlier tool
   const runs = core.listRuns({ taskId: task.taskId });
   assert.ok(runs.some(item => item.status === "recovered"));
   assert.ok(runs.some(item => item.status === "completed"));
+  const priorToolReceipts = core.listToolInvocations({ taskId: task.taskId });
+  assert.equal(priorToolReceipts.length, 1);
+  assert.equal(priorToolReceipts[0].invocationId, priorInvocation.invocationId);
+  assert.equal(priorToolReceipts[0].status, "succeeded",
+    "a prior invocation represented by a completed checkpoint must remain valid and must not trigger review");
   assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
 });
 
