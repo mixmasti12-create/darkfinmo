@@ -65,9 +65,12 @@ page.on("request", (request) => {
 
 // Search discovery is intentionally a fixed qualification lead. The production
 // page-reader endpoint is NOT intercepted: it must retrieve the live SEC filing-index page.
-await page.route("**/api/v1/research/search**", async (route) => {
-  const requestUrl = new URL(route.request().url());
-  const query = requestUrl.searchParams.get("q") ?? "";
+await page.route("**/api/v1/research/search", async (route) => {
+  const request = route.request();
+  const requestBody = request.method() === "POST" ? request.postDataJSON() : null;
+  const query = typeof requestBody?.query === "string"
+    ? requestBody.query
+    : new URL(request.url()).searchParams.get("q") ?? "";
   searchCalls.push(query);
   timeline.push("search");
   const retrievedAt = new Date().toISOString();
