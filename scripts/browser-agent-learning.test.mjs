@@ -306,8 +306,11 @@ test("free targeted research only calls the same-origin search endpoint and filt
     return { ok: true, json: async () => payload };
   });
   assert.equal(calls.length, 1, "publisher URLs are recorded as leads, not fetched by the agent");
-  assert.equal(calls[0].url.startsWith("/api/v1/research/search?q="), true);
-  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].url, "/api/v1/research/search");
+  assert.equal(new URL(calls[0].url, "https://darkfinmo.example").search, "");
+  assert.equal(calls[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].options.body), { query: "regulator filing update" });
+  assert.deepEqual(calls[0].options.headers, { "content-type": "application/json", accept: "application/json" });
   assert.equal(calls[0].options.credentials, "same-origin");
   assert.equal(calls[0].options.cache, "no-store");
   assert.equal(result.results.length, 2);
