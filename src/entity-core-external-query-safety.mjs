@@ -103,3 +103,36 @@ export function assertEntityCoreExternalResearchQuerySafe(value) {
   }
   return true;
 }
+
+
+const PERSONAL_HASHTAG_PREFIX = /^(my|our|personal|home)(?=(?:child|son|daughter|ward|minor|religion|religious|faith|race|ethnicity|ethnicorigin|sexualorientation|political|party|tradeunion|union|biometric|genetic|fingerprint|dna|immigrationstatus|diagnosis|medical|health|hiv|aids|cancer|diabetes|asthma|epilepsy|heartdisease|kidneydisease|pregnan|therapy|disability|symptom|treatmentplan|bankaccount|accountnumber|creditcard|debitcard|upiid|salary|taxreturn|taxrecord|creditreport|consumerreport|loanstatement|brokerage|investmentportfolio|retirementaccount|financialcredential|bankstatement|address|phone|mobile|cell|contactnumber|dateofbirth|birthdate|aadhaar|aadhar|uid|pan|passport|socialsecurity|ssn|nationalid|governmentid|voterid|drivinglicence|driverslicense))/i;
+
+/**
+ * Screen the separate Mastodon hashtag input as external research content.
+ * Hashtags are compact tokens, so expand common separators/camel-case and
+ * first-person prefixes before applying the shared privacy detector. Long
+ * numeric runs and PAN-shaped tags are treated as likely identifiers even
+ * when the user omitted an explanatory label.
+ */
+export function assertEntityCoreExternalResearchHashtagsSafe(value) {
+  if (typeof value !== "string") {
+    throw new TypeError("External research hashtags must be text.");
+  }
+  const tags = value.split(/[,\s]+/).map((item) => item.trim().replace(/^#+/, "")).filter(Boolean);
+  const expanded = tags.map((tag) => {
+    let text = tag.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+    text = text.replace(PERSONAL_HASHTAG_PREFIX, "$1 ");
+    return text;
+  }).join(" ");
+  assertEntityCoreExternalResearchQuerySafe(expanded);
+  for (const tag of tags) {
+    if (/^[A-Z]{5}\d{4}[A-Z]$/i.test(tag)) {
+      assertEntityCoreExternalResearchQuerySafe("my PAN number is " + tag);
+    }
+    const longNumericRun = tag.match(/\d{9,}/)?.[0];
+    if (longNumericRun) {
+      assertEntityCoreExternalResearchQuerySafe("my government id is " + longNumericRun);
+    }
+  }
+  return true;
+}
