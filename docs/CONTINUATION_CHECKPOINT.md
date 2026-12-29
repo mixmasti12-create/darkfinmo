@@ -918,3 +918,40 @@ Issue #842 now records two additional no-card candidates:
 - Neither candidate is approved or integrated. No key, account, billing toggle, feature flag, user query or production setting changed. Public RSS remains a news-only fallback, not general-web search.
 
 **Release boundary is unchanged:** main SHA remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render deployment `dep-dcp8meh5efls73fre8eg` remains live on that SHA; main branch protection remains disabled and rulesets empty. No PR was merged and no production change was made.
+
+
+---
+
+## Final continuation delta — 30 December 2026 (post PR #869)
+
+This note is later than the preceding continuation delta and supersedes the open-PR count and PR #868/#869 validation state only.
+
+### Current open pull requests
+
+The current open count is **16 PRs: 14 code PRs and two documentation PRs**:
+- Code: #855–#866 (12), #868 and #869 (2).
+- Documentation: stale draft #808 and continuation checkpoint PR #867.
+
+### Browser model diagnostic pin — PR #868
+
+PR #868 remains open at exact head `a8be393a47e2a7442604df06bb19a7705e21473c`. Exact-head push and PR DarkFinMo CI passed; the PR workflow included full tests/browser regression and isolated Agent OS Function package/standalone-entry validation. Data Studio/ML/Forecast browser smoke, Entity Core real-source/Evolution qualification and CircleCI passed. Scoped self-review COMMENT `6549767128` is tied to that exact head.
+
+The change makes diagnostics probe the same immutable artifact-manifest revision that the inference worker loads rather than mutable `resolve/main`. It does **not** verify downloaded weight bytes; `weightsContentVerified: false` and `benchmarkEligible: false` remain. Issues #558, #553 and #554 remain open.
+
+### SearXNG parser recovery — PR #869
+
+PR #869 is open, cleanly mergeable against main, at exact head `02a043606569e9eed0faf09b54d1a86397298186`. Exact-head validation:
+- Push DarkFinMo CI [52591836573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52591836573) — passed.
+- PR DarkFinMo CI [52591841206](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52591841206) — passed typecheck, full repository tests/smoke, SQLite SIGKILL recovery, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed on the exact same head.
+- Scoped exact-head review COMMENT `6549930250`.
+
+The adapter keeps the existing registered SearXNG HTML request as the primary path, and only retries that same origin with documented `format=json` after an unparseable HTML response. It preserves the same query/time range/cancellation/deadline, uses a bounded 1 MB JSON response, requires safe result URLs, maintains a format-neutral source identity and normalizes the documented timezone-qualified `pubdate` string. It refuses JSON retry for explicit no-results and detected CAPTCHA/access challenges. Empty JSON arrays become `no_results`; non-empty arrays containing only unsafe/malformed rows become `unavailable`.
+
+This is CI qualification only. Individual SearXNG instances must explicitly enable JSON output; disabled instances remain unavailable. Render-network reachability, configured instance availability, result quality in production and general-web commercial/provider rights are still unverified. This is not production search restoration and does not close issue #842.
+
+### Validation chronology and release boundary
+
+The preceding checkpoint's statement that PR #868 validation was still running is historical and superseded by the passing results above. This checkpoint PR itself now has a new documentation commit; its earlier CI results do not automatically validate this new head. Re-run exact-head GitHub Actions and CircleCI before treating this updated document as validated.
+
+Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render production remains live on that main SHA at deployment `dep-dcp8meh5efls73fre8eg`. Main protection is still disabled and repository rulesets remain empty. No PR was merged, no deployment triggered, and no provider, credential, database, worker, schedule, permission or billing setting changed.
