@@ -813,3 +813,76 @@ The build-artifact branch still contains the manifest source `e4c18f17eb4d824937
 - Keep Render production, Neon production, workers, recurring schedules, queue pollers, owner sign-in commissioning and L3/L4 autonomy unchanged.
 
 **No production deployment, migration, bucket provisioning, credential change, task execution service activation or owner-authority change was performed during this parallel review.**
+
+
+---
+
+## Fresh continuation audit — 30 December 2026 (Asia/Kolkata)
+
+This entry supersedes earlier entries only for the live repository, open-PR, branch-protection, and Render production state. Earlier entries remain chronological history and must not be presented as current.
+
+### Live source and production baseline
+
+- GitHub `main`: `33e4f2cc4d48965e331fffcf831024753d11981f` (signed commit; message: interrupted Risk Auditor checkpoint regression).
+- The exact-main GitHub Actions push workflows `DarkFinMo CI` and `GitLab backup mirror` completed successfully.
+- Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured on GitHub `main`, automatic deploy trigger `checksPass`.
+- Latest Render deployment `dep-dcp8meh5efls73fre8eg` is `live` on the same exact main SHA. Render's deployment detail records successful build/deploy.
+- Render log/metric queries for 29 December 2026 18:00–18:35 UTC returned no application logs, request logs, request/latency/CPU/memory metric datapoints, or service events. This is an observability gap, not evidence of zero user traffic or proof of search availability. Direct production health and research-status probes from this execution environment failed because DNS resolution was unavailable. Do not claim the production search path is verified or broken from these observations alone.
+- No deployment, service setting, environment variable, secret, database, migration, worker or scheduler change was performed during this audit.
+
+### Main-branch governance — release gate remains closed
+
+A fresh `GET /branches/main` response reports `protected: false`, `protection.enabled: false`, `required_status_checks.enforcement_level: off`, and empty required contexts/checks. The repository rulesets endpoint returns an empty array.
+
+Issue #844 specifies the required main ruleset: PR-only merges, one independent review, dismissal of stale approvals, most-recent-push approval by someone other than the pusher, resolved conversations, exact required check names, up-to-date base where safe, and no force-push or branch deletion. Main protection must be freshly read back after an administrator applies it.
+
+The connected GitHub integration exposes read-only branch-protection/ruleset inspection; it has no administrative write action. Repository metadata reports admin permission, but that does not change the connector's available operations. Do not attempt to bypass this boundary with an unscoped workflow or an unverified token. Keep issue #844 open.
+
+### Open pull-request validation snapshot
+
+The current open PR search returns 13 PRs: 12 code PRs (#855–#866) plus stale draft documentation PR #808. The following exact current heads have completed their PR-event GitHub Actions workflows successfully and each reports a successful CircleCI `ci/circleci: verify` status:
+
+| PR | Current exact head | Scope |
+|---|---|---|
+| #855 | `fdfc60f066926e3dc720e2f1b0bb51aa54d4425d` | Same-run Risk checkpoint resume regression |
+| #856 | `43c8d53ca1d801750d614e0748e23ce3d914a4df` | External-query privacy preflight and POST transport |
+| #857 | `727ce1d13b8f82b490c0578258dfd2e8df1f9266` | Completed checkpoint replay protection |
+| #858 | `991f9e7cabc9f24b8294336d3b3e2db30257f7b8` | Expired-claim generation fencing |
+| #859 | `a5d97b2ff77c5c445f182cd15694b88eab92a0b6` | News-only RSS fallback after irrelevant HTML leads |
+| #860 | `cd064031468845237d0e1c0432c53c713e7b4f63` | Active Risk Auditor OS process-kill acceptance |
+| #861 | `7a8567f92ae7ce75acb1fe62072a06b14694f230` | Restore completed Data Scout output after process kill |
+| #862 | `fe8ac33cb1c8f051c6dc6f0b7703da38f1886702` | Fail-closed recovery after uncertain Node tool mutation |
+| #863 | `c48b2a6d57e21fb494ec0189600d2cf7f0ecf4c2` | Entity Core chat IndexedDB quota-failure acceptance |
+| #864 | `9354fb545f75e8b092e55abf8476342785ff30f7` | Atomic bounded chat-history retention under quota |
+| #865 | `4884add86ca3769cbf5f7a5491495673623af176` | Browser Agent OS IndexedDB seeding rollback/retry |
+| #866 | `944693ba04bd72866915b5f1acd5a9d4773af2b3` | Source-URL-bound evidence idempotency |
+
+The inspected PR #856 is cleanly mergeable against current main and has passed the current exact-head GitHub workflows (DarkFinMo CI, Data Studio/ML/Forecast browser smoke, PostgreSQL 18 scheduler conformance, Android Companion, real-source/Evolution, signed-in owner review, and scheduler OS sandbox qualification) plus CircleCI. The latest supplemental scoped security/data-flow review is tied to that exact head (review ID `6549348389`). It confirms the inspected current UI research routes use same-origin JSON POST bodies and server-side preflight before dispatch. Remaining limitations: heuristic detection is not comprehensive PII detection; legacy GET compatibility remains; downstream proxy/APM body logging has not been exhaustively audited; provider-specific privacy controls and approved user terms/age/access disclosures are still prerequisites.
+
+No PR has been merged. PR self-review comments are not independent GitHub approvals. Main protection remains unconfigured; do not merge or commission changes until the issue #844 gate is satisfied. After that gate, integrate #856 before overlapping Entity Core recovery work, then rebase/revalidate dependent heads instead of merging duplicate or stale branches.
+
+### Search provider and product-policy gate
+
+Issues #842 and #843 remain open.
+
+- The main general-web provider registry still uses public SearXNG HTML instances and DuckDuckGo HTML, with Google News RSS as a news-only fallback. RSS success does not satisfy general-web search acceptance.
+- Tavily's official keyless guide documents `POST /search` and `/extract` with `X-Tavily-Access-Mode: keyless`; it describes keyless usage as free, rate-limited and suitable for exploration/light use, but does not publish a numeric quota or production SLA. It says to switch to an API key for production/higher limits. The free Researcher account plan separately has 1,000 credits/month, no card, and no charges unless pay-as-you-go is enabled. Do not conflate that account quota with keyless traffic limits.
+- Tavily's official customer-application guidance permits commercial customer-facing applications and the free Researcher plan, subject to 18+ access, server-side key storage, and downstream AUP compliance. Its current privacy guidance directs the developer to screen sensitive inputs and enable PII Restrictions. Public docs reviewed do not establish that PII Restrictions is available/enforced for the free Researcher plan or keyless mode.
+- No Tavily/You.com provider, API key/account, billing setting, feature flag, user legal terms, privacy notice, consent or age gate was added. Obtain owner-approved product/legal policy and confirm provider controls before any integration. A bounded free-tier pilot must also pass Render-network connectivity, rate-limit, result-quality, timestamps, cancellation and exhaustion tests before exposure to users.
+
+Official Tavily sources reviewed 30 December 2026:
+- Keyless access: https://docs.tavily.com/documentation/keyless
+- Customer applications: https://help.tavily.com/articles/5880393096-permitted-use-customer-applications
+- Billing/quotas: https://help.tavily.com/articles/8298987937-billing-credits-usage-limits
+- PII restrictions guidance: https://help.tavily.com/articles/5154685404-restricted-uses-ai-functionality
+
+### Remaining acceptance sequence
+
+1. Have a repository administrator apply and verify issue #844's main protection/ruleset requirements. This integration cannot perform that administrative write.
+2. Integrate the exact-head validated privacy/query-transport correction #856 only after the governance gate, then verify resulting main CI and Render deployment separately.
+3. Rebase and revalidate overlapping recovery PRs; preserve no-replay semantics for uncertain tool mutations and exact Data Scout/Risk checkpoint provenance.
+4. Continue issue #555 with concurrent PostgreSQL lease/claim interleavings, per-tool durable output/reconciliation, owner-controlled cross-device restore integrity/schema/duplicate-import checks, native quota and free-tier acceptance.
+5. Continue search provider qualification under #842/#843; do not count RSS as general-web coverage and do not enable a provider without policy, quota, privacy and Render-network evidence.
+6. Resume the remaining Entity Core/Universal Agent Runtime and six-employee end-to-end cohorts only after the priority chat/search and persistence/recovery paths have passed production acceptance.
+
+**No claim of L3/L4 autonomy, always-on worker availability, production search restoration, fully privacy-certified input handling, or complete six-employee operational acceptance is made by this checkpoint.**
