@@ -955,3 +955,48 @@ This is CI qualification only. Individual SearXNG instances must explicitly enab
 The preceding checkpoint's statement that PR #868 validation was still running is historical and superseded by the passing results above. This checkpoint PR itself now has a new documentation commit; its earlier CI results do not automatically validate this new head. Re-run exact-head GitHub Actions and CircleCI before treating this updated document as validated.
 
 Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render production remains live on that main SHA at deployment `dep-dcp8meh5efls73fre8eg`. Main protection is still disabled and repository rulesets remain empty. No PR was merged, no deployment triggered, and no provider, credential, database, worker, schedule, permission or billing setting changed.
+
+
+---
+
+## Final continuation delta — 30 December 2026 (after PR #870)
+
+This note is later than the previous checkpoint delta. It supersedes the prior open-PR count and records the exact final status of the newest recovery acceptance PR.
+
+### Current open PR inventory
+
+The current open inventory is **17 PRs: 15 code PRs and two documentation PRs**:
+- Code PRs #855–#866 (12) plus #868, #869 and #870 (3).
+- Documentation PRs #808 (stale draft) and #867 (continuation checkpoint).
+
+### Repeat-import recovery acceptance — PR #870
+
+PR #870 current exact head is `2be25fd076aa34fa905038a2b2e4f79216d4678f`. It is test-only and validates re-importing the same owner/account-bound recovery snapshot twice through the production snapshot/merge functions:
+- Full merged state after the second import equals the first import.
+- No additional tasks, trace events, evidence/private memories, checkpoints, workspace artifacts, tool invocations, Risk verifications, owner dispositions, model invocations or Quant receipts are added.
+- Task, trace, memory, invocation, verification and disposition IDs remain unique.
+- A task that was running in the source browser remains interrupted; repeat restore does not revive it.
+
+Exact-head validation:
+- Push DarkFinMo CI [52593878256](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52593878256) — passed.
+- PR DarkFinMo CI [52593899398](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52593899398) — passed full typecheck/tests/build/built-server smoke, full browser regression and isolated Agent OS Function bundle/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed.
+- Scoped exact-head COMMENT self-review `6550080210`.
+
+This closes a merge-layer repeat-import idempotency test gap only. It is not physical cross-device hardware acceptance or production persistence certification; issue #555 remains open for other device/storage/reconciliation gates.
+
+### Search PR integration dependency
+
+PRs #856 (external-query privacy and POST transport), #859 (news-only fallback) and #869 (SearXNG JSON parser recovery) all modify the shared `web-search.mjs` / search-test path. They must not be integrated as if independent stale branches. After the main protection gate is applied:
+1. Integrate #856 first to land the server-side query privacy guard and POST transport contract.
+2. Rebase #859 and #869 onto the resulting main head, resolve the shared search module/test changes together, and re-run all exact-head CI/CircleCI/browser checks.
+3. Keep #869's provider limitation explicit: JSON format must be enabled by each SearXNG instance; CI does not prove Render-network reachability, public-instance availability or production general-web restoration.
+
+### Current release boundary
+
+- Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Render `darkfinmo-production` remains live on that exact main SHA at deployment `dep-dcp8meh5efls73fre8eg`.
+- Fresh branch read continues to show main unprotected and repository rulesets empty. Issue #844 remains the merge gate; the connected integration has no administrative write action for branch protection.
+- No PR was merged; no production deployment, database migration, provider credential, billing, worker, schedule or permission setting changed.
+
+**Current production search, real network/provider quality and user-visible same-turn chat delivery remain unverified.** Code/CI validation is not production acceptance.
