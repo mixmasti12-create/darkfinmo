@@ -344,11 +344,16 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
     throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
+  if (isSearchAccessChallengeHtml(html)) {
+    // Detect access challenges before HTML result extraction so a challenge
+    // page containing headings/links can never be misclassified as evidence.
+    throw makeError("search_node_unavailable", "SearXNG returned an access or human-verification challenge.");
+  }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
   if (results.length) return results;
 
   const htmlError = unparseableSearchHtmlError(html, "SearXNG");
-  if (htmlError.code === "search_node_no_results" || isSearchAccessChallengeHtml(html)) {
+  if (htmlError.code === "search_node_no_results") {
     // Do not change response formats after an access/CAPTCHA challenge; that
     // would risk turning a parser fallback into an attempt to bypass controls.
     throw htmlError;
