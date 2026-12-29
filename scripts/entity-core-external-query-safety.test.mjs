@@ -8,6 +8,7 @@ import {
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
 import { createDarkFinmoServer } from "../server.mjs";
 import { createFreeWebSearchService } from "../web-search.mjs";
+import { readFile as readTextFile } from "node:fs/promises";
 
 test("ordinary public research terms remain eligible for external search", () => {
   for (const query of [
@@ -157,6 +158,17 @@ test("server API query entry points apply the same privacy guard before provider
     "General and scholarly privacy blocks must not advertise an external fallback for the same sensitive query.");
 });
 
+
+test("Browser Agent OS public-news search helper uses POST JSON and never a query URL", async () => {
+  const helper = await readTextFile(new URL("../src/browser-agent-os/free-research-search.mjs", import.meta.url), "utf8");
+  assert.match(helper, /const url = SEARCH_ENDPOINT;/);
+  assert.match(helper, /method: "POST"/);
+  assert.match(helper, /body: JSON.stringify\(\{ query \}\)/);
+  assert.doesNotMatch(helper, /SEARCH_ENDPOINT\s*\+\s*["']\?q=/);
+  const lifecycle = await readTextFile(new URL("../.qa/browser-agent-auto-lifecycle-browser.mjs", import.meta.url), "utf8");
+  assert.match(lifecycle, /requestBody\?\.query/);
+  assert.doesNotMatch(lifecycle, /searchFreeResearch.*GET/i);
+});
 
 test("in-app research surfaces send queries in POST bodies and server accepts those bodies", async () => {
   const calls = [];
