@@ -181,6 +181,7 @@ export async function saveEntityChatConversation(value: EntityChatConversation):
   const done = transactionDone(tx);
   const store = tx.objectStore(STORE_NAME);
   const existingRequest = store.getAll();
+  let preparationError: unknown;
   existingRequest.onsuccess = () => {
     try {
       const rows = Array.isArray(existingRequest.result)
@@ -200,11 +201,16 @@ export async function saveEntityChatConversation(value: EntityChatConversation):
       }
       store.put(conversation);
     } catch (error) {
+      preparationError = error;
       try { tx.abort(); } catch { /* Preserve the original persistence failure. */ }
-      throw error;
     }
   };
-  await done;
+  try {
+    await done;
+  } catch (error) {
+    if (preparationError instanceof Error) throw preparationError;
+    throw error;
+  }
 }
 export async function listEntityChatConversations(): Promise<EntityChatConversation[]> {
   const db = await openDatabase();
