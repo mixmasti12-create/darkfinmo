@@ -1,0 +1,53 @@
+name: Entity Core canonical task-ledger claim fencing
+
+on:
+  pull_request:
+    paths:
+      - "db/migrations/0017_entity_core_canonical_task_ledger.sql"
+      - "db/migrations/0018_entity_core_task_execution_claims.sql"
+      - "db/migrations/0019_entity_core_task_write_fencing.sql"
+      - "scripts/entity-core-task-write-fencing-migration.test.mjs"
+      - "scripts/entity-core-task-ledger-postgres-fencing.test.mjs"
+      - "scripts/fixtures/entity-core-scheduler-postgres-base.sql"
+      - "package.json"
+      - ".github/workflows/entity-core-task-ledger-postgres-fencing.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  task-ledger-fencing:
+    name: PostgreSQL 18 canonical claim takeover and stale-writer conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: darkfinmo_scheduler_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d darkfinmo_scheduler_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DARKFINMO_TASK_LEDGER_TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/darkfinmo_scheduler_test
+      DARKFINMO_TASK_LEDGER_TEST_OWNER_DATABASE_URL: postgresql://neondb_owner:scheduler-test-owner-only@127.0.0.1:5432/darkfinmo_scheduler_test
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Typecheck repository
+        run: npm run typecheck
+      - name: Verify migration contracts and live stale-claim fencing
+        run: node --test scripts/entity-core-task-write-fencing-migration.test.mjs scripts/entity-core-task-ledger-postgres-fencing.test.mjs
