@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executePublicNewsResearch } from "../src/browser-agent-os/news-research-execution.mjs";
+import { createSourceEvidenceIdempotencyKey } from "../src/browser-agent-os/evidence-idempotency.mjs";
 import { consumeVerifiedDataScoutBrief, verifyDataScoutNewsIntegrity } from "../src/browser-agent-os/verified-news-consumption.mjs";
 
 const SEARCH_AT = "2026-12-10T10:00:00.000Z";
@@ -42,6 +43,80 @@ function pageCapture(url = RBI_URL) {
     },
   };
 }
+
+test("source-bound evidence keys are deterministic, task-scoped and ignore URL fragments", async () => {
+  const sourceA = RBI_URL + "?document=policy#section-a";
+  const sourceAWithoutFragment = RBI_URL + "?document=policy";
+  const sourceB = RBI_URL + "?document=statistics";
+  const keyA = await createSourceEvidenceIdempotencyKey("task-1:public-news-search", sourceA);
+  const keyARepeat = await createSourceEvidenceIdempotencyKey("task-1:public-news-search", sourceAWithoutFragment);
+  const keyB = await createSourceEvidenceIdempotencyKey("task-1:public-news-search", sourceB);
+  const otherTaskKey = await createSourceEvidenceIdempotencyKey("task-2:public-news-search", sourceA);
+
+  assert.equal(keyA, keyARepeat, "URL fragments must not create separate evidence identities.");
+  assert.notEqual(keyA, keyB, "Different publisher URLs must not share an evidence idempotency key.");
+  assert.notEqual(keyA, otherTaskKey, "Evidence idempotency must remain task-scoped.");
+  assert.match(keyA, /^source:[a-f0-9]{64}$/);
+});
+
+test("a reordered public-news retry reuses evidence only for the same source URL", async () => {
+  const sourceA = RBI_URL + "?document=policy";
+  const sourceB = RBI_URL + "?document=statistics";
+  const persisted = new Map();
+  let nextFact = 1;
+
+  async function runSearch(order, runId) {
+    return executePublicNewsResearch({
+      api: async (path, method, body) => {
+        assert.equal(path, "/runtime/evidence");
+        assert.equal(method, "POST");
+        const existing = persisted.get(body.idempotencyKey);
+        if (existing) {
+          assert.equal(existing.sourceLocation, body.sourceLocation,
+            "A retry must never reuse a fact stored for a different publisher URL.");
+          return existing;
+        }
+        const record = {
+          factId: "fact-source-" + nextFact++,
+          sourceName: body.sourceName,
+          publicationDate: body.publicationDate,
+          eventDate: body.eventDate,
+          claim: body.claim,
+          sourceLocation: body.sourceLocation,
+          retrievedAtUtc: body.retrievedAtUtc,
+          verificationStatus: "unverified_news_lead",
+        };
+        persisted.set(body.idempotencyKey, record);
+        return record;
+      },
+      agentId: "data-scout",
+      missionId: "mission-source-order",
+      taskId: "task-source-order-recovery",
+      runId,
+      query: "RBI policy update",
+      searchImpl: async () => searchResponse(order.map((url, index) => ({
+        title: "RBI public source " + (index + 1),
+        url,
+        snippet: "Unverified source excerpt.",
+        engine: "test-search",
+        publicationDate: "2026-12-09",
+        publicationDateStatus: "available",
+        retrievedAt: SEARCH_AT,
+      }))),
+      captureImpl: async url => pageCapture(url),
+    });
+  }
+
+  const first = await runSearch([sourceA, sourceB], "run-source-order-first");
+  const retried = await runSearch([sourceB, sourceA], "run-source-order-retry");
+  const firstByUrl = new Map(first.result.evidence.map(item => [item.sourceLocation, item.factId]));
+  const retryByUrl = new Map(retried.result.evidence.map(item => [item.sourceLocation, item.factId]));
+
+  assert.equal(persisted.size, 2, "The retry must not create duplicate evidence rows.");
+  assert.deepEqual([...retryByUrl.keys()].sort(), [sourceA, sourceB].sort());
+  assert.deepEqual(retryByUrl, firstByUrl,
+    "Each source must retain its own fact ID when the free-search result order changes.");
+});
 
 test("Data Scout searches only approved public finance/news hosts and records page provenance", async () => {
   const writes = [];
