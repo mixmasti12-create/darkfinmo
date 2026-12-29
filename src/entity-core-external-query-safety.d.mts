@@ -19,3 +19,6 @@ export function inspectEntityCoreExternalResearchQuery(
 ): EntityCoreExternalResearchQueryInspection;
 
 export function assertEntityCoreExternalResearchQuerySafe(value: unknown): true;
+
+/** Screen compact social hashtag fields before they reach public providers. */
+export function assertEntityCoreExternalResearchHashtagsSafe(value: unknown): true;
