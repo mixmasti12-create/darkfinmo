@@ -1064,10 +1064,7 @@ test("accepts a result at exactly half-query term coverage", async () => {
         },
       ],
     }],
-    fetchImpl: async (rawUrl) => {
-      if (new URL(rawUrl).hostname === "news.google.com") rssRequests += 1;
-      throw new Error("RSS fallback should not be used for an ordinary research query.");
-    },
+    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
   });
 
   const result = await service.search("RBI repo rate policy");
@@ -1113,7 +1110,10 @@ test("withholds every low-relevance result when no provider returns a strong can
         snippet: "Apply for available jobs and review recruitment eligibility.",
       }],
     }],
-    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+    fetchImpl: async (rawUrl) => {
+      if (new URL(rawUrl).hostname === "news.google.com") rssRequests += 1;
+      throw new Error("RSS fallback should not be used for an ordinary research query.");
+    },
   });
 
   const result = await service.search("RBI repo rate policy India");
