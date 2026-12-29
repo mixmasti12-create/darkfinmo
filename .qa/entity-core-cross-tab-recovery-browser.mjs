@@ -405,12 +405,18 @@ try {
       const restored = await runtime.restoreEntityCoreAccountRecoverySnapshot(snapshot, {
         getCurrentAccountId: async () => ownerAccountId,
       });
+      const stateAfterFirstImport = await runtime.loadEntityState();
+      const repeatedRestore = await runtime.restoreEntityCoreAccountRecoverySnapshot(snapshot, {
+        getCurrentAccountId: async () => ownerAccountId,
+      });
       const state = await runtime.loadEntityState();
       const modelInvocations = await runtime.listEntityModelInvocations({ taskId: "task-from-backup" });
       return {
         wrongPassphraseRejected,
         wrongAccountRejected,
         importedTaskCount: restored.counts.importedTasks,
+        repeatedImportCounts: repeatedRestore.counts,
+        stateUnchangedAfterRepeat: JSON.stringify(state) === JSON.stringify(stateAfterFirstImport),
         taskIds: (state?.tasks ?? []).map((task) => task.taskId),
         restoredTaskStatus: state?.tasks?.find((task) => task.taskId === "task-from-backup")?.status ?? null,
         modelInvocationIds: modelInvocations.map((item) => item.invocationId),
@@ -429,6 +435,19 @@ try {
     assert.equal(imported.wrongAccountRejected, true,
       "An encrypted backup must reject a different signed-in account before writing destination state.");
     assert.equal(imported.importedTaskCount, 2);
+    assert.equal(imported.stateUnchangedAfterRepeat, true,
+      "re-importing the encrypted backup into the independent profile must not mutate its persisted IndexedDB state");
+    assert.equal(imported.repeatedImportCounts.importedTasks, 0);
+    assert.equal(imported.repeatedImportCounts.importedTaskTraceEvents, 0);
+    assert.equal(imported.repeatedImportCounts.importedEvidenceMemories, 0);
+    assert.equal(imported.repeatedImportCounts.importedPrivateMemories, 0);
+    assert.equal(imported.repeatedImportCounts.importedCheckpoints, 0);
+    assert.equal(imported.repeatedImportCounts.importedWorkspaceArtifacts, 0);
+    assert.equal(imported.repeatedImportCounts.importedToolInvocations, 0);
+    assert.equal(imported.repeatedImportCounts.importedRiskVerifications, 0);
+    assert.equal(imported.repeatedImportCounts.importedOwnerDispositions, 0);
+    assert.equal(imported.repeatedImportCounts.importedModelInvocations, 0);
+    assert.equal(imported.repeatedImportCounts.importedTaskBenchmarkReceipts, 0);
     assert.deepEqual(imported.taskIds, [
       "task-independent-profile-local",
       "task-existing",
