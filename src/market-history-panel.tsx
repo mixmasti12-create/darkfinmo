@@ -491,14 +491,14 @@ export function MarketHistoryPanel() {
     setReport(null);
     setStatus("Resolving the instrument, checking connected market-data coverage and gathering source links…");
     try {
-      const searchUrl = new URL("/api/v1/intelligence/search", window.location.origin);
-      searchUrl.searchParams.set("q", cleanQuery);
-      if (exchangeId) searchUrl.searchParams.set("exchange", exchangeId);
       const { response, payload } = await runWithTimeout(async () => {
-        const response = await fetch(
-          searchUrl.pathname + searchUrl.search,
-          { cache: "no-store", headers: { accept: "application/json" }, signal: controller.signal },
-        );
+        const response = await fetch("/api/v1/intelligence/search", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ query: cleanQuery, exchange: exchangeId }),
+          signal: controller.signal,
+        });
         const payload: unknown = await response.json();
         return { response, payload };
       }, {
