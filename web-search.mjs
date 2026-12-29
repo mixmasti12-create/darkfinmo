@@ -255,6 +255,11 @@ function parseSearxJsonResults(payload, base) {
   }
   return results;
 }
+function isSearchAccessChallengeHtml(html) {
+  const text = cleanText(html, 12_000).toLowerCase();
+  return /(?:\bcaptcha\b|\bcloudflare\b|\bcf-challenge\b|\bcf-chl-|verify (?:that )?you are (?:a )?human|access check failed|anomaly-modal|unusual traffic|one more step)/i.test(text);
+}
+
 async function queryInstanceJson(fetchImpl, base, query, timeRange = "", signal) {
   const url = new URL("/search", base);
   url.searchParams.set("q", query);
@@ -323,7 +328,11 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   if (results.length) return results;
 
   const htmlError = unparseableSearchHtmlError(html, "SearXNG");
-  if (htmlError.code === "search_node_no_results") throw htmlError;
+  if (htmlError.code === "search_node_no_results" || isSearchAccessChallengeHtml(html)) {
+    // Do not change response formats after an access/CAPTCHA challenge; that
+    // would risk turning a parser fallback into an attempt to bypass controls.
+    throw htmlError;
+  }
 
   // A SearXNG instance may publish the normal HTML UI while its configured
   // theme changes beyond this parser's supported selectors. Retry the same
