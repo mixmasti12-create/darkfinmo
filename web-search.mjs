@@ -470,7 +470,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
       const hostname = new URL(base).hostname;
       return {
         id: "searxng-" + hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
-        name: hostname + " (SearXNG HTML)",
+        name: hostname + " (SearXNG public search)",
         type: "public_metasearch_node",
         accessMode: "anonymous_public_http",
         requiresApiKey: false,
