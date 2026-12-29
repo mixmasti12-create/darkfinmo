@@ -1275,11 +1275,15 @@ test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-res
     + '<p>Help: an ordinary page may contain the words "No results found".</p></body></html>';
   const duckDuckGoAnomalyPage = '<html><body><div class="anomaly-modal__box">'
     + 'Bots use DuckDuckGo too. Please try again later.</div></body></html>';
+  let jsonFallbackRequests = 0;
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
-      if (url.hostname === "search.example.test") return textResponse(accessPage);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonFallbackRequests += 1;
+        return textResponse(accessPage);
+      }
       if (url.hostname === "html.duckduckgo.com") return textResponse(duckDuckGoAnomalyPage, "text/html; charset=utf-8", 202);
       if (url.hostname === "news.google.com") {
         throw new Error("The news fallback is unavailable in this test.");
@@ -1296,6 +1300,8 @@ test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-res
   assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "unavailable"), true);
   assert.equal(status.sourceRegistry.some((source) => source.health.lastStatus === "no_results"), false);
   assert.equal(status.fallbackAdapters[0].health.lastStatus, "unavailable");
+  assert.equal(jsonFallbackRequests, 0,
+    "an access-check page must not trigger a JSON request that could bypass an operator challenge");
 });
 
 test("parses scoped result-title class links outside h2 and h3 headings", async () => {
