@@ -3297,8 +3297,8 @@ test("completed same-run agent checkpoints replay their stored output without re
   assert.equal(workspaceWrites, 0, "completed replay must not append duplicate artifacts");
   assert.equal(checkpointWrites, 0, "completed replay must not rewrite or downgrade the immutable checkpoint");
   assert.equal(skillLoads, 0, "completed replay does not need to reload skills");
-  assert.deepEqual(authorizationOperations, ["agent.execute"],
-    "the current agent execution permission must still be checked before replay");
+  assert.deepEqual(authorizationOperations, ["agent.execute", "memory.read", "workspace.read"],
+    "current execution, private-memory and workspace read permissions must be checked before replay");
 });
 
 test("completed checkpoint replay fails closed on identity mismatch or malformed cached output", async () => {
