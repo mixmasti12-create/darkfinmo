@@ -1227,7 +1227,7 @@ test("retries an unparseable SearXNG HTML page through that same instance's enab
   assert.equal(result.results[0].title, "Reserve Bank of India monetary policy decision");
   assert.equal(result.results[0].snippet, "Reserve Bank of India monetary policy decision and repo rate statement.");
   assert.equal(result.results[0].engine, "search.example.test JSON results");
-  assert.equal(result.results[0].publishedDate, "2026-12-29");
+  assert.equal(result.results[0].publishedDate, "2026-12-29T10:30:00.000Z");
   assert.equal(result.results[0].publicationDateStatus, "available");
   assert.equal(result.searchSources[0].status, "ok");
   assert.equal(result.searchSources[0].name, "search.example.test (SearXNG public search)");
