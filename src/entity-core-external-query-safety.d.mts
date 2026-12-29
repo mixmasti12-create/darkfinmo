@@ -5,7 +5,9 @@ export type EntityCoreExternalQueryPrivacyReason =
   | "government_identifier"
   | "personal_contact_or_location"
   | "personal_health_information"
-  | "personal_financial_information";
+  | "personal_financial_information"
+  | "personal_minor_information"
+  | "personal_special_category_information";
 
 export interface EntityCoreExternalResearchQueryInspection {
   readonly allowed: boolean;
