@@ -886,3 +886,35 @@ Official Tavily sources reviewed 30 December 2026:
 6. Resume the remaining Entity Core/Universal Agent Runtime and six-employee end-to-end cohorts only after the priority chat/search and persistence/recovery paths have passed production acceptance.
 
 **No claim of L3/L4 autonomy, always-on worker availability, production search restoration, fully privacy-certified input handling, or complete six-employee operational acceptance is made by this checkpoint.**
+
+
+---
+
+## Post-checkpoint continuation delta — 30 December 2026
+
+This note is later than the main dated checkpoint above and supersedes its open-PR count only. All earlier state remains historical.
+
+### Current open pull requests
+
+- The checkpoint above was last reconciled at 14 open PRs: 12 code PRs (#855–#866) and two documentation PRs (#808, #867).
+- PR #868 was subsequently opened for the browser model diagnostic revision mismatch. The current open count is therefore **15 PRs: 13 code PRs (#855–#866 and #868), plus two documentation PRs (#808 and #867)**.
+- PR #868 current head: `a8be393a47e2a7442604df06bb19a7705e21473c`. It replaces mutable Hugging Face `resolve/main` diagnostic URLs with the immutable `modelUrl` selected by the reviewed browser-model artifact manifest. Its no-network regression verifies the config and shard probes use that pinned revision and preserve the one-byte shard Range request.
+- The first push validation of PR #868 failed one pre-existing structural assertion that still required the removed `BROWSER_MODEL_CATALOG.map(...)` URL builder. The new diagnostic behavior test itself passed. The assertion was updated to require the pinned-manifest contract; the replacement exact-head validation is still in progress at this checkpoint delta. **Do not count #868 as fully validated until all replacement exact-head GitHub Actions and CircleCI checks complete successfully.**
+- This change aligns diagnostics with the approved immutable revision but does not verify the downloaded model weights. The artifact manifest still reports `weightsContentVerified: false` and `benchmarkEligible: false`; issues #558, #553 and #554 remain open.
+
+### Recovery concurrency acceptance
+
+PR #858 current exact head `440aabfbba354363dc03f978b2a07e2e05f56d1f` adds deterministic PostgreSQL 18 lock-wait interleavings:
+- Two independent claimants are observed waiting behind one held task-row lock; after release only one obtains generation 1.
+- An expired-lease takeover is queued ahead of an old-generation event write and checkpoint write on independent sessions; after generation 2 commits, both old-generation writes fail with SQLSTATE `42501`.
+- Exact-head push/PR DarkFinMo CI, isolated Agent OS Function package/standalone validation, PostgreSQL 18 canonical claim fencing, PostgreSQL scheduler conformance, Android Companion, scheduler OS sandbox qualification and CircleCI all passed on this exact head.
+- This is disposable PostgreSQL concurrency acceptance, not Neon production acceptance or proof of exactly-once behavior for arbitrary external side effects. Issue #555 remains open.
+
+### Search-provider contract follow-up
+
+Issue #842 now records two additional no-card candidates:
+- SearchApi.io advertises 100 free requests without a card. Its current Terms of Service prohibit reselling, redistributing or offering the Service to third parties without prior written consent. Its DPA describes processing searches on behalf of end users, but that does not override the service-offer restriction; written approval for the exact public DarkFinMo application and source-display/retention rights is required.
+- Serper advertises 2,500 free queries without a card. Its Terms describe a B2B service that does not provide consumer/end-user services and require attribution/source notices. Written permission for server-side public-app searches and the result-display/storage model is needed.
+- Neither candidate is approved or integrated. No key, account, billing toggle, feature flag, user query or production setting changed. Public RSS remains a news-only fallback, not general-web search.
+
+**Release boundary is unchanged:** main SHA remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render deployment `dep-dcp8meh5efls73fre8eg` remains live on that SHA; main branch protection remains disabled and rulesets empty. No PR was merged and no production change was made.
