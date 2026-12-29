@@ -468,7 +468,7 @@ test("reports an empty news-only fallback when no usable web pages or RSS storie
   assert.equal(result.resultCount, 0);
   assert.deepEqual(result.results, []);
   assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "no_results");
-  assert.match(result.warning, /no usable general web pages or news-only Google News RSS stories/i);
+  assert.match(result.warning, /no general-web or news-only RSS story passed the relevance and publication-date checks/i);
 });
 
 test("default anonymous metasearch pool includes the independently healthy BareSearch instance", () => {
