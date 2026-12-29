@@ -13,9 +13,11 @@ const PRIVATE_KEY_BLOCK = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i;
 const BEARER_CREDENTIAL = /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i;
 const KNOWN_TOKEN = /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/;
 
-const PERSONAL_HEALTH = /\b(?:my|our|i have|i've been diagnosed with|i was diagnosed with|i take|i am taking|my child has|my partner has)\b[\s\S]{0,100}\b(?:diagnos\w*|medical records?|health records?|prescription\w*|medication\w*|blood test\w*|lab results?|HIV|AIDS|cancer|diabetes|pregnan\w*|therapy|mental health|disability|symptoms?|treatment plan)\b/i;
-const PERSONAL_FINANCE = /\b(?:my|our|i|we)\b[\s\S]{0,100}\b(?:bank account|account number|credit card|debit card|upi id|salary|tax return|tax records?|loan statement|brokerage account|investment portfolio|retirement account|financial credentials?|bank statement)\b/i;
-const PERSONAL_LOCATION_OR_CONTACT = /\b(?:my|our|personal|home)\s+(?:home\s+)?(?:street\s+)?(?:address|phone|mobile|cell number|contact number|date of birth|birth date)\b/i;
+const PERSONAL_HEALTH = /\b(?:my|our|my child has|my partner has)\b[\s\S]{0,100}\b(?:diagnos\w*|medical records?|health records?|prescription\w*|medication\w*|blood test\w*|lab results?|HIV|AIDS|cancer|diabetes|pregnan\w*|therapy|mental health|disability|symptoms?|treatment plan)\b/i
+  || /\b(?:i've been diagnosed with|i was diagnosed with|i take|i am taking)\b[\s\S]{0,80}\b(?:diagnos\w*|medical|health|prescription\w*|medication\w*|blood test\w*|lab results?|HIV|AIDS|cancer|diabetes|pregnan\w*|therapy|mental health|disability|symptoms?|treatment plan)\b/i
+  || /\bi have\s+(?:been diagnosed with\s+)?(?:diabetes|HIV|AIDS|cancer|asthma|epilepsy|heart disease|kidney disease|a medical condition)\b/i;
+const PERSONAL_FINANCE = /\b(?:my|our|personal|household)\b[\s\S]{0,100}\b(?:bank account|account number|credit card|debit card|upi id|salary|tax return|tax records?|loan statement|brokerage account|investment portfolio|retirement account|financial credentials?|bank statement)\b/i;
+const PERSONAL_LOCATION_OR_CONTACT = /\b(?:my|our|personal|home)\s+(?:home\s+)?(?:street\s+)?(?:address|phone|mobile|cell number|contact number|date of birth|birth date)\s*(?:is|:|=)\s*[\w+.,#/-]{3,}/i;
 const PERSONAL_ID_CONTEXT = /\b(?:my|our|personal)\s+(?:aadhaar|aadhar|uid|pan|passport|social security|national id|government id|voter id|driving licence|driver'?s license)\b/i;
 const AADHAAR_NUMBER = /\b(?:aadhaar|aadhar|uid)\s*(?:number|no\.?|id)?\s*[:#-]?\s*(?:\d[\s-]?){11}\d\b/i;
 const PAN_NUMBER = /\bpan\s*(?:card|number|no\.?|id)?\s*[:#-]?\s*[A-Z]{5}\d{4}[A-Z]\b/i;
