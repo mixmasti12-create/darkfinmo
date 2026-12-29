@@ -1221,6 +1221,43 @@ test("uses news-only RSS after irrelevant HTML leads when an explicit publicatio
   assert.match(result.warning, /News-only fallback/);
 });
 
+test("keeps news search completed when second-stage RSS fallback is unavailable", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      assert.equal(new URL(rawUrl).hostname, "news.google.com");
+      throw new Error("Google News RSS is temporarily unavailable.");
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI monetary policy latest news");
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.status, "ok",
+    "an unavailable second-stage RSS fallback must not turn a completed low-relevance search into a 503");
+  assert.equal(result.newsOnlyFallback, false);
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, [],
+    "the irrelevant HTML candidate must remain withheld when RSS is unavailable");
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "unavailable");
+  assert.match(result.warning, /no public result met the relevance threshold/i);
+  assert.match(result.warning, /Google News RSS was unavailable during the news-only fallback/i);
+  assert.match(result.warning, /low-relevance general-web leads remained withheld/i);
+});
+
 test("cancelling while public search response bodies are streaming aborts active readers and skips RSS fallback", async () => {
   const controller = new AbortController();
   const bodyReaders = [];
