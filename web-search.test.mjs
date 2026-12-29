@@ -1236,6 +1236,39 @@ test("retries an unparseable SearXNG HTML page through that same instance's enab
   assert.equal(result.newsOnlyFallback, false);
 });
 
+test("classifies an empty SearXNG JSON array as no-results but unsafe-only rows as unavailable", async () => {
+  async function searchWithJsonResults(results) {
+    const service = createFreeWebSearchService({
+      instances: ["https://search.example.test"],
+      fetchImpl: async (rawUrl) => {
+        const url = new URL(rawUrl);
+        if (url.hostname === "search.example.test" && url.searchParams.get("format") !== "json") {
+          return textResponse('<html><body><main class="new-theme"><p>Theme changed.</p></main></body></html>');
+        }
+        if (url.hostname === "search.example.test" && url.searchParams.get("format") === "json") {
+          return textResponse(JSON.stringify({ results }), "application/json; charset=utf-8");
+        }
+        if (url.hostname === "html.duckduckgo.com") {
+          return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+        }
+        throw new Error("Unexpected upstream host: " + url.hostname);
+      },
+    });
+    return service.search("RBI public monetary policy");
+  }
+
+  const empty = await searchWithJsonResults([]);
+  assert.equal(empty.searchSources[0].status, "no_results");
+
+  const unsafeOnly = await searchWithJsonResults([
+    { title: "Unsafe destination", url: "javascript:alert(1)", content: "RBI policy" },
+    { title: "Missing URL", content: "RBI policy" },
+  ]);
+  assert.equal(unsafeOnly.searchSources[0].status, "unavailable",
+    "malformed or unsafe-only results must not be reported as a legitimate empty search");
+  assert.match(unsafeOnly.warning, /No general-web or news-only RSS story passed|No public result met the relevance threshold|only one public search source/i);
+});
+
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
   const searxNoResultsPage = '<html><body><div class="dialog-error" role="alert">'
     + '<p><strong>Sorry!</strong></p>'
