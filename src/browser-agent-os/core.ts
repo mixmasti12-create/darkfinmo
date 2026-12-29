@@ -457,6 +457,21 @@ export class BrowserAgentOSCore {
     const workspaceStore = transaction.objectStore("workspaces");
     const skillStore = transaction.objectStore("skills");
     const memoryStore = transaction.objectStore("memories");
+    let initializationWriteFailed = false;
+    let initializationWriteError: unknown;
+    const enqueueInitializationWrite = (operation: () => unknown): void => {
+      if (initializationWriteFailed) return;
+      try {
+        operation();
+      } catch (error) {
+        initializationWriteFailed = true;
+        initializationWriteError = error;
+        // A synchronous storage exception inside an IDB request callback does
+        // not reliably abort the enclosing transaction in every browser.
+        // Abort explicitly so a partially seeded workforce is never exposed.
+        try { transaction.abort(); } catch { /* Preserve the original write failure. */ }
+      }
+    };
     for (const agent of BROWSER_AGENT_PROFILES) {
       const existing = agentStore.get(agent.agentId);
       existing.onsuccess = () => {
@@ -464,27 +479,27 @@ export class BrowserAgentOSCore {
         const timestamp = nowIso();
         const status = prior && ["registered", "active", "paused"].includes(String(prior.status)) ? prior.status : "registered";
         // Canonical role instructions and permissions migrate while user-selected status and timestamps survive.
-        agentStore.put({
+        enqueueInitializationWrite(() => agentStore.put({
           ...agent,
           status,
           createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
           updatedAt: typeof prior?.updatedAt === "string" ? prior.updatedAt : timestamp,
-        });
+        }));
       };
       const workspace = BROWSER_AGENT_WORKSPACES.find((item) => item.agentId === agent.agentId);
       if (workspace) {
         const saved = workspaceStore.get(agent.agentId);
         saved.onsuccess = () => {
           if (!saved.result) {
-            workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+            enqueueInitializationWrite(() => workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() }));
           } else if (agent.agentId === "ux-intelligence") {
             // Update the visible role metadata, but preserve the same private workspace key and all entries.
-            workspaceStore.put({
+            enqueueInitializationWrite(() => workspaceStore.put({
               ...saved.result,
               name: workspace.name,
               description: workspace.description,
               updatedAt: nowIso(),
-            });
+            }));
           }
         };
       }
@@ -494,12 +509,12 @@ export class BrowserAgentOSCore {
       existing.onsuccess = () => {
         const prior = existing.result as Record<string, unknown> | undefined;
         const timestamp = nowIso();
-        skillStore.put({
+        enqueueInitializationWrite(() => skillStore.put({
           ...skill,
           status: prior?.status === "disabled" ? "disabled" : "registered",
           createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
           updatedAt: timestamp,
-        });
+        }));
       };
     }
     // Retain the former UX skill records and their history, but stop presenting
@@ -509,12 +524,12 @@ export class BrowserAgentOSCore {
       legacy.onsuccess = () => {
         const prior = legacy.result as Record<string, unknown> | undefined;
         if (prior && prior.agentId === "ux-intelligence") {
-          skillStore.put({
+          enqueueInitializationWrite(() => skillStore.put({
             ...prior,
             status: "disabled",
             migrationNotice: "Legacy UX skill retained for history. New UX reviews run in Entity Core's first-party experience review skill.",
             updatedAt: nowIso(),
-          });
+          }));
         }
       };
     }
@@ -522,7 +537,7 @@ export class BrowserAgentOSCore {
     oldMemories.onsuccess = () => {
       for (const value of oldMemories.result as Array<Record<string, unknown>>) {
         // Backfill optional metadata for Phase 1 memories without changing their content or agent namespace.
-        memoryStore.put({
+        enqueueInitializationWrite(() => memoryStore.put({
           ...value,
           confidence: typeof value.confidence === "number" ? value.confidence : 0.5,
           importance: typeof value.importance === "number" ? value.importance : 0.5,
@@ -530,12 +545,24 @@ export class BrowserAgentOSCore {
           visibility: "private",
           createdByAgentId: typeof value.createdByAgentId === "string" ? value.createdByAgentId : "commander",
           evidenceIds: Array.isArray(value.evidenceIds) ? value.evidenceIds : [],
-        });
+        }));
       }
     };
-    metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION });
-    metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" });
-    await done;
+    enqueueInitializationWrite(() => metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION }));
+    enqueueInitializationWrite(() => metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" }));
+    try {
+      await done;
+    } catch (error) {
+      db.close();
+      if (this.database === db) this.database = null;
+      if (initializationWriteFailed) throw initializationWriteError;
+      throw error;
+    }
+    if (initializationWriteFailed) {
+      db.close();
+      if (this.database === db) this.database = null;
+      throw initializationWriteError;
+    }
   }
 
   private db(): IDBDatabase {
