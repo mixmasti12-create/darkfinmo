@@ -38,3 +38,14 @@ export async function createSourceEvidenceIdempotencyKey(scope, sourceUrl) {
   const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
   return "source:" + hex;
 }
+
+/**
+ * Require an existing idempotency record to belong to the requested source.
+ * Fragments are ignored because they do not identify a separately fetched URL.
+ */
+export function assertEvidenceSourceIdentity(existingSourceUrl, requestedSourceUrl) {
+  if (canonicalSourceUrl(existingSourceUrl) !== canonicalSourceUrl(requestedSourceUrl)) {
+    throw new Error("Evidence idempotency key was already used for a different source URL; refusing to reuse an unrelated evidence record.");
+  }
+  return true;
+}
