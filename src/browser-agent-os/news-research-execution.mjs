@@ -207,7 +207,7 @@ export async function executePublicNewsResearch({
       missionId: safeMissionId,
       taskId: safeTaskId,
       runId: safeRunId,
-      idempotencyKey: await createSourceEvidenceIdempotencyKey(safeTaskId + ":public-news-search", normalizedSourceUrl),
+      idempotencyKey: await createSourceEvidenceIdempotencyKey(safeTaskId + ":public-news-search", source.sourceUrl),
       sourceName: source.publisher,
       publicationDate: source.publicationDate,
       eventDate: null,
