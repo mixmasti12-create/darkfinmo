@@ -179,15 +179,37 @@ export async function saveEntityChatConversation(value: EntityChatConversation):
   const db = await openDatabase();
   const tx = db.transaction(STORE_NAME, "readwrite");
   const done = transactionDone(tx);
-  tx.objectStore(STORE_NAME).put(conversation);
-  await done;
-  const rows = await listEntityChatConversations();
-  if (rows.length > MAX_CONVERSATIONS) {
-    const remove = rows.slice(MAX_CONVERSATIONS);
-    const cleanup = db.transaction(STORE_NAME, "readwrite");
-    const cleanupDone = transactionDone(cleanup);
-    for (const item of remove) cleanup.objectStore(STORE_NAME).delete(item.conversationId);
-    await cleanupDone;
+  const store = tx.objectStore(STORE_NAME);
+  const existingRequest = store.getAll();
+  let preparationError: unknown;
+  existingRequest.onsuccess = () => {
+    try {
+      const rows = Array.isArray(existingRequest.result)
+        ? existingRequest.result as EntityChatConversation[] : [];
+      const isUpdate = rows.some((item) => item.conversationId === conversation.conversationId);
+      const excess = Math.max(0, rows.length + (isUpdate ? 0 : 1) - MAX_CONVERSATIONS);
+      if (excess > 0) {
+        // Free bounded history capacity in this same transaction before the
+        // new row is written. If the put still fails, IndexedDB rolls the
+        // deletions back atomically instead of losing an older conversation.
+        const remove = rows
+          .filter((item) => item.conversationId !== conversation.conversationId)
+          .sort((a, b) => String(a.updatedAt ?? "").localeCompare(String(b.updatedAt ?? ""))
+            || String(a.conversationId).localeCompare(String(b.conversationId)))
+          .slice(0, excess);
+        for (const item of remove) store.delete(item.conversationId);
+      }
+      store.put(conversation);
+    } catch (error) {
+      preparationError = error;
+      try { tx.abort(); } catch { /* Preserve the original persistence failure. */ }
+    }
+  };
+  try {
+    await done;
+  } catch (error) {
+    if (preparationError !== undefined) throw preparationError;
+    throw error;
   }
 }
 export async function listEntityChatConversations(): Promise<EntityChatConversation[]> {
