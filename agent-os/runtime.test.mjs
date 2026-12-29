@@ -666,6 +666,90 @@ test("a specialist can request Commander review without inventing a successful a
   assert.equal(core.listArtifacts(task.missionId).length, 0);
 });
 
+test("recovered Node task blocks a tool step with a prior invocation but no completed checkpoint", async (t) => {
+  let clock = new Date("2026-12-29T12:00:00.000Z");
+  const { core } = fixture(t, { now: () => new Date(clock), leaseMs: 100 });
+  const { mission, task } = missionAndTask(core);
+  const abandonedRun = core.claimNextTask("data-scout");
+  assert.ok(abandonedRun);
+
+  // Model the crash window: the trusted adapter has already committed its
+  // durable mutation and the tool invocation receipt is succeeded, but the
+  // runtime has not yet saved the after-step checkpoint containing the result.
+  let adapterSideEffectCount = 1;
+  const priorInvocation = core.startToolInvocation({
+    agentId: "data-scout",
+    taskId: task.taskId,
+    missionId: mission.missionId,
+    runId: abandonedRun.runId,
+    toolId: "finance.public_search",
+    stepNumber: 1,
+    input: { query: "RBI monetary policy official release" },
+  });
+  core.completeToolInvocation({
+    invocationId: priorInvocation.invocationId,
+    agentId: "data-scout",
+    output: {
+      summary: "One result was retrieved and committed before the process stopped.",
+      result: { resultCount: 1, sourceLead: "https://www.rbi.org.in/" },
+      evidenceFactIds: [],
+      calculationIds: [],
+    },
+  });
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 0);
+  assert.equal(core.listToolInvocations({ taskId: task.taskId })[0].status, "succeeded");
+
+  // Allow the abandoned run lease to expire. Claiming the same task rotates
+  // to a fresh run, but there is still no result payload checkpoint to replay.
+  clock = new Date(clock.getTime() + 500);
+  let modelCalls = 0;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      async generate() {
+        modelCalls += 1;
+        return {
+          modelName: "local-test-model",
+          output: action("call_tool", {
+            toolId: "finance.public_search",
+            toolInput: { query: "RBI monetary policy official release" },
+          }),
+        };
+      },
+    },
+    toolExecutors: {
+      "finance.public_search": async () => {
+        adapterSideEffectCount += 1;
+        return {
+          summary: "A repeated search adapter call.",
+          result: { resultCount: 1, sourceLead: "https://www.rbi.org.in/" },
+          evidenceFactIds: [],
+        };
+      },
+    },
+  });
+
+  const resumed = await runtime.runNext("data-scout");
+
+  assert.equal(resumed.status, "needs_review");
+  assert.equal(resumed.reasonCode, "tool_invocation_reconciliation_required");
+  assert.equal(resumed.taskId, task.taskId);
+  assert.notEqual(resumed.runId, abandonedRun.runId);
+  assert.equal(resumed.priorInvocationId, priorInvocation.invocationId);
+  assert.equal(resumed.priorInvocationRunId, abandonedRun.runId);
+  assert.equal(resumed.priorInvocationStatus, "succeeded");
+  assert.equal(modelCalls, 0,
+    "the runtime must stop before asking the model to select or repeat a tool for an ambiguous prior step");
+  assert.equal(adapterSideEffectCount, 1,
+    "a durable mutation from a prior run must not be repeated when its result checkpoint is missing");
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === task.taskId).status, "blocked");
+  assert.equal(core.listToolInvocations({ taskId: task.taskId }).length, 1);
+  assert.equal(core.listToolInvocations({ taskId: task.taskId })[0].status, "succeeded");
+  assert.ok(core.listTrace({ missionId: mission.missionId }).some(item =>
+    item.eventType === "task.review_requested"
+      && /no matching completed step checkpoint is available/i.test(item.summary)));
+});
+
 test("a resumed run receives the last task checkpoint and preserves earlier tool results", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-resume-"));
   let clock = new Date("2026-11-30T12:00:00.000Z");
