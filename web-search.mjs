@@ -225,6 +225,79 @@ function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
 
   return { results: filtered, outOfRangeCount, unverifiedCount };
 }
+
+function parseSearxJsonResults(payload, base) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)
+    || !Array.isArray(payload.results)) {
+    throw makeError("search_node_unavailable", "SearXNG JSON response did not contain a results array.");
+  }
+  const results = [];
+  const engine = new URL(base).hostname + " JSON results";
+  for (const raw of payload.results.slice(0, MAX_RESULTS)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const title = cleanText(raw.title, 240);
+    const url = safeHttpUrl(raw.url);
+    if (!title || !url) continue;
+    const snippet = cleanText(raw.content ?? raw.snippet ?? "", 900);
+    const publishedValue = typeof raw.publishedDate === "string" ? raw.publishedDate
+      : typeof raw.published_date === "string" ? raw.published_date
+        : typeof raw.date === "string" ? raw.date : null;
+    results.push({
+      title,
+      url,
+      snippet,
+      engine,
+      ...normalizePublishedDate(publishedValue),
+    });
+  }
+  if (!results.length) {
+    throw makeError("search_node_no_results", "SearXNG JSON API returned no usable results.");
+  }
+  return results;
+}
+async function queryInstanceJson(fetchImpl, base, query, timeRange = "", signal) {
+  const url = new URL("/search", base);
+  url.searchParams.set("q", query);
+  url.searchParams.set("language", "en-US");
+  url.searchParams.set("safesearch", "1");
+  url.searchParams.set("format", "json");
+  if (timeRange) url.searchParams.set("time_range", timeRange);
+  let response;
+  try {
+    response = await fetchWithSignal(fetchImpl, url.toString(), signal, {
+      accept: "application/json",
+      "user-agent": "DarkFinmoFreeMetasearch/1.0 (+https://darkfinmo-preview.onrender.com)",
+    });
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "SearXNG JSON search could not be reached.");
+  }
+  if (!response?.ok) {
+    throw makeError("search_node_unavailable", "SearXNG JSON search was unavailable or not enabled on this instance.");
+  }
+  const contentType = response.headers?.get?.("content-type") || "";
+  if (!/(?:application\/json|\+json)(?:\s*;|$)/i.test(contentType)) {
+    throw makeError("search_node_unavailable", "SearXNG JSON search returned an unsupported response format.");
+  }
+  let body = "";
+  try {
+    body = await readLimitedResponseText(
+      response,
+      MAX_UPSTREAM_RESPONSE_BYTES,
+      "SearXNG JSON search response exceeded the 1 MB collection limit.",
+    );
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "SearXNG JSON response body could not be read or exceeded the collection limit.");
+  }
+  let payload;
+  try { payload = JSON.parse(body); }
+  catch {
+    throw makeError("search_node_unavailable", "SearXNG JSON search returned malformed JSON.");
+  }
+  return parseSearxJsonResults(payload, base);
+}
+
 async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   const htmlUrl = new URL("/search", base);
   htmlUrl.searchParams.set("q", query);
@@ -247,8 +320,25 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
     throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
-  if (!results.length) throw unparseableSearchHtmlError(html, "SearXNG");
-  return results;
+  if (results.length) return results;
+
+  const htmlError = unparseableSearchHtmlError(html, "SearXNG");
+  if (htmlError.code === "search_node_no_results") throw htmlError;
+
+  // A SearXNG instance may publish the normal HTML UI while its configured
+  // theme changes beyond this parser's supported selectors. Retry the same
+  // registered instance's documented JSON API once before declaring it
+  // unavailable. Do not retry explicit no-results pages or healthy HTML.
+  try {
+    return await queryInstanceJson(fetchImpl, base, query, timeRange, signal);
+  } catch (jsonError) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : jsonError);
+    if (jsonError?.code === "search_node_no_results") throw jsonError;
+    throw makeError(
+      "search_node_unavailable",
+      "SearXNG HTML results were unparseable and the JSON API was unavailable or not enabled on this instance.",
+    );
+  }
 }
 async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/html/", "https://html.duckduckgo.com");
