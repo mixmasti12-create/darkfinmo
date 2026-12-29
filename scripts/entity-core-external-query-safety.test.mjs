@@ -73,6 +73,22 @@ test("payment and government identifiers are blocked", () => {
   }
 });
 
+test("personal minor and special-category details are blocked while general research stays eligible", () => {
+  for (const query of [
+    "Research my child's school records",
+    "Find details about my 11-year-old son's education file",
+    "Summarize my religion and political opinions",
+    "Compare my ethnicity and sexual orientation for a personal profile",
+    "Research my biometric data and DNA profile",
+    "Review my consumer credit report",
+  ]) {
+    assert.equal(inspectEntityCoreExternalResearchQuery(query).allowed, false, query);
+  }
+  assert.equal(inspectEntityCoreExternalResearchQuery("Research education policy for children under 13").allowed, true);
+  assert.equal(inspectEntityCoreExternalResearchQuery("Compare public credit reporting regulations").allowed, true);
+  assert.equal(inspectEntityCoreExternalResearchQuery("Research religious diversity in India").allowed, true);
+});
+
 test("personal health and finance details are blocked while generic topics remain eligible", () => {
   for (const query of [
     "Research my diagnosis of diabetes and blood test results",
