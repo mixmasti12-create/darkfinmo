@@ -129,8 +129,9 @@ export function assertEntityCoreExternalResearchHashtagsSafe(value) {
   }).join(" ");
   assertEntityCoreExternalResearchQuerySafe(expanded);
   for (const tag of tags) {
-    if (/^[A-Z]{5}\d{4}[A-Z]$/i.test(tag)) {
-      assertEntityCoreExternalResearchQuerySafe("my PAN number is " + tag);
+    const panLikeValue = tag.match(/[A-Z]{5}\d{4}[A-Z]/i)?.[0];
+    if (panLikeValue) {
+      assertEntityCoreExternalResearchQuerySafe("my PAN number is " + panLikeValue);
     }
     const longNumericRun = tag.match(/\d{9,}/)?.[0];
     if (longNumericRun) {
