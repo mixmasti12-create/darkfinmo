@@ -1180,6 +1180,60 @@ test("cancelling while public search response bodies are streaming aborts active
   assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
 });
 
+
+test("retries an unparseable SearXNG HTML page through that same instance's enabled JSON API", async () => {
+  const requests = [];
+  const unrecognizedHtml = '<html><head><title>Updated search theme</title></head>'
+    + '<body><main><div class="web-result"><a href="https://publisher.example.test/rbi-policy">'
+    + 'Result markup no longer matches the supported HTML selectors.</a></div></main></body></html>';
+  const jsonPayload = {
+    results: [{
+      title: "Reserve Bank of India monetary policy decision",
+      url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=policy",
+      content: "Reserve Bank of India monetary policy decision and repo rate statement.",
+      publishedDate: "2026-12-29",
+      engines: ["google"],
+    }],
+  };
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      requests.push({ url, headers: options.headers ?? {} });
+      if (url.hostname === "search.example.test" && !url.searchParams.has("format")) {
+        return textResponse(unrecognizedHtml);
+      }
+      if (url.hostname === "search.example.test" && url.searchParams.get("format") === "json") {
+        assert.equal(options.headers?.accept, "application/json");
+        return textResponse(JSON.stringify(jsonPayload), "application/json; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      throw new Error("Unexpected upstream request: " + url.toString());
+    },
+    now: () => Date.parse("2026-12-30T12:00:00.000Z"),
+  });
+
+  const result = await service.search("Reserve Bank of India monetary policy");
+
+  const htmlRequest = requests.find(item => item.url.hostname === "search.example.test" && !item.url.searchParams.has("format"));
+  const jsonRequest = requests.find(item => item.url.hostname === "search.example.test" && item.url.searchParams.get("format") === "json");
+  assert.ok(htmlRequest, "the ordinary public SearXNG HTML request remains first");
+  assert.ok(jsonRequest, "the JSON retry is used only after the HTML parser cannot extract results");
+  assert.equal(jsonRequest.url.searchParams.get("q"), "Reserve Bank of India monetary policy");
+  assert.equal(jsonRequest.url.searchParams.get("time_range"), null);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "Reserve Bank of India monetary policy decision");
+  assert.equal(result.results[0].snippet, "Reserve Bank of India monetary policy decision and repo rate statement.");
+  assert.equal(result.results[0].engine, "search.example.test JSON results");
+  assert.equal(result.results[0].publishedDate, "2026-12-29");
+  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(result.searchSources[1].status, "no_results");
+  assert.equal(result.newsOnlyFallback, false);
+});
+
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
   const searxNoResultsPage = '<html><body><div class="dialog-error" role="alert">'
     + '<p><strong>Sorry!</strong></p>'
@@ -1188,11 +1242,15 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
   const duckDuckGoNoResultsPage = '<html><body><div class="no-results__message">'
     + 'No results found for this query.</div></body></html>';
   const emptyRss = '<rss><channel></channel></rss>';
+  let jsonFallbackRequests = 0;
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
-      if (url.hostname === "search.example.test") return textResponse(searxNoResultsPage);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonFallbackRequests += 1;
+        return textResponse(searxNoResultsPage);
+      }
       if (url.hostname === "html.duckduckgo.com") return textResponse(duckDuckGoNoResultsPage);
       if (url.hostname === "news.google.com") {
         return textResponse(emptyRss, "application/rss+xml; charset=utf-8");
@@ -1206,6 +1264,8 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
   assert.deepEqual(result.searchSources.map((source) => source.status), ["no_results", "no_results", "no_results"]);
   const status = service.status();
   assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "no_results"), true);
+  assert.equal(jsonFallbackRequests, 0,
+    "an explicit no-results HTML page must not trigger an unnecessary JSON retry");
   assert.equal(status.fallbackAdapters[0].health.lastStatus, "no_results");
 });
 
