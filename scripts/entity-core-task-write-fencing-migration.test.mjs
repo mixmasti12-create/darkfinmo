@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const migration = readFileSync(new URL("../db/migrations/0019_entity_core_task_write_fencing.sql", import.meta.url), "utf8");
+const claimsMigration = readFileSync(new URL("../db/migrations/0018_entity_core_task_execution_claims.sql", import.meta.url), "utf8");
 
 test("legacy unfenced event and checkpoint RPC signatures are dropped", () => {
   assert.match(migration, /DROP FUNCTION IF EXISTS public\.record_entity_core_task_event\(uuid,bigint,uuid,text,text,text,jsonb,text,text,text\)/);
@@ -49,6 +50,57 @@ test("checkpoint writes verify the live lease after locking the task and before 
   assert.match(body, /p_claimant_id IS NULL/);
   assert.match(body, /p_claim_generation IS NULL OR p_claim_generation < 1/);
   assert.match(body, /p_claimant_id, p_claim_generation/);
+});
+
+test("expired claim takeover rotates the fencing generation even for the same claimant", () => {
+  const start = claimsMigration.indexOf("CREATE OR REPLACE FUNCTION public.claim_entity_core_task_execution");
+  const end = claimsMigration.indexOf("CREATE OR REPLACE FUNCTION public.renew_entity_core_task_execution_claim", start);
+  const body = claimsMigration.slice(start, end);
+  assert.ok(start >= 0 && end > start, "the canonical claim RPC must be defined");
+
+  const taskLookup = body.indexOf("FROM public.entity_core_tasks");
+  const taskLock = body.indexOf("FOR UPDATE", taskLookup);
+  const claimLookup = body.indexOf("FROM public.entity_core_task_execution_claims");
+  const claimLock = body.indexOf("FOR UPDATE", claimLookup);
+  assert.ok(taskLookup >= 0 && taskLock > taskLookup && claimLookup > taskLock && claimLock > claimLookup,
+    "claim acquisition must serialize on the account-owned parent task before locking its claim row");
+
+  assert.match(body, /v_was_active := v_claim\.lease_expires_at > clock_timestamp\(\)/,
+    "lease activity must be evaluated with wall-clock time after row locks are acquired");
+  assert.match(body, /IF v_was_active AND v_claim\.claimant_id <> p_claimant_id THEN[\s\S]*?'reason', 'already_claimed'/,
+    "a different claimant must be denied while the current lease is active");
+  assert.match(body, /IF v_was_active AND v_claim\.claimant_id = p_claimant_id THEN\s*v_generation := v_claim\.claim_generation;\s*ELSE[\s\S]*?v_generation := v_claim\.claim_generation \+ 1;\s*END IF;/,
+    "only an active same-claimant reacquisition may retain its generation; every expired lease must rotate it");
+  assert.match(body, /ON CONFLICT \(task_id\) DO UPDATE[\s\S]*?claimant_id = EXCLUDED\.claimant_id,[\s\S]*?claim_generation = EXCLUDED\.claim_generation,[\s\S]*?lease_expires_at = EXCLUDED\.lease_expires_at/,
+    "the incremented generation and new claimant must replace the expired claim atomically");
+  assert.match(body, /'claimGeneration', v_generation/,
+    "the claim event must record the generation that fences subsequent writes");
+});
+
+test("stale generations are rejected before event or checkpoint idempotent replay", () => {
+  const guardStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.assert_entity_core_task_execution_claim");
+  const guardEnd = migration.indexOf("REVOKE ALL ON FUNCTION public.assert_entity_core_task_execution_claim", guardStart);
+  const guard = migration.slice(guardStart, guardEnd);
+  assert.match(guard, /claimant_id IS DISTINCT FROM p_claimant_id/);
+  assert.match(guard, /claim_generation IS DISTINCT FROM p_claim_generation/);
+  assert.match(guard, /lease_expires_at <= clock_timestamp\(\)/);
+
+  const eventStart = migration.indexOf("CREATE FUNCTION public.record_entity_core_task_event");
+  const checkpointStart = migration.indexOf("CREATE FUNCTION public.save_entity_core_task_checkpoint");
+  const claimStart = migration.indexOf("-- Lease time is checked", checkpointStart);
+  const event = migration.slice(eventStart, checkpointStart);
+  const checkpoint = migration.slice(checkpointStart, claimStart);
+  for (const [name, body, idempotencyTable, writeTable] of [
+    ["event", event, "FROM public.entity_core_task_events", "INSERT INTO public.entity_core_task_events"],
+    ["checkpoint", checkpoint, "FROM public.entity_core_task_checkpoints", "INSERT INTO public.entity_core_task_checkpoints"],
+  ]) {
+    const taskLock = body.indexOf("FROM public.entity_core_tasks");
+    const claimGuard = body.indexOf("PERFORM public.assert_entity_core_task_execution_claim");
+    const idempotencyRead = body.indexOf(idempotencyTable);
+    const write = body.indexOf(writeTable);
+    assert.ok(taskLock >= 0 && claimGuard > taskLock && idempotencyRead > claimGuard && write > idempotencyRead,
+      "the current claimant/generation/expiry must be validated before " + name + " idempotent replay or insertion");
+  }
 });
 
 test("claim, renewal and release use wall-clock lease timestamps after row locking", () => {
