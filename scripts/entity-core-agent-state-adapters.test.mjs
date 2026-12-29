@@ -37,16 +37,42 @@ test("state adapters persist per-agent memory and checkpoint data through inject
   assert.equal(state.memories.length, 0);
 
   await adapters.checkpoints.save({
-    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
     phase: "completed", recordedAt: "2026-12-05T03:40:00.000Z",
-    state: { evidenceRefs: ["official-source-1"] },
+    state: { attempt: 1, executorId: "entity-core-agent:data-scout", output: { agentId: "data-scout", summary: "Saved source leads." } },
   });
   const checkpoint = await adapters.checkpoints.load({
-    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
   });
-  assert.deepEqual(checkpoint, { evidenceRefs: ["official-source-1"] });
+  assert.deepEqual(checkpoint, {
+    attempt: 1,
+    executorId: "entity-core-agent:data-scout",
+    output: { agentId: "data-scout", summary: "Saved source leads." },
+  });
+  const checkpointRecord = await adapters.checkpoints.loadRecord({
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
+  });
+  assert.equal(checkpointRecord.phase, "completed");
+  assert.equal(checkpointRecord.agentId, "data-scout");
+  assert.equal(checkpointRecord.taskId, "task-1");
+  assert.equal(checkpointRecord.traceId, "trace-1");
+  assert.equal(checkpointRecord.executionRunId, "run-checkpoint-1");
+  assert.equal(checkpointRecord.attempt, 1);
+  assert.deepEqual(checkpointRecord.state, checkpoint);
+  assert.equal(await adapters.checkpoints.loadRecord({
+    agentId: "data-scout", taskId: "task-1", traceId: "different-trace",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
+  }), null, "checkpoint metadata must remain bound to its exact trace identity");
   assert.equal(await adapters.checkpoints.load({
-    agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+    agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
+  }), null);
+  assert.equal(await adapters.checkpoints.loadRecord({
+    agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1",
+    executionRunId: "run-checkpoint-1", stepId: "collect",
   }), null);
   assert.equal(saves.length, 2);
 });
