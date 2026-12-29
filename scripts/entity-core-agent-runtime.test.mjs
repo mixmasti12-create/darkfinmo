@@ -3187,3 +3187,100 @@ test("Risk Auditor interruption retains its started checkpoint and isolates a re
   // simulated restart snapshot has been taken.
   assert.ok(abandonedExecution instanceof Promise);
 });
+
+
+test("Risk Auditor same-run restart resumes its durable checkpoint before independent review", async () => {
+  const durableCheckpoints = [];
+  let signalFirstHandlerEntered;
+  const firstHandlerEntered = new Promise((resolve) => {
+    signalFirstHandlerEntered = resolve;
+  });
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const findCheckpoint = ({ agentId, taskId, stepId, executionRunId }) =>
+    [...durableCheckpoints].reverse().find((checkpoint) =>
+      checkpoint.agentId === agentId
+      && checkpoint.taskId === taskId
+      && checkpoint.stepId === stepId
+      && checkpoint.executionRunId === executionRunId) ?? null;
+
+  const first = makeRuntime({
+    handlers: {
+      "risk-auditor": async ({ task, step, resumeCheckpoint }) => {
+        signalFirstHandlerEntered({ task, step, resumeCheckpoint });
+        return new Promise(() => {});
+      },
+    },
+    checkpoints: {
+      load: async (input) => {
+        const checkpoint = findCheckpoint(input);
+        return checkpoint ? clone(checkpoint.state) : null;
+      },
+      save: async (checkpoint) => {
+        durableCheckpoints.push(clone(checkpoint));
+      },
+    },
+  });
+
+  const request = invocation("risk-auditor", "entity-core-agent:risk-auditor");
+  request.task.taskId = "task-risk-same-run-resume";
+  request.task.traceId = "trace-risk-same-run-resume";
+  request.task.executionRunId = "run-risk-same-run-resume";
+  request.task.capabilityId = "finance-news.direct-research";
+  request.step.stepId = "audit-finance-evidence";
+  request.step.instruction = "Resume the interrupted independent evidence review.";
+  request.step.expectedOutcome = "A Risk Auditor review bound to the existing execution run.";
+  request.context.entityCoreCanonicalAccountId = "11111111-1111-4111-8111-111111111111";
+
+  const abandonedExecution = first.runtime.getExecutors()["entity-core-agent:risk-auditor"](request);
+  const entered = await firstHandlerEntered;
+  assert.equal(entered.resumeCheckpoint, null);
+  const startedCheckpoint = findCheckpoint({
+    agentId: "risk-auditor",
+    taskId: "task-risk-same-run-resume",
+    stepId: "audit-finance-evidence",
+    executionRunId: "run-risk-same-run-resume",
+  });
+  assert.ok(startedCheckpoint);
+  assert.equal(startedCheckpoint.phase, "started");
+
+  const restartSnapshot = clone(durableCheckpoints);
+  const resumedWrites = [];
+  let receivedResumeCheckpoint = null;
+  const restarted = makeRuntime({
+    handlers: {
+      "risk-auditor": async ({ task, step, resumeCheckpoint }) => {
+        assert.equal(task.executionRunId, "run-risk-same-run-resume");
+        assert.equal(step.stepId, "audit-finance-evidence");
+        receivedResumeCheckpoint = clone(resumeCheckpoint);
+        return {
+          summary: "Risk Auditor resumed the same execution after restart.",
+          evidenceRefs: ["source-memory-02"],
+        };
+      },
+    },
+    checkpoints: {
+      load: async (input) => {
+        const checkpoint = [...restartSnapshot].reverse().find((item) =>
+          item.agentId === input.agentId
+          && item.taskId === input.taskId
+          && item.stepId === input.stepId
+          && item.executionRunId === input.executionRunId) ?? null;
+        return checkpoint ? clone(checkpoint.state) : null;
+      },
+      save: async (checkpoint) => {
+        resumedWrites.push(clone(checkpoint));
+      },
+    },
+  });
+
+  const result = await restarted.runtime.getExecutors()["entity-core-agent:risk-auditor"](clone(request));
+
+  assert.deepEqual(receivedResumeCheckpoint, startedCheckpoint.state,
+    "A restart of the same execution run must receive its own persisted checkpoint.");
+  assert.equal(result.summary, "Risk Auditor resumed the same execution after restart.");
+  assert.deepEqual(resumedWrites.map((item) => item.phase), ["started", "completed"]);
+  assert.ok(resumedWrites.every((item) => item.executionRunId === "run-risk-same-run-resume"));
+  assert.equal(startedCheckpoint.phase, "started",
+    "The original process's abandoned checkpoint remains an immutable interruption record.");
+  assert.ok(abandonedExecution instanceof Promise);
+});
