@@ -8670,8 +8670,9 @@ export function EntityCoreChat() {
             }
             const priorScout = directChildren.find((child) => childRoleFor(child) === "data-scout");
             const priorRisk = directChildren.find((child) => childRoleFor(child) === "risk-auditor");
-            if (agentId === "data-scout" && priorRisk) {
-              throw new Error("Commander cannot recover Data Scout after Risk Auditor has already started.");
+            if (agentId === "data-scout" && priorRisk
+              && matchingChildren[0]?.status !== "completed") {
+              throw new Error("Commander cannot recover an incomplete Data Scout child after Risk Auditor has already started.");
             }
             if (agentId === "risk-auditor" && (!priorScout || priorScout.status !== "completed")) {
               throw new Error("Risk Auditor child dispatch requires the exact completed Data Scout child.");
