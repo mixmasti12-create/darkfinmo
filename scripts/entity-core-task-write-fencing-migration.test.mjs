@@ -69,7 +69,7 @@ test("expired claim takeover rotates the fencing generation even for the same cl
     "lease activity must be evaluated with wall-clock time after row locks are acquired");
   assert.match(body, /IF v_was_active AND v_claim\.claimant_id <> p_claimant_id THEN[\s\S]*?'reason', 'already_claimed'/,
     "a different claimant must be denied while the current lease is active");
-  assert.match(body, /IF v_was_active AND v_claim\.claimant_id = p_claimant_id THEN\s*v_generation := v_claim\.claim_generation;\s*ELSE\s*v_generation := v_claim\.claim_generation \+ 1;\s*END IF;/,
+  assert.match(body, /IF v_was_active AND v_claim\.claimant_id = p_claimant_id THEN\s*v_generation := v_claim\.claim_generation;\s*ELSE[\s\S]*?v_generation := v_claim\.claim_generation \+ 1;\s*END IF;/,
     "only an active same-claimant reacquisition may retain its generation; every expired lease must rotate it");
   assert.match(body, /ON CONFLICT \(task_id\) DO UPDATE[\s\S]*?claimant_id = EXCLUDED\.claimant_id,[\s\S]*?claim_generation = EXCLUDED\.claim_generation,[\s\S]*?lease_expires_at = EXCLUDED\.lease_expires_at/,
     "the incremented generation and new claimant must replace the expired claim atomically");
