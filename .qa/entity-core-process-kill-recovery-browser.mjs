@@ -238,60 +238,70 @@ if (isRiskPrepareMode) {
       item.agentId === "risk-auditor"
       && item.stepId === "audit-finance-evidence"
       && item.phase === "started") ?? null;
+    const activeRiskInvocation = task?.invocations?.find((item) =>
+      item.agentId === "risk-auditor"
+      && item.taskId === activeRisk?.taskId
+      && item.executionRunId === activeRisk?.executionRunId
+      && item.stepId === "audit-finance-evidence") ?? null;
     console.log("RISK_AUDIT_DIGEST_DIAGNOSTIC " + JSON.stringify({
       ...diagnostic,
       activeRiskTaskId: activeRisk?.taskId ?? null,
       activeRiskRunId: activeRisk?.executionRunId ?? null,
       activeRiskPhase: activeRisk?.phase ?? null,
+      activeRiskInvocationStatus: activeRiskInvocation?.status ?? null,
+      activeRiskInvocationId: activeRiskInvocation?.invocationId ?? null,
+      sourceReviewCount: (task?.verifications ?? []).filter((item) =>
+        item.taskId === activeRisk?.taskId
+        && item.executionRunId === activeRisk?.executionRunId
+        && item.reviewScope === "source-provenance").length,
       parentStatus: task?.parentStatus ?? null,
       riskTaskStatus: task?.riskTaskStatus ?? null,
     }));
   });
   await page.exposeFunction("__darkfinmoHoldActiveRiskAuditDigest", async () => {
-    const task = await readFinanceTask();
-    assert.ok(task, "The current Finance & News task tree must be readable at the Risk digest boundary.");
-    assert.equal(task.parentStatus, "running",
-      "Commander must still be waiting for the active Risk Auditor step.");
-    assert.equal(task.riskTaskStatus, "running",
-      "The Risk Auditor child task must still be active while the source audit runs.");
-    const checkpoint = task.agentCheckpoints.find((item) =>
-      item.agentId === "risk-auditor"
-      && item.taskId === task.riskTaskId
-      && item.traceId === task.riskTraceId
-      && item.stepId === "audit-finance-evidence"
-      && item.executionRunId === task.riskExecutionRunId
-      && item.phase === "started");
-    assert.ok(checkpoint, "The exact Risk Auditor started checkpoint must be durable at the held digest.");
-    const invocation = task.invocations.find((item) =>
-      item.agentId === "risk-auditor"
-      && item.taskId === task.riskTaskId
-      && item.traceId === task.riskTraceId
-      && item.stepId === "audit-finance-evidence"
-      && item.executionRunId === task.riskExecutionRunId);
-    assert.equal(invocation?.status, "started",
-      "The Risk Auditor tool invocation must be open while the review handler is suspended.");
-    assert.equal(task.verifications.some((item) =>
-      item.taskId === task.riskTaskId
-      && item.executionRunId === task.riskExecutionRunId
-      && item.reviewerAgentId === "risk-auditor"
-      && item.reviewedAgentId === "data-scout"
-      && item.reviewScope === "source-provenance"), false,
-    "No source-provenance verification may exist before the active Risk handler returns.");
-    assert.equal(task.checkpoints.some((item) =>
-      item.taskId === task.parentTaskId
-      && item.stageId === "finance-report-published"
-      && item.status === "completed"), false,
-    "Commander must not have a published-deliverable checkpoint while Risk is active.");
-    assert.equal(task.invocations.some((item) =>
-      item.taskId === task.parentTaskId
-      && item.executionRunId === task.parentExecutionRunId
-      && item.agentId === "commander"
-      && item.stepId === "publish-finance-report"
-      && item.status === "succeeded"), false,
-    "Commander must not have a successful publish invocation before the Risk receipt.");
-    process.send?.({
-      type: "risk-audit-ready",
-      payload: {
+    try {
+      const task = await readFinanceTask();
+      assert.ok(task, "The current Finance & News task tree must be readable at the Risk digest boundary.");
+      assert.equal(task.parentStatus, "running",
+        "Commander must still be waiting for the active Risk Auditor step.");
+      assert.equal(task.riskTaskStatus, "running",
+        "The Risk Auditor child task must still be active while the source audit runs.");
+      const checkpoint = task.agentCheckpoints.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === task.riskTaskId
+        && item.traceId === task.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === task.riskExecutionRunId
+        && item.phase === "started");
+      assert.ok(checkpoint, "The exact Risk Auditor started checkpoint must be durable at the held digest.");
+      const invocation = task.invocations.find((item) =>
+        item.agentId === "risk-auditor"
+        && item.taskId === task.riskTaskId
+        && item.traceId === task.riskTraceId
+        && item.stepId === "audit-finance-evidence"
+        && item.executionRunId === task.riskExecutionRunId);
+      assert.equal(invocation?.status, "started",
+        "The Risk Auditor tool invocation must be open while the review handler is suspended.");
+      assert.equal(task.verifications.some((item) =>
+        item.taskId === task.riskTaskId
+        && item.executionRunId === task.riskExecutionRunId
+        && item.reviewerAgentId === "risk-auditor"
+        && item.reviewedAgentId === "data-scout"
+        && item.reviewScope === "source-provenance"), false,
+      "No source-provenance verification may exist before the active Risk handler returns.");
+      assert.equal(task.checkpoints.some((item) =>
+        item.taskId === task.parentTaskId
+        && item.stageId === "finance-report-published"
+        && item.status === "completed"), false,
+      "Commander must not have a published-deliverable checkpoint while Risk is active.");
+      assert.equal(task.invocations.some((item) =>
+        item.taskId === task.parentTaskId
+        && item.executionRunId === task.parentExecutionRunId
+        && item.agentId === "commander"
+        && item.stepId === "publish-finance-report"
+        && item.status === "succeeded"), false,
+      "Commander must not have a successful publish invocation before the Risk receipt.");
+      const payload = {
         task,
         riskCheckpoint: { ...checkpoint },
         riskInvocation: { ...invocation },
@@ -311,8 +321,21 @@ if (isRiskPrepareMode) {
           && item.stepId === "publish-finance-report"
           && item.status === "succeeded").length,
         calls: { ...calls },
-      },
-    });
+      };
+      console.log("RISK_AUDIT_HOLD_READY " + JSON.stringify({
+        taskId: task.taskId,
+        riskTaskId: task.riskTaskId,
+        riskRunId: task.riskExecutionRunId,
+        checkpointPhase: checkpoint.phase,
+        invocationStatus: invocation.status,
+      }));
+      process.send?.({ type: "risk-audit-ready", payload });
+    } catch (error) {
+      const message = error instanceof Error ? error.stack || error.message : String(error);
+      console.error("RISK_AUDIT_HOLD_ERROR", message);
+      process.send?.({ type: "worker-error", error: message });
+      throw error;
+    }
     // Hold the browser-side async hash while the actual Finance & News Risk
     // handler is waiting for candidate validation. The parent OS process test
     // will SIGKILL Chromium and this worker before the digest can return.
