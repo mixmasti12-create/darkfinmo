@@ -1347,7 +1347,9 @@ test("public research bounds search requests and carries Data Scout synthesis in
   assert.ok(adapterStart >= 0 && adapterEnd > adapterStart);
   const adapter = chat.slice(adapterStart, adapterEnd);
   assert.match(adapter, /normalizeEntityCorePublicSearchQuery\(query\)/);
-  assert.match(adapter, /encodeURIComponent\(searchQuery\.query\)/);
+  assert.match(adapter, /method: "POST"/);
+  assert.match(adapter, /body: JSON\.stringify\(\{ query: searchQuery\.query \}\)/);
+  assert.doesNotMatch(adapter, /encodeURIComponent\(searchQuery\.query\)/);
   assert.match(adapter, /The public-search query was shortened to 220 characters/);
   assert.match(adapter, /full request was retained for synthesis/);
 
