@@ -36,9 +36,10 @@ try {
       })
     });
   });
-  await page.route("**/api/v1/intelligence/search?*", async (route) => {
-    const url = new URL(route.request().url());
-    const query = url.searchParams.get("q");
+  await page.route("**/api/v1/intelligence/search", async (route) => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    const query = typeof body?.query === "string" ? body.query : null;
     const instrumentSearch = query === "AAPL";
     const instrument = instrumentSearch ? {
       instrumentId: "apple-inc",
@@ -419,9 +420,9 @@ try {
   await page.getByText("Autonomy paused. Existing memory is retained.", { exact: true }).waitFor();
 
 
-  await page.route("**/api/v1/research/scholarly**", async (route) => {
-    const url = new URL(route.request().url());
-    assert.equal(url.searchParams.get("q"), "time-series forecasting under concept drift");
+  await page.route("**/api/v1/research/scholarly", async (route) => {
+    const body = route.request().postDataJSON();
+    assert.equal(body.query, "time-series forecasting under concept drift");
     await route.fulfill({
       status: 200,
       contentType: "application/json",
