@@ -6,6 +6,7 @@ import {
   inspectEntityCoreExternalResearchQuery,
 } from "../src/entity-core-external-query-safety.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "../src/entity-core-public-search-query.mjs";
+import { createFreeWebSearchService } from "../web-search.mjs";
 
 test("ordinary public research terms remain eligible for external search", () => {
   for (const query of [
@@ -110,4 +111,45 @@ test("all Entity Core research request helpers apply the privacy preflight befor
     < stock.indexOf("fetch("), "Stock/issuer research must reject private data before its request.");
   assert.ok(worldBank.indexOf("assertEntityCoreExternalResearchQuerySafe(query)")
     < worldBank.indexOf("fetch("), "World Bank research must reject private data before its request.");
+});
+
+
+test("server-side search blocks private data before any registered adapter runs", async () => {
+  let upstreamCalls = 0;
+  const service = createFreeWebSearchService({
+    sourceAdapters: [],
+    fetchImpl: async () => {
+      upstreamCalls += 1;
+      throw new Error("The test adapter must not be reached.");
+    },
+  });
+  await assert.rejects(
+    service.search("Find this private address owner.private@example.com"),
+    (error) => error.code === "external_research_query_privacy_blocked" && error.statusCode === 400,
+  );
+  assert.equal(upstreamCalls, 0);
+});
+
+test("server API query entry points apply the same privacy guard before provider calls", async () => {
+  const server = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
+  const webSearch = await readFile(new URL("../web-search.mjs", import.meta.url), "utf8");
+  const routeChecks = [
+    ["stock-intelligence", "stockIntelligence.research(query"],
+    ["world-bank", "worldBankData.research(query)"],
+    ["general-search", "webSearch.search(query"],
+    ["social-search", "socialResearch.search(query"],
+    ["scholarly-search", "scholarlyResearch.search(query"],
+  ];
+  for (const [name, call] of routeChecks) {
+    const callIndex = server.indexOf(call);
+    assert.ok(callIndex >= 0, name + " provider call must remain discoverable.");
+    const routeStart = server.lastIndexOf("if (req.method === 'GET'", callIndex);
+    const routeBlock = server.slice(routeStart, callIndex + call.length);
+    assert.ok(routeBlock.includes("assertEntityCoreExternalResearchQuerySafe(query)"),
+      name + " route must reject private query data.");
+    assert.ok(routeBlock.indexOf("assertEntityCoreExternalResearchQuerySafe(query)") < routeBlock.indexOf(call),
+      name + " route must guard before invoking its provider.");
+  }
+  assert.match(webSearch, /assertEntityCoreExternalResearchQuerySafe\(query\)/,
+    "The web-search service must defend callers that do not enter through an HTTP route.");
 });
