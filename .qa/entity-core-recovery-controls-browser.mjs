@@ -109,9 +109,11 @@ try {
   await mergePreview.waitFor();
   const previewText = await mergePreview.innerText();
   assert.match(previewText, /1 tasks/);
-  assert.match(previewText, /1 existing identity matches/);
-  assert.match(previewText, /1 same-ID content conflicts/);
+  assert.match(previewText, /4 existing identity matches/);
+  assert.match(previewText, /3 same-ID content conflicts/);
   assert.match(previewText, /tasks 1/);
+  assert.match(previewText, /traceEvents 3/);
+  assert.match(previewText, /traceEvents 2/);
   assert.match(previewText, /Existing destination records win/);
   assert.match(previewText, /Read-only preview under the profile lock/);
   await page.getByRole("button", { name: "Restore reviewed merge", exact: true }).waitFor();
