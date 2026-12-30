@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { build as viteBuild } from "vite";
+import react from "@vitejs/plugin-react";
 import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
@@ -31,7 +32,7 @@ async function buildBrowserBundle(input) {
     configFile: false,
     logLevel: "error",
     root: process.cwd(),
-    plugins: [authFixturePlugin],
+    plugins: [react(), authFixturePlugin],
     build: {
       write: false,
       minify: false,
