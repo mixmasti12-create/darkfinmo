@@ -6,6 +6,7 @@ import {
   decryptEntityCoreRecoverySnapshot,
   encryptEntityCoreRecoverySnapshot,
   mergeEntityCoreRecoverySnapshot,
+  summarizeEntityCoreRecoveryMerge,
   summarizeEntityCoreRecoverySnapshot,
   validateEntityCoreRecoverySnapshot,
 } from "../src/entity-core-recovery.mjs";
@@ -338,6 +339,78 @@ test("restore merges without overwriting existing owner or other-account records
   assert.equal(merged.state.executionToolInvocations[0].endedAtUtc, NOW);
   assert.equal(merged.counts.interruptedTasks, 1);
   assert.equal(merged.counts.preservedExistingTaskCount, 0);
+});
+
+test("recovery merge preview reports identity overlaps and content conflicts without mutating either input", () => {
+  const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
+  snapshot.state.tasks.push(task("task-owned-new", OWNER, "completed", []));
+  const importedTask = snapshot.state.tasks.find((item) => item.taskId === "task-owned-a");
+  const importedMemory = snapshot.state.memories.find((item) => item.id === "evidence-a");
+  const importedPrivate = snapshot.state.agentMemories["data-scout"][0];
+  const importedCheckpoint = snapshot.state.agentCheckpoints[0];
+  const importedWorkspace = snapshot.state.agentWorkspaces[0];
+  const importedTool = snapshot.state.executionToolInvocations[0];
+  const current = {
+    ...fixtureState(),
+    tasks: [{ ...importedTask, summary: "Destination copy must win." }],
+    taskTrace: [{ ...snapshot.state.taskTrace[0], occurredAt: "2026-12-11T10:00:00.000Z" }],
+    memories: [{ ...importedMemory, content: "Destination evidence copy must win." }],
+    agentMemories: {
+      "data-scout": [{ ...importedPrivate, content: "Destination private memory must win." }],
+    },
+    agentCheckpoints: [{ ...importedCheckpoint, state: { destination: true } }],
+    agentWorkspaces: [{
+      ...importedWorkspace,
+      artifacts: [{ ...importedWorkspace.artifacts[0], content: "Destination artifact must win." }],
+    }],
+    executionToolInvocations: [{ ...importedTool, status: "succeeded", endedAtUtc: NOW }],
+  };
+  const currentBefore = structuredClone(current);
+  const snapshotBefore = structuredClone(snapshot);
+
+  const preview = summarizeEntityCoreRecoveryMerge(current, snapshot, NOW);
+
+  assert.equal(preview.counts.importedTasks, 1);
+  assert.equal(preview.identityMatches.tasks, 1);
+  assert.equal(preview.contentConflicts.tasks, 1);
+  assert.equal(preview.identityMatches.traceEvents, 1);
+  assert.equal(preview.contentConflicts.traceEvents, 1);
+  assert.equal(preview.identityMatches.evidenceMemories, 1);
+  assert.equal(preview.contentConflicts.evidenceMemories, 1);
+  assert.equal(preview.identityMatches.privateMemories, 1);
+  assert.equal(preview.contentConflicts.privateMemories, 1);
+  assert.equal(preview.identityMatches.checkpoints, 1);
+  assert.equal(preview.contentConflicts.checkpoints, 1);
+  assert.equal(preview.identityMatches.workspaces, 1);
+  assert.equal(preview.contentConflicts.workspaces, 0);
+  assert.equal(preview.identityMatches.workspaceArtifacts, 1);
+  assert.equal(preview.contentConflicts.workspaceArtifacts, 1);
+  assert.equal(preview.identityMatches.toolInvocations, 1);
+  assert.equal(preview.contentConflicts.toolInvocations, 1);
+  assert.ok(preview.totalIdentityMatches >= 7);
+  assert.ok(preview.totalContentConflicts >= 6);
+  assert.deepEqual(current, currentBefore, "Preview must never mutate destination data.");
+  assert.deepEqual(snapshot, snapshotBefore, "Preview must never mutate encrypted-backup contents.");
+});
+
+test("recovery merge preview reports capacity skips using the same merge rules as restore", () => {
+  const snapshot = createEntityCoreRecoverySnapshot(fixtureState(), OWNER, NOW);
+  const existingPrivate = Array.from({ length: 80 }, (_, index) => ({
+    ...sourceMemory("local-private-" + index),
+    evidenceRefs: [],
+    accountId: OWNER,
+  }));
+  const current = {
+    ...fixtureState(),
+    tasks: [],
+    agentMemories: { "data-scout": existingPrivate },
+  };
+  const preview = summarizeEntityCoreRecoveryMerge(current, snapshot, NOW);
+  assert.equal(preview.counts.importedTasks, 1);
+  assert.equal(preview.counts.skippedPrivateMemoriesForCapacity, 1);
+  assert.equal(preview.counts.importedPrivateMemories, 0);
+  assert.equal(preview.totalIdentityMatches, 0);
+  assert.equal(preview.totalContentConflicts, 0);
 });
 
 test("backup validation rejects cross-account task injection and malformed owner identifiers", () => {
