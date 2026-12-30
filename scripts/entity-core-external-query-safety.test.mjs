@@ -50,6 +50,35 @@ test("email addresses and likely personal contact details are blocked without ec
   }
 });
 
+
+test("blocks first-person health status, income and direct contact phrasing", () => {
+  for (const query of [
+    "I'm pregnant and need current medical guidance",
+    "I am a diabetic and want treatment information",
+    "I am HIV-positive and need current care options",
+    "My income is ₹12,00,000 per year; compare my household finances",
+    "Review my net worth and monthly expenses",
+    "Phone number: +91 9876543210",
+    "I live at 12 Example Street, Mysuru",
+  ]) {
+    const inspection = inspectEntityCoreExternalResearchQuery(query);
+    assert.equal(inspection.allowed, false, query);
+    assert.throws(
+      () => assertEntityCoreExternalResearchQuerySafe(query),
+      (error) => error.code === "external_research_query_privacy_blocked"
+        && !error.message.includes(query),
+    );
+  }
+
+  for (const query of [
+    "Research pregnancy rates in India",
+    "How do phone number portability rules work?",
+    "Explain public net-worth disclosure requirements",
+  ]) {
+    assert.equal(inspectEntityCoreExternalResearchQuery(query).allowed, true, query);
+  }
+});
+
 test("authentication secrets and private-key material are blocked", () => {
   for (const query of [
     "Research this config: password=hunter2",
