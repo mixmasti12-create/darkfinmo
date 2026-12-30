@@ -1216,6 +1216,40 @@ test("does not parse challenge-page headings as SearXNG search evidence", async 
     "a CAPTCHA/access challenge must not trigger a response-format retry");
 });
 
+test("keeps legitimate SearXNG results that mention Cloudflare and CAPTCHA", async () => {
+  let jsonRequests = 0;
+  const resultHtml = '<html><head><title>Public search results</title></head><body>'
+    + '<h2><a href="https://docs.example.test/cloudflare-dns">Cloudflare DNS configuration guide</a></h2>'
+    + '<p class="content">Review CAPTCHA settings when configuring the Cloudflare security dashboard.</p>'
+    + '</body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonRequests += 1;
+        return textResponse(resultHtml);
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      if (url.hostname === "news.google.com") {
+        return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("Cloudflare DNS CAPTCHA configuration");
+
+  assert.equal(result.resultCount, 1,
+    "ordinary search-result content about Cloudflare and CAPTCHA must not be classified as an access challenge");
+  assert.equal(result.results[0].title, "Cloudflare DNS configuration guide");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(jsonRequests, 0,
+    "a healthy HTML result page must not trigger the JSON fallback");
+});
+
 test("retries an unparseable SearXNG HTML page through that same instance's enabled JSON API", async () => {
   const requests = [];
   const unrecognizedHtml = '<html><head><title>Updated search theme</title></head>'
