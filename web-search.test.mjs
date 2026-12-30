@@ -1475,7 +1475,7 @@ test("classifies an empty SearXNG JSON array as no-results but unsafe-only rows 
     "malformed or unsafe-only results must not be reported as a legitimate empty search");
   assert.equal(unsafeOnly.searchSources[1].status, "no_results");
   assert.equal(unsafeOnly.newsOnlyFallback, true);
-  assert.match(unsafeOnly.warning, /No usable general web pages or news-only Google News RSS stories were returned/i);
+  assert.match(unsafeOnly.warning, /No general-web or news-only RSS story passed the relevance and publication-date checks/i);
 });
 
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
