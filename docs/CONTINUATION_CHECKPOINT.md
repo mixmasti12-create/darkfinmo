@@ -1000,3 +1000,73 @@ PRs #856 (external-query privacy and POST transport), #859 (news-only fallback) 
 - No PR was merged; no production deployment, database migration, provider credential, billing, worker, schedule or permission setting changed.
 
 **Current production search, real network/provider quality and user-visible same-turn chat delivery remain unverified.** Code/CI validation is not production acceptance.
+
+
+---
+
+## Continuation audit — 30 December 2026 (search parser false-positive follow-up)
+
+This entry is newer than the preceding continuation delta and supersedes its PR #869 and #870 exact-head references. It also refreshes the current PR inventory and production-search evidence. Earlier entries remain chronological history.
+
+### Live release baseline
+
+- GitHub `main` remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) remains live on that exact SHA at deployment `dep-dcp8meh5efls73fre8eg`; its build and deploy completed successfully.
+- The fresh branch read still reports `main` unprotected, required-check enforcement `off`, and no required contexts. The repository rulesets endpoint returns an empty array. Issue #844 remains the release gate. The connected GitHub integration has no administrative action to change branch protection or rulesets.
+- Since the current Render deployment, the queried service-event range returned the successful build/deploy events and no `server_failed` or `server_restarted` event. This is not an end-to-end uptime probe.
+- The production app-log query for `public_search_request` and request-log query for `/api/v1/research/search` returned no records between 28 December 2026 16:17 UTC and 30 December 2026 10:45 UTC. Direct requests to the public search endpoint and its status route could not be resolved from this execution environment (DNS failure). These observations do **not** prove zero user traffic, and do not prove the search service is either healthy or broken. Production general-web retrieval remains unverified.
+
+### Current PR inventory
+
+The latest open-PR inventory contains **17 PRs: 15 code PRs and two documentation PRs**. The exact-head checks and current branch SHA must be read independently; PR-body validation sections can lag behind late commits. In particular, the current #869 and #870 entries below replace older SHAs recorded in the preceding delta.
+
+### General-web search parser recovery — PR #869
+
+PR #869 remains open against current main at exact head `70313b74f99c0fe3e9b775cc61e1802915376d66`. This head includes the final false-positive correction:
+
+- The existing configured SearXNG HTML request remains first; healthy parsed HTML returns without another request.
+- Explicit no-results HTML remains `no_results`; a detected access challenge remains unavailable and does not trigger a format change.
+- Only an otherwise successful but unparseable HTML page receives one `format=json` retry against the **same registered SearXNG origin**, using the same query, time range, cancellation signal and source deadline. JSON content type and the existing 1 MB response bound are required; only safe HTTP(S) result links are accepted.
+- The challenge detector previously treated any occurrence of the words “Cloudflare” or “CAPTCHA” as an access challenge. The current head now requires challenge-specific markup or challenge phrases; a regression ensures legitimate Cloudflare DNS/CAPTCHA search-result content still passes through the ordinary HTML parser. Existing challenge-page tests continue to check that challenge destinations cannot become evidence and that no JSON retry is attempted.
+- SearXNG's timezone-qualified `pubdate` format is normalized without inventing dates. Empty JSON result arrays are distinguished from non-empty arrays containing only unsafe/malformed rows.
+
+Exact current-head validation status at this audit:
+- Push DarkFinMo CI [52733848075](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52733848075) — in progress.
+- PR DarkFinMo CI [52733855576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52733855576) — in progress.
+- CircleCI `ci/circleci: verify` — passed on the exact head.
+- The earlier exact-head comments and GitHub Actions results for `02a0436`, `a4d2220` and earlier commits do not validate this newly amended head. Add a fresh scoped self-review only after the new CI completes.
+
+This remains a narrow parser recovery. It does not prove any configured public SearXNG instance enables JSON, does not qualify Render-network reachability, and does not restore general-web production acceptance. No provider, credential, environment variable, user query, database, worker or deployment setting was changed.
+
+### External-query privacy and POST transport — PR #856
+
+PR #856 remains open at exact head `43c8d53ca1d801750d614e0748e23ce3d914a4df`, based on current main. Exact current-head evidence:
+- Push DarkFinMo CI [52522728397](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522728397) — passed.
+- PR DarkFinMo CI [52522737226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737226) — passed.
+- Data Studio/ML/Forecast browser smoke [52522737176](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737176), PostgreSQL scheduler conformance [52522737319](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737319), Android Companion [52522737292](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737292), real-source/Evolution [52522737327](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737327), signed-in owner review [52522737244](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737244), and scheduler sandbox [52522737113](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737113) — passed.
+- CircleCI `ci/circleci: verify` — passed on the same SHA.
+
+The PR moves inspected in-app query-bearing research requests into same-origin JSON POST bodies and screens likely private or authentication data before third-party provider dispatch. It also screens the separate Social Research hashtag field at the HTTP boundary and service layer. This is heuristic data-loss prevention, not complete PII detection, consent/lawful-basis enforcement, or privacy certification. Legacy GET compatibility remains and downstream proxy/APM body logging has not been exhaustively audited. Issues #842 and #843 remain provider/legal gates.
+
+### Repeat-import recovery acceptance — PR #870
+
+PR #870 remains open and mergeable at exact head `abfaf39fcdf84d5f9632e610f41747b01251cfb3`. Its PR description was reconciled to this actual head after identifying a stale SHA. The change is test-only and checks that importing the same encrypted account backup twice leaves the merged state unchanged, adds no duplicate ledger records, preserves unique identities, and does not revive a task that was running in the source browser.
+
+Exact current-head evidence:
+- Push DarkFinMo CI [52594864834](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594864834) — passed.
+- PR DarkFinMo CI [52594873405](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594873405) — passed.
+- PR browser/data-workspace checks [52594873654](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594873654) — passed.
+- CircleCI `ci/circleci: verify` — passed on the same SHA.
+- Scoped self-review COMMENT `6559020839` is anchored to this exact head; it is not an independent approval.
+
+This closes a test gap in repeat-import idempotency only. It is not physical cross-device acceptance or production persistence certification; issue #555 remains open.
+
+### Integration order and release boundary
+
+- Keep PR #856 as the first search-path integration candidate because its privacy preflight and POST transport changes overlap `web-search.mjs` and related research surfaces.
+- Rebase/reconcile #859 and #869 after #856 is integrated; do not treat their shared search module/test changes as independent branches. Run full exact-head CI, browser acceptance and CircleCI on the reconciled result.
+- Keep #870 separate as test-only recovery acceptance; revalidate it after any future main change that affects recovery code or its test dependencies.
+- No PR was merged and no production deployment was triggered during this continuation. Main protection remains disabled, so the merge gate is not satisfied. No database migration, provider credential, billing setting, worker, scheduler, recurring job or autonomy permission was changed.
+- P0 acceptance remains open: live public-source reachability and result quality, originating-chat same-turn delivery on the deployed service, durable result/source evidence, and independently verified user-facing production behavior must be demonstrated before claiming search restoration.
+
+**No production deployment, merge, migration, provider enablement, credential change, worker/schedule activation or autonomy-level increase was performed during this audit.**
