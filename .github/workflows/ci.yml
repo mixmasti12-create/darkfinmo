@@ -60,6 +60,7 @@ jobs:
           node --check .qa/coordination-bus-idempotency-browser.mjs
           node --check .qa/entity-core-execution-lock-browser.mjs
           node --check .qa/entity-core-cross-tab-recovery-browser.mjs
+          node --check .qa/entity-core-recovery-controls-browser.mjs
           node --check .qa/browser-agent-quant-sensitivity-reload-browser.mjs
           node --check .qa/browser-agent-workspace-reload-browser.mjs
           node --check .qa/agent-os-six-role-browser.mjs
@@ -120,6 +121,7 @@ jobs:
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-process-kill-recovery-browser.mjs
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-execution-lock-browser.mjs
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-cross-tab-recovery-browser.mjs
+          DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-recovery-controls-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-indexeddb-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/browser-agent-os-cloud-snapshot-browser.mjs
