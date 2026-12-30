@@ -48,6 +48,18 @@ export function validateEntityCoreRecoverySnapshot(input: unknown, expectedAccou
 export function encryptEntityCoreRecoverySnapshot(input: EntityCoreRecoverySnapshot, passphrase: string, cryptoProvider?: Crypto): Promise<string>;
 export function decryptEntityCoreRecoverySnapshot(input: string | ArrayBuffer | Uint8Array, passphrase: string, expectedAccountId: string, cryptoProvider?: Crypto): Promise<EntityCoreRecoverySnapshot>;
 export function mergeEntityCoreRecoverySnapshot(currentState: unknown, snapshot: EntityCoreRecoverySnapshot, importedAt?: string): { state: Record<string, unknown>; counts: EntityCoreRecoveryCounts };
+export interface EntityCoreRecoveryMergeSummary {
+  counts: EntityCoreRecoveryCounts;
+  identityMatches: Readonly<Record<string, number>>;
+  contentConflicts: Readonly<Record<string, number>>;
+  totalIdentityMatches: number;
+  totalContentConflicts: number;
+}
+export function summarizeEntityCoreRecoveryMerge(
+  currentState: unknown,
+  snapshot: EntityCoreRecoverySnapshot,
+  importedAt?: string,
+): EntityCoreRecoveryMergeSummary;
 export function summarizeEntityCoreRecoverySnapshot(snapshot: EntityCoreRecoverySnapshot): {
   createdAt: string;
   taskCount: number;

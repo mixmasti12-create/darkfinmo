@@ -132,3 +132,29 @@
   .entity-core-recovery-grid { grid-template-columns: minmax(0, 1fr); }
   .entity-core-recovery-button { width: 100%; }
 }
+
+.entity-core-recovery-merge-preview {
+  display: grid;
+  gap: 6px;
+  margin-top: 5px;
+  padding: 9px;
+  border: 1px solid var(--line, #dedee8);
+  border-radius: 8px;
+  background: var(--panel2, var(--panel, #fff));
+  color: var(--muted, #707080);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.entity-core-recovery-merge-preview strong {
+  color: var(--text, inherit);
+  font-size: 11px;
+}
+.entity-core-recovery-merge-preview p {
+  margin: 0;
+  color: var(--muted, #707080);
+}
+.entity-core-recovery-merge-preview .entity-core-recovery-conflict {
+  color: var(--red, #b54747);
+  font-weight: 650;
+}

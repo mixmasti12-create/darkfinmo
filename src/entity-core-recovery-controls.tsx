@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
-import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
+import { loadEntityState, inspectEntityPersistence, previewEntityCoreAccountRecoveryMerge, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
 import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 import {
   createEntityCoreRecoverySnapshot,
@@ -8,6 +8,7 @@ import {
   encryptEntityCoreRecoverySnapshot,
   summarizeEntityCoreRecoverySnapshot,
   ENTITY_CORE_RECOVERY_LIMITS,
+  type EntityCoreRecoveryMergeSummary,
   type EntityCoreRecoverySnapshot,
 } from "./entity-core-recovery.mjs";
 import "./entity-core-recovery.css";
@@ -50,6 +51,7 @@ export function EntityCoreRecoveryControls() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preparedSnapshot, setPreparedSnapshot] = useState<EntityCoreRecoverySnapshot | null>(null);
   const [preview, setPreview] = useState<ReturnType<typeof summarizeEntityCoreRecoverySnapshot> | null>(null);
+  const [mergePreview, setMergePreview] = useState<EntityCoreRecoveryMergeSummary | null>(null);
   const [busy, setBusy] = useState<"export" | "inspect" | "restore" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -134,6 +136,7 @@ export function EntityCoreRecoveryControls() {
     setBusy("inspect");
     setPreparedSnapshot(null);
     setPreview(null);
+    setMergePreview(null);
     try {
       const accountId = await getSignedInAccountId();
       const snapshot = await decryptEntityCoreRecoverySnapshot(
@@ -143,10 +146,20 @@ export function EntityCoreRecoveryControls() {
       if (activeAccountId !== accountId) {
         throw new Error("The signed-in account changed while the backup was being inspected. Inspect it again after signing in to the owning account.");
       }
+      const destination = await previewEntityCoreAccountRecoveryMerge(snapshot, {
+        getCurrentAccountId: async () => {
+          try { return await getSignedInAccountId(); } catch { return null; }
+        },
+      });
+      const verifiedAccountId = await getSignedInAccountId();
+      if (verifiedAccountId !== accountId) {
+        throw new Error("The signed-in account changed while the destination merge was being inspected. Inspect it again after signing in to the owning account.");
+      }
       const summary = summarizeEntityCoreRecoverySnapshot(snapshot);
       setPreparedSnapshot(snapshot);
       setPreview(summary);
-      setNotice("Backup decrypted and validated for the currently signed-in account. No data has been changed.");
+      setMergePreview(destination.preview);
+      setNotice(destination.message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The backup could not be inspected.");
     } finally {
@@ -187,6 +200,7 @@ export function EntityCoreRecoveryControls() {
       );
       setPreparedSnapshot(null);
       setPreview(null);
+      setMergePreview(null);
       setSelectedFile(null);
       setBackupPassphrase("");
       setRestorePassphrase("");
@@ -256,6 +270,7 @@ export function EntityCoreRecoveryControls() {
               setSelectedFile(event.target.files?.[0] ?? null);
               setPreparedSnapshot(null);
               setPreview(null);
+              setMergePreview(null);
               resetMessages();
             }}
           />
@@ -265,7 +280,7 @@ export function EntityCoreRecoveryControls() {
             type="password"
             autoComplete="current-password"
             value={restorePassphrase}
-            onChange={(event) => { setRestorePassphrase(event.target.value); setPreparedSnapshot(null); setPreview(null); resetMessages(); }}
+            onChange={(event) => { setRestorePassphrase(event.target.value); setPreparedSnapshot(null); setPreview(null); setMergePreview(null); resetMessages(); }}
             minLength={12}
             maxLength={256}
             placeholder="Backup passphrase"
@@ -282,9 +297,39 @@ export function EntityCoreRecoveryControls() {
               <span>{displayCount(preview.checkpointCount)} checkpoints · {displayCount(preview.workspaceCount)} workspaces</span>
               <span>{displayCount(preview.toolInvocationCount)} tool receipts · {displayCount(preview.riskVerificationCount)} task Risk verifications</span>
               <span>{displayCount(preview.modelInvocationCount)} model invocations · {displayCount(preview.taskBenchmarkReceiptCount)} Quant receipts</span>
+              {mergePreview ? (
+                <div className="entity-core-recovery-merge-preview" aria-label="Destination merge preview">
+                  <strong>Destination merge estimate</strong>
+                  <span>{displayCount(mergePreview.counts.importedTasks)} tasks · {displayCount(mergePreview.counts.importedEvidenceMemories)} evidence memories · {displayCount(mergePreview.counts.importedPrivateMemories)} private memories to add</span>
+                  <span>{displayCount(mergePreview.counts.importedCheckpoints)} checkpoints · {displayCount(mergePreview.counts.importedWorkspaceArtifacts)} workspace artifacts · {displayCount(mergePreview.counts.importedToolInvocations)} tool receipts to add</span>
+                  <span>{displayCount(mergePreview.counts.importedModelInvocations)} model invocations · {displayCount(mergePreview.counts.importedTaskBenchmarkReceipts)} Quant receipts to add</span>
+                  <span>{displayCount(mergePreview.totalIdentityMatches)} existing identity matches · {displayCount(mergePreview.totalContentConflicts)} same-ID content conflicts</span>
+                  {mergePreview.totalIdentityMatches ? (
+                    <p>Existing matches by record type: {Object.entries(mergePreview.identityMatches).filter(([, count]) => count > 0).map(([name, count]) => name + " " + displayCount(count)).join(" · ")}.</p>
+                  ) : null}
+                  {mergePreview.totalContentConflicts ? (
+                    <p className="entity-core-recovery-conflict" role="alert">
+                      Conflicts by record type: {Object.entries(mergePreview.contentConflicts).filter(([, count]) => count > 0).map(([name, count]) => name + " " + displayCount(count)).join(" · ")}.
+                      Existing destination records win; imported copies with the same identity will not overwrite them.
+                    </p>
+                  ) : (
+                    <p>No differing records share an existing identity. Local records remain unchanged.</p>
+                  )}
+                  {(() => {
+                    const skipped = mergePreview.counts.skippedPrivateMemoriesForCapacity
+                      + mergePreview.counts.skippedCheckpointsForCapacity
+                      + mergePreview.counts.skippedWorkspacesForCapacity
+                      + mergePreview.counts.skippedWorkspaceArtifactsForCapacity
+                      + mergePreview.counts.skippedModelInvocationsForCapacity
+                      + mergePreview.counts.skippedTaskBenchmarkReceiptsForCapacity;
+                    return <p>{displayCount(skipped)} records are projected to be skipped because destination stores are at capacity. Restore recalculates this under its write lock.</p>;
+                  })()}
+                  <p>Read-only preview under the profile lock. The final merge is recalculated at restore; intervening local activity may change these estimates.</p>
+                </div>
+              ) : null}
               <button type="button" className="btn entity-core-recovery-button"
-                onClick={() => void restoreBackup()} disabled={busy !== null}>
-                {busy === "restore" ? "Restoring…" : "Restore into this browser"}
+                onClick={() => void restoreBackup()} disabled={busy !== null || !mergePreview}>
+                {busy === "restore" ? "Restoring…" : "Restore reviewed merge"}
               </button>
             </div>
           ) : null}
