@@ -1100,3 +1100,43 @@ The earlier attempts are intentionally retained in the PR's history. They expose
 - No PR merged and no production deployment occurred. No external provider was enabled, no key/account/billing/secret changed, and no DB/worker/scheduler/permission state changed.
 
 Next integration dependency remains: review and merge #856 privacy/POST transport only after #844 protection is enforced; then reconcile the shared `web-search.mjs` changes from #859 and #869 together and rerun exact-head GitHub Actions, browser regression and CircleCI. Preserve #842/#843 provider/legal controls; Tavily is a documented candidate only, not enabled or approved. #870 remains a separate test-only repeat-import acceptance PR; it does not close physical cross-device recovery issue #555.
+
+
+---
+
+## Additional recovery, evidence and model review — 30 December 2026
+
+This update records a further exact-head review pass after the search parser and checkpoint validation. It does not change the 17-open-PR inventory or release boundary.
+
+### Source-bound evidence identity — PR #866
+
+Current head `944693ba04bd72866915b5f1acd5a9d4773af2b3`; exact-head push [52572549561](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572549561), PR [52572564011](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572564011), Data Studio/ML/Forecast browser [52572563872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572563872), and CircleCI all passed. Scoped self-review COMMENT `6559267301`.
+
+The helper binds task/purpose scope to a canonical HTTPS source URL, ignores fragments but preserves query identity, and hashes the identity with SHA-256. All reviewed Browser Agent OS public-evidence write paths use source-based keys rather than result indices. The evidence ledger verifies the source URL before returning an existing idempotent record and rejects reuse against a different publisher URL. Result-order reversal tests assert that fact IDs remain bound to their own URLs. This is not a system-wide exactly-once guarantee; opaque query-string variants can remain distinct.
+
+### Immutable model diagnostic revision — PR #868
+
+Current head `a8be393a47e2a7442604df06bb19a7705e21473c`; exact-head push [52589411744](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589411744), PR [52589423191](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589423191), Real-source/Evolution [52589422647](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589422647), Data Studio/ML/Forecast browser [52589422879](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589422879), and CircleCI all passed. Scoped self-review COMMENT `6559267583`.
+
+Diagnostics now probe the same immutable model revision used by the inference worker, not mutable `resolve/main`. Shard checks use a one-byte range and abort after headers. The manifest continues to declare model weights unverified, digest null and benchmark eligibility false; this does not certify loaded model weights or implement the later backend-first model-loading architecture.
+
+### IndexedDB conversation retention — PR #864
+
+Current head `9354fb545f75e8b092e55abf8476342785ff30f7`; exact-head push [52567559510](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567559510), PR [52567568178](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567568178), Data Studio/ML/Forecast browser [52567568089](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567568089), and CircleCI all passed. Scoped self-review COMMENT `6559267912`.
+
+The local chat history read, oldest-first pruning and new conversation put occur in one IndexedDB transaction. Updates do not consume an additional history slot; inserts remove only the excess rows. A failed put aborts the transaction and restores the pruned record. A browser acceptance exercises both success and rollback through the real new-chat action. The injected quota fault is deterministic test coverage, not physical-device storage qualification.
+
+### Completed checkpoint replay — PR #857
+
+Current head `727ce1d13b8f82b490c0578258dfd2e8df1f9266`; exact-head push [52518263469](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518263469), PR [52518271498](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271498), owner-review [52518271444](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271444), Real-source/Evolution [52518271582](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271582), Data Studio/browser [52518271474](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271474), and CircleCI all passed. A scoped exact-head self-review COMMENT is recorded as `6559274234`.
+
+The full-record adapter scopes checkpoints by agent/task/step/run/account and rejects trace mismatch. Completed replay requires explicit matching run identity, matching outer/embedded attempt, executor/agent identity, bounded persisted output and current memory/workspace permissions. It returns cached output without repeating the handler or memory/workspace side effects. Started/failed records continue through the handler path. This protects completed agent-step replay, not arbitrary external side effects.
+
+### Additional process-kill and same-run recovery coverage
+
+- PR #860 at `cd064031468845237d0e1c0432c53c713e7b4f63` has successful push CI [52529308761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529308761), [52529308874](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529308874), PR matrix [52529390014](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390014), [52529390091](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390091), [52529390019](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390019), [52529390043](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390043), and CircleCI. Its existing scoped review covers the real Node process-kill boundary while a Risk Auditor review is durably started.
+- PR #855 same-run Risk Auditor restart is test-only; its exact-head push/PR/CircleCI checks and existing scoped review passed. It complements #857's completed-output replay and #860's process-kill acceptance.
+
+### Release and production boundary unchanged
+
+Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`, unprotected with required-check enforcement off and no repository rulesets. Render remains live on that SHA at `dep-dcp8meh5efls73fre8eg`. All PRs remain open. No merge, deployment, schema migration, provider activation, credential/billing change, worker/schedule activation or autonomy permission change was made. Keep #844 open until required main protection is applied and freshly read back.
