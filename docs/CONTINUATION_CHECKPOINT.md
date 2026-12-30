@@ -1070,3 +1070,33 @@ This closes a test gap in repeat-import idempotency only. It is not physical cro
 - P0 acceptance remains open: live public-source reachability and result quality, originating-chat same-turn delivery on the deployed service, durable result/source evidence, and independently verified user-facing production behavior must be demonstrated before claiming search restoration.
 
 **No production deployment, merge, migration, provider enablement, credential change, worker/schedule activation or autonomy-level increase was performed during this audit.**
+
+
+---
+
+## Search parser finalization — 30 December 2026
+
+This update supersedes the earlier #869 intermediate-head/pending status in the preceding continuation audit. The current open-PR inventory was reread after CI completion: 17 open PRs (15 code and two documentation PRs).
+
+### PR #869 final exact head
+
+- Current branch head: `71e9f222306fa764d555f0259b8265f8db64d9dd`, based on main `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Scope remains two files: `web-search.mjs` and `web-search.test.mjs`.
+- Push DarkFinMo CI [52735757224](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52735757224) — passed.
+- PR DarkFinMo CI [52735764262](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52735764262) — passed typecheck, full tests/smoke checks, production build, built-server/API smoke, full browser regression, and isolated Agent OS Function package/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed on the same exact SHA.
+- Scoped exact-head COMMENT self-review: `6559182752`; this is not an independent approval.
+
+The parser still requests HTML first; explicit no-results and access challenges are not retried; only a successful unparseable HTML page gets one JSON retry against the same configured SearXNG origin. The final challenge detector uses provider-specific challenge markup or access-check phrases from page titles/prominent headings, avoiding ordinary Cloudflare/CAPTCHA documentation false positives. Tests cover both legitimate documentation and actual challenge/anomaly fixtures.
+
+The earlier attempts are intentionally retained in the PR's history. They exposed and corrected an overbroad phrase match, a malformed escaped heading-regex delimiter and a stale expected fixture title. The final SHA above is the only currently valid exact-head acceptance evidence. The JSON retry still depends on each SearXNG operator enabling JSON; it does not establish production provider availability or real-world source quality.
+
+### Current production and release boundary
+
+- Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- The latest Render production deploy remains `dep-dcp8meh5efls73fre8eg` live on that exact SHA.
+- Fresh branch read: `main.protected=false`, required status check enforcement `off`, contexts/checks empty; repository rulesets were previously read as an empty array. Issue #844 remains open.
+- Production search requests/logs were not observed in the inspected Render query window and the production research endpoint could not be DNS-resolved from this execution environment. This does not prove absence of user traffic or prove production search healthy/broken. General-web production retrieval remains unverified.
+- No PR merged and no production deployment occurred. No external provider was enabled, no key/account/billing/secret changed, and no DB/worker/scheduler/permission state changed.
+
+Next integration dependency remains: review and merge #856 privacy/POST transport only after #844 protection is enforced; then reconcile the shared `web-search.mjs` changes from #859 and #869 together and rerun exact-head GitHub Actions, browser regression and CircleCI. Preserve #842/#843 provider/legal controls; Tavily is a documented candidate only, not enabled or approved. #870 remains a separate test-only repeat-import acceptance PR; it does not close physical cross-device recovery issue #555.
