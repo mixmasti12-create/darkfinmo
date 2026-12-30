@@ -276,8 +276,13 @@ function parseSearxJsonResults(payload, base) {
   return results;
 }
 function isSearchAccessChallengeHtml(html) {
+  if (typeof html !== "string") return false;
   const text = cleanText(html, 12_000).toLowerCase();
-  return /(?:\bcaptcha\b|\bcloudflare\b|\bcf-challenge\b|\bcf-chl-|verify (?:that )?you are (?:a )?human|access check failed|anomaly-modal|unusual traffic|one more step)/i.test(text);
+  // Challenge indicators must describe an access-control page, not merely
+  // mention Cloudflare or CAPTCHA in an otherwise valid search result.
+  const challengeMarkup = /(?:\bcf-challenge\b|\bcf-chl-[\w-]+|\bcf-browser-verification\b|challenge-platform|anomaly-modal)/i.test(html);
+  const challengePhrase = /(?:\bchecking your browser\b|\bverify (?:that )?you are (?:a )?human\b|\baccess check failed\b|\bunusual traffic\b|\bone more step\b|\bcomplete (?:the )?(?:security )?challenge\b|\bcloudflare (?:security check|challenge|verification)\b|\bcaptcha (?:verification|challenge|required)\b|\b(?:complete|solve|enter) (?:the )?captcha\b)/i.test(text);
+  return challengeMarkup || challengePhrase;
 }
 
 async function queryInstanceJson(fetchImpl, base, query, timeRange = "", signal) {
