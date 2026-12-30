@@ -392,7 +392,9 @@ export async function previewEntityCoreAccountRecoveryMerge(
 
     await requireCurrentOwner();
     const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
-    await validateEntityCoreRecoveryTaskBenchmarkReceipts(validated.state.taskBenchmarkReceipts ?? []);
+    await validateEntityCoreRecoveryTaskBenchmarkReceipts(
+      (validated.state.taskBenchmarkReceipts ?? []) as unknown as EntityCoreTaskBenchmarkReceiptRecord[],
+    );
     if (!inspectEntityPersistence().supported) {
       throw new Error("IndexedDB is unavailable. A destination merge preview cannot be calculated reliably.");
     }
@@ -508,7 +510,9 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
 
     await requireCurrentOwner();
     const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
-    await validateEntityCoreRecoveryTaskBenchmarkReceipts(validated.state.taskBenchmarkReceipts ?? []);
+    await validateEntityCoreRecoveryTaskBenchmarkReceipts(
+      (validated.state.taskBenchmarkReceipts ?? []) as unknown as EntityCoreTaskBenchmarkReceiptRecord[],
+    );
     if (!inspectEntityPersistence().supported) {
       throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
     }
