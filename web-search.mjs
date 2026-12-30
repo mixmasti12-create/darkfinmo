@@ -278,15 +278,15 @@ function parseSearxJsonResults(payload, base) {
 function isSearchAccessChallengeHtml(html) {
   if (typeof html !== "string") return false;
   // Strong provider-specific challenge markup is sufficient on its own.
-  const challengeMarkup = /(?:\\bcf-challenge\\b|\\bcf-chl-[\\w-]+|\\bcf-browser-verification\\b|anomaly-modal)/i.test(html);
+  const challengeMarkup = /(?:\bcf-challenge\b|\bcf-chl-[\w-]+|\bcf-browser-verification\b|anomaly-modal)/i.test(html);
   if (challengeMarkup) return true;
 
   // Text can appear in legitimate snippets and documentation. Only use
   // access-check phrases from the document title or prominent headings.
-  const prominentText = [...html.matchAll(/<(?:title|h1|h2)\\b[^>]*>([\\s\\S]*?)<\\/(?:title|h1|h2)\\s*>/gi)]
+  const prominentText = [...html.matchAll(/<(?:title|h1|h2)\b[^>]*>([\s\S]*?)<\/(?:title|h1|h2)\s*>/gi)]
     .map((match) => cleanText(match[1], 2_000).toLowerCase())
     .join(" ");
-  return /(?:\\bchecking your browser\\b|\\bverify (?:that )?you are (?:a )?human\\b|\\baccess check failed\\b|\\bunusual traffic\\b|\\bone more step\\b|\\bcomplete (?:the )?(?:security )?challenge\\b|\\b(?:complete|solve|enter) (?:the )?captcha\\b)/i.test(prominentText);
+  return /(?:\bchecking your browser\b|\bverify (?:that )?you are (?:a )?human\b|\baccess check failed\b|\bunusual traffic\b|\bone more step\b|\bcomplete (?:the )?(?:security )?challenge\b|\b(?:complete|solve|enter) (?:the )?captcha\b)/i.test(prominentText);
 }
 
 async function queryInstanceJson(fetchImpl, base, query, timeRange = "", signal) {
