@@ -199,6 +199,10 @@ function normalizeTimeRange(raw) {
   }
   return raw;
 }
+function shouldAttemptNewsOnlyFallback(query, timeRange) {
+  if (timeRange) return true;
+  return /\b(?:news|headlines?|breaking(?: news)?|latest|recent|today|yesterday|press releases?|current events?)\b/i.test(query);
+}
 function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
   if (!timeRange) {
     return { results, outOfRangeCount: 0, unverifiedCount: 0 };
@@ -226,6 +230,113 @@ function filterResultsToRequestedTimeRange(results, timeRange, nowMs) {
 
   return { results: filtered, outOfRangeCount, unverifiedCount };
 }
+
+function normalizeSearxPublishedDate(value) {
+  if (typeof value !== "string") return normalizePublishedDate(value);
+  const candidate = value.trim();
+  // SearXNG MainResult.pubdate is documented as strftime("%Y-%m-%d %H:%M:%S%z"),
+  // for example "2026-12-29 10:30:00+0000". Convert only this exact,
+  // timezone-qualified shape into the strict ISO input accepted by the
+  // shared publication-date normalizer.
+  const searxPubdate = candidate.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})([+-]\d{4})$/);
+  if (searxPubdate) {
+    const iso = searxPubdate[1] + "T" + searxPubdate[2]
+      + searxPubdate[3].slice(0, 3) + ":" + searxPubdate[3].slice(3);
+    return normalizePublishedDate(iso);
+  }
+  return normalizePublishedDate(candidate);
+}
+
+function parseSearxJsonResults(payload, base) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)
+    || !Array.isArray(payload.results)) {
+    throw makeError("search_node_unavailable", "SearXNG JSON response did not contain a results array.");
+  }
+  const results = [];
+  const engine = new URL(base).hostname + " JSON results";
+  for (const raw of payload.results.slice(0, MAX_RESULTS)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const title = cleanText(raw.title, 240);
+    const url = safeHttpUrl(raw.url);
+    if (!title || !url) continue;
+    const snippet = cleanText(raw.content ?? raw.snippet ?? "", 900);
+    const publishedValue = typeof raw.publishedDate === "string" ? raw.publishedDate
+      : typeof raw.pubdate === "string" ? raw.pubdate
+        : typeof raw.published_date === "string" ? raw.published_date
+          : typeof raw.date === "string" ? raw.date : null;
+    results.push({
+      title,
+      url,
+      snippet,
+      engine,
+      ...normalizeSearxPublishedDate(publishedValue),
+    });
+  }
+  if (payload.results.length === 0) {
+    throw makeError("search_node_no_results", "SearXNG JSON API explicitly returned no results.");
+  }
+  if (!results.length) {
+    throw makeError("search_node_unavailable", "SearXNG JSON response contained no safe, usable result URLs.");
+  }
+  return results;
+}
+function isSearchAccessChallengeHtml(html) {
+  if (typeof html !== "string") return false;
+  // Strong provider-specific challenge markup is sufficient on its own.
+  const challengeMarkup = /(?:\bcf-challenge\b|\bcf-chl-[\w-]+|\bcf-browser-verification\b|anomaly-modal)/i.test(html);
+  if (challengeMarkup) return true;
+
+  // Text can appear in legitimate snippets and documentation. Only use
+  // access-check phrases from the document title or prominent headings.
+  const prominentText = [...html.matchAll(/<(?:title|h1|h2)\b[^>]*>([\s\S]*?)<\/(?:title|h1|h2)\s*>/gi)]
+    .map((match) => cleanText(match[1], 2_000).toLowerCase())
+    .join(" ");
+  return /(?:\bchecking your browser\b|\bverify (?:that )?you are (?:a )?human\b|\baccess check failed\b|\bunusual traffic\b|\bone more step\b|\bcomplete (?:the )?(?:security )?challenge\b|\b(?:complete|solve|enter) (?:the )?captcha\b)/i.test(prominentText);
+}
+
+async function queryInstanceJson(fetchImpl, base, query, timeRange = "", signal) {
+  const url = new URL("/search", base);
+  url.searchParams.set("q", query);
+  url.searchParams.set("language", "en-US");
+  url.searchParams.set("safesearch", "1");
+  url.searchParams.set("format", "json");
+  if (timeRange) url.searchParams.set("time_range", timeRange);
+  let response;
+  try {
+    response = await fetchWithSignal(fetchImpl, url.toString(), signal, {
+      accept: "application/json",
+      "user-agent": "DarkFinmoFreeMetasearch/1.0 (+https://darkfinmo-preview.onrender.com)",
+    });
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "SearXNG JSON search could not be reached.");
+  }
+  if (!response?.ok) {
+    throw makeError("search_node_unavailable", "SearXNG JSON search was unavailable or not enabled on this instance.");
+  }
+  const contentType = response.headers?.get?.("content-type") || "";
+  if (!/(?:application\/json|\+json)(?:\s*;|$)/i.test(contentType)) {
+    throw makeError("search_node_unavailable", "SearXNG JSON search returned an unsupported response format.");
+  }
+  let body = "";
+  try {
+    body = await readLimitedResponseText(
+      response,
+      MAX_UPSTREAM_RESPONSE_BYTES,
+      "SearXNG JSON search response exceeded the 1 MB collection limit.",
+    );
+  } catch (error) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
+    throw makeError("search_node_unavailable", "SearXNG JSON response body could not be read or exceeded the collection limit.");
+  }
+  let payload;
+  try { payload = JSON.parse(body); }
+  catch {
+    throw makeError("search_node_unavailable", "SearXNG JSON search returned malformed JSON.");
+  }
+  return parseSearxJsonResults(payload, base);
+}
+
 async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
   const htmlUrl = new URL("/search", base);
   htmlUrl.searchParams.set("q", query);
@@ -247,9 +358,35 @@ async function queryInstance(fetchImpl, base, query, timeRange = "", signal) {
     if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : error);
     throw makeError("search_node_unavailable", "The free HTML search response body could not be read or exceeded the 1 MB collection limit.");
   }
+  if (isSearchAccessChallengeHtml(html)) {
+    // Detect access challenges before HTML result extraction so a challenge
+    // page containing headings/links can never be misclassified as evidence.
+    throw makeError("search_node_unavailable", "SearXNG returned an access or human-verification challenge.");
+  }
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
-  if (!results.length) throw unparseableSearchHtmlError(html, "SearXNG");
-  return results;
+  if (results.length) return results;
+
+  const htmlError = unparseableSearchHtmlError(html, "SearXNG");
+  if (htmlError.code === "search_node_no_results") {
+    // Do not change response formats after an access/CAPTCHA challenge; that
+    // would risk turning a parser fallback into an attempt to bypass controls.
+    throw htmlError;
+  }
+
+  // A SearXNG instance may publish the normal HTML UI while its configured
+  // theme changes beyond this parser's supported selectors. Retry the same
+  // registered instance's documented JSON API once before declaring it
+  // unavailable. Do not retry explicit no-results pages or healthy HTML.
+  try {
+    return await queryInstanceJson(fetchImpl, base, query, timeRange, signal);
+  } catch (jsonError) {
+    if (signal?.aborted) throw (signal.reason instanceof Error ? signal.reason : jsonError);
+    if (jsonError?.code === "search_node_no_results") throw jsonError;
+    throw makeError(
+      "search_node_unavailable",
+      "SearXNG HTML results were unparseable and the JSON API was unavailable or not enabled on this instance.",
+    );
+  }
 }
 async function queryDuckDuckGoHtml(fetchImpl, query, timeRange = "", signal) {
   const url = new URL("/html/", "https://html.duckduckgo.com");
@@ -372,7 +509,7 @@ function createDefaultSourceAdapters(instances, fetchImpl, timeoutMs) {
       const hostname = new URL(base).hostname;
       return {
         id: "searxng-" + hostname.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
-        name: hostname + " (SearXNG HTML)",
+        name: hostname + " (SearXNG public search)",
         type: "public_metasearch_node",
         accessMode: "anonymous_public_http",
         requiresApiKey: false,
@@ -807,6 +944,72 @@ export function createFreeWebSearchService(options = {}) {
       }
     }
 
+    const preFallbackDateFilteredResults = filterResultsToRequestedTimeRange(
+      [...mergedByUrl.values()],
+      timeRange,
+      now(),
+    );
+    const hasRelevantPreFallbackResult = preFallbackDateFilteredResults.results.some((result) =>
+      meetsSearchRelevanceThreshold(measureSearchResultRelevance(query, result)));
+    let newsFallbackWarning = null;
+    if (mergedByUrl.size > 0
+      && !newsOnlyFallback
+      && !hasRelevantPreFallbackResult
+      && shouldAttemptNewsOnlyFallback(query, timeRange)) {
+      const fallbackAttemptAt = new Date(now()).toISOString();
+      try {
+        const rssAdapter = {
+          id: "google-news-rss",
+          name: "Google News RSS (news-only fallback)",
+          type: "public_rss_feed",
+          accessMode: "anonymous_public_http",
+          requiresApiKey: false,
+          run: ({ signal }) => queryGoogleNewsRss(fetchImpl, query, timeRange, signal),
+        };
+        const results = await runSourceAdapter(rssAdapter, attemptContext, timeoutMs);
+        const sourceName = "Google News RSS (news-only fallback)";
+        recordHealth("google-news-rss", results.length ? "ok" : "no_results", results.length, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: sourceName, type: "public_news_rss",
+          status: results.length ? "ok" : "no_results", resultCount: results.length,
+        });
+        let safeStoriesAdded = 0;
+        for (const raw of results) {
+          const safeUrl = safeHttpUrl(raw.url);
+          if (!safeUrl) continue;
+          const parsedUrl = new URL(safeUrl);
+          parsedUrl.hash = "";
+          const canonicalUrl = parsedUrl.toString();
+          if (!mergedByUrl.has(canonicalUrl)) {
+            mergedByUrl.set(canonicalUrl, {
+              ...raw, url: canonicalUrl,
+              searchProviderIds: ["google-news-rss"],
+              searchProviders: [sourceName],
+              searchProviderCount: 1,
+            });
+            safeStoriesAdded += 1;
+          }
+        }
+        if (safeStoriesAdded > 0) {
+          newsOnlyFallback = true;
+          provider = "Free public RSS search";
+        } else {
+          newsFallbackWarning = "Google News RSS returned no new safe story URLs for this news-oriented search.";
+        }
+      } catch (rssError) {
+        throwIfSearchAborted(requestSignal);
+        const noNewsResults = rssError?.code === "search_node_no_results";
+        recordHealth("google-news-rss", noNewsResults ? "no_results" : "unavailable", 0, fallbackAttemptAt);
+        searchSources.push({
+          id: "google-news-rss", name: "Google News RSS (news-only fallback)",
+          type: "public_news_rss", status: noNewsResults ? "no_results" : "unavailable", resultCount: 0,
+        });
+        newsFallbackWarning = noNewsResults
+          ? "Google News RSS returned no matching stories; low-relevance general-web leads remained withheld."
+          : "Google News RSS was unavailable during the news-only fallback; low-relevance general-web leads remained withheld.";
+      }
+    }
+
     throwIfSearchAborted(requestSignal);
     const dateFilteredResults = filterResultsToRequestedTimeRange(
       [...mergedByUrl.values()],
@@ -855,7 +1058,7 @@ export function createFreeWebSearchService(options = {}) {
         ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
         : dateFilteredResults.outOfRangeCount > 0
           ? "Google News RSS returned stories, but all dated stories fell outside the requested time range; none were passed to Entity Core."
-          : "No usable general web pages or news-only Google News RSS stories were returned. Try a more specific query or use a direct search engine."
+          : "No general-web or news-only RSS story passed the relevance and publication-date checks. Try a more specific query or use a direct search engine."
       : successfulSources.length < 2
         ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
         : "Results were aggregated from public search sources. Repeated URLs measure adapter coverage, not independent publisher corroboration; every claim remains unverified.";
@@ -876,7 +1079,7 @@ export function createFreeWebSearchService(options = {}) {
       unverifiedPublicationDateCount: dateFilteredResults.unverifiedCount,
       results: timestampedResults,
       apiKeyRequired: false,
-      warning: [relevanceWarning, dateRangeWarning, sourceWarning].filter(Boolean).join(" "),
+      warning: [relevanceWarning, dateRangeWarning, sourceWarning, newsFallbackWarning].filter(Boolean).join(" "),
       cache: { hit: false, ageSeconds: 0 },
     };
     throwIfSearchAborted(requestSignal);
