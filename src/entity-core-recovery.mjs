@@ -733,6 +733,135 @@ export async function decryptEntityCoreRecoverySnapshot(input, passphrase, expec
   return validateEntityCoreRecoverySnapshot(snapshot, accountId);
 }
 
+function stableRecoveryValue(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableRecoveryValue).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ":" + stableRecoveryValue(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+function recoveryIdentityMatches(existing, incoming, keyOf, valueOf = (item) => item) {
+  const byKey = new Map();
+  for (const item of Array.isArray(existing) ? existing : []) {
+    const key = keyOf(item);
+    if (key !== null && key !== undefined && !byKey.has(key)) byKey.set(key, item);
+  }
+  let matches = 0;
+  let conflicts = 0;
+  for (const item of incoming) {
+    const key = keyOf(item);
+    if (key === null || key === undefined || !byKey.has(key)) continue;
+    matches += 1;
+    if (stableRecoveryValue(valueOf(byKey.get(key))) !== stableRecoveryValue(valueOf(item))) {
+      conflicts += 1;
+    }
+  }
+  return { matches, conflicts };
+}
+
+export function summarizeEntityCoreRecoveryMerge(currentState, inputSnapshot, importedAt = new Date().toISOString()) {
+  requireTimestamp(importedAt, "Recovery import time");
+  const accountId = requireAccountId(inputSnapshot?.accountId);
+  const snapshot = validateEntityCoreRecoverySnapshot(inputSnapshot, accountId);
+  const current = currentState && typeof currentState === "object" && !Array.isArray(currentState)
+    ? currentState : {};
+  const imported = snapshot.state;
+  const projected = mergeEntityCoreRecoverySnapshot(current, snapshot, importedAt);
+  const identityMatches = {};
+  const contentConflicts = {};
+  const add = (name, result) => {
+    identityMatches[name] = result.matches;
+    contentConflicts[name] = result.conflicts;
+  };
+
+  add("tasks", recoveryIdentityMatches(
+    current.tasks,
+    imported.tasks.map((item) => markInterruptedTask(item, importedAt)),
+    (item) => item.taskId,
+  ));
+  add("traceEvents", recoveryIdentityMatches(
+    current.taskTrace, imported.taskTrace, (item) => item.eventId,
+  ));
+  add("evidenceMemories", recoveryIdentityMatches(
+    current.memories, imported.memories, (item) => item.id,
+  ));
+
+  const existingPrivate = [];
+  const incomingPrivate = [];
+  for (const [agentId, rows] of Object.entries(current.agentMemories ?? {})) {
+    if (Array.isArray(rows)) for (const row of rows) existingPrivate.push({ agentId, row });
+  }
+  for (const [agentId, rows] of Object.entries(imported.agentMemories ?? {})) {
+    if (Array.isArray(rows)) for (const row of rows) incomingPrivate.push({ agentId, row });
+  }
+  add("privateMemories", recoveryIdentityMatches(
+    existingPrivate,
+    incomingPrivate,
+    (item) => item.agentId + ":" + item.row.id,
+    (item) => item.row,
+  ));
+
+  const checkpointKey = (item) => item.checkpointId
+    || [item.agentId, item.taskId, item.executionRunId ?? "", item.stepId, item.phase, item.attempt].join(":");
+  add("checkpoints", recoveryIdentityMatches(
+    current.agentCheckpoints, imported.agentCheckpoints, checkpointKey,
+  ));
+
+  const existingWorkspaces = Array.isArray(current.agentWorkspaces) ? current.agentWorkspaces : [];
+  const incomingWorkspaces = Array.isArray(imported.agentWorkspaces) ? imported.agentWorkspaces : [];
+  add("workspaces", recoveryIdentityMatches(
+    existingWorkspaces,
+    incomingWorkspaces,
+    (item) => item.agentId + ":" + item.taskId,
+    (item) => ({ traceId: item.traceId }),
+  ));
+  const flattenArtifacts = (rows) => rows.flatMap((workspace) =>
+    (Array.isArray(workspace.artifacts) ? workspace.artifacts : []).map((artifact) => ({
+      agentId: workspace.agentId,
+      taskId: workspace.taskId,
+      artifact,
+    })));
+  add("workspaceArtifacts", recoveryIdentityMatches(
+    flattenArtifacts(existingWorkspaces),
+    flattenArtifacts(incomingWorkspaces),
+    (item) => item.agentId + ":" + item.taskId + ":" + item.artifact.id,
+    (item) => item.artifact,
+  ));
+
+  add("toolInvocations", recoveryIdentityMatches(
+    current.executionToolInvocations,
+    imported.executionToolInvocations.map((item) =>
+      item.status === "started" && imported.tasks.some((task) => task.taskId === item.taskId && task.status === "running")
+        ? { ...item, status: "interrupted", endedAtUtc: importedAt }
+        : item),
+    (item) => item.invocationId,
+  ));
+  add("riskVerifications", recoveryIdentityMatches(
+    current.executionVerifications, imported.executionVerifications, (item) => item.verificationId,
+  ));
+  add("ownerDispositions", recoveryIdentityMatches(
+    current.executionClaimDispositions, imported.executionClaimDispositions, (item) => item.dispositionId,
+  ));
+  add("modelInvocations", recoveryIdentityMatches(
+    current.modelInvocations, imported.modelInvocations, (item) => item.invocationId,
+  ));
+  add("quantReceipts", recoveryIdentityMatches(
+    current.taskBenchmarkReceipts, imported.taskBenchmarkReceipts, (item) => item.receiptId,
+  ));
+
+  const totalIdentityMatches = Object.values(identityMatches).reduce((sum, value) => sum + value, 0);
+  const totalContentConflicts = Object.values(contentConflicts).reduce((sum, value) => sum + value, 0);
+  return {
+    counts: projected.counts,
+    identityMatches,
+    contentConflicts,
+    totalIdentityMatches,
+    totalContentConflicts,
+  };
+}
+
 export function summarizeEntityCoreRecoverySnapshot(snapshot) {
   const accountId = requireAccountId(snapshot?.accountId);
   const valid = validateEntityCoreRecoverySnapshot(snapshot, accountId);
