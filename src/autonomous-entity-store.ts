@@ -321,6 +321,47 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
  * lock and read the same Entity Core/evidence stores as restore, without writes.
  * Restore still recomputes the merge under its own write transaction.
  */
+async function validateEntityCoreRecoveryTaskBenchmarkReceipts(
+  receipts: readonly EntityCoreTaskBenchmarkReceiptRecord[],
+): Promise<void> {
+  for (const receipt of receipts) {
+    const artifact = receipt.artifact;
+    const riskReview = receipt.riskReview;
+    const reviewedAt = receipt.reviewedAt;
+    if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)
+      || !riskReview || typeof riskReview !== "object" || Array.isArray(riskReview)
+      || typeof reviewedAt !== "string" || !Number.isFinite(Date.parse(reviewedAt))) {
+      throw new Error("An imported Entity Core Quant receipt is missing its artifact, Risk review or review timestamp.");
+    }
+    const artifactRecord = artifact as Record<string, unknown>;
+    const riskReviewRecord = riskReview as Record<string, unknown>;
+    const artifactHash = await hashTaskBenchmarkArtifact(artifactRecord);
+    if (artifactHash !== receipt.artifactHash || riskReviewRecord.targetArtifactHash !== artifactHash) {
+      throw new Error("An imported Entity Core Quant receipt does not match its exact Risk-reviewed artifact digest.");
+    }
+    const expectedProfile = {
+      sourceRuntime: "entity-core",
+      agentId: "quant-strategist",
+      taskType: null,
+      capabilityId: receipt.capabilityId,
+      workUnitType: receipt.workUnitType,
+      taskProfileId: receipt.taskProfileId,
+      complexity: receipt.complexity,
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      modelName: receipt.modelName,
+      modelDigest: receipt.modelDigest,
+    };
+    const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
+      now: new Date(reviewedAt),
+      maxAgeDays: 30,
+    });
+    if (!qualification.qualified || qualification.status !== "qualified") {
+      throw new Error("An imported Entity Core Quant receipt failed historical artifact or Risk qualification.");
+    }
+  }
+}
+
 export async function previewEntityCoreAccountRecoveryMerge(
   snapshot: EntityCoreRecoverySnapshot,
   options: { getCurrentAccountId: () => Promise<string | null> },
@@ -351,6 +392,7 @@ export async function previewEntityCoreAccountRecoveryMerge(
 
     await requireCurrentOwner();
     const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
+    await validateEntityCoreRecoveryTaskBenchmarkReceipts(validated.state.taskBenchmarkReceipts ?? []);
     if (!inspectEntityPersistence().supported) {
       throw new Error("IndexedDB is unavailable. A destination merge preview cannot be calculated reliably.");
     }
@@ -466,42 +508,7 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
 
     await requireCurrentOwner();
     const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
-    for (const receipt of validated.state.taskBenchmarkReceipts ?? []) {
-      const artifact = receipt.artifact;
-      const riskReview = receipt.riskReview;
-      const reviewedAt = receipt.reviewedAt;
-      if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)
-        || !riskReview || typeof riskReview !== "object" || Array.isArray(riskReview)
-        || typeof reviewedAt !== "string" || !Number.isFinite(Date.parse(reviewedAt))) {
-        throw new Error("An imported Entity Core Quant receipt is missing its artifact, Risk review or review timestamp.");
-      }
-      const artifactRecord = artifact as Record<string, unknown>;
-      const riskReviewRecord = riskReview as Record<string, unknown>;
-      const artifactHash = await hashTaskBenchmarkArtifact(artifactRecord);
-      if (artifactHash !== receipt.artifactHash || riskReviewRecord.targetArtifactHash !== artifactHash) {
-        throw new Error("An imported Entity Core Quant receipt does not match its exact Risk-reviewed artifact digest.");
-      }
-      const expectedProfile = {
-        sourceRuntime: "entity-core",
-        agentId: "quant-strategist",
-        taskType: null,
-        capabilityId: receipt.capabilityId,
-        workUnitType: receipt.workUnitType,
-        taskProfileId: receipt.taskProfileId,
-        complexity: receipt.complexity,
-        providerId: "browser-webgpu",
-        providerKind: "browser_webllm",
-        modelName: receipt.modelName,
-        modelDigest: receipt.modelDigest,
-      };
-      const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
-        now: new Date(reviewedAt),
-        maxAgeDays: 30,
-      });
-      if (!qualification.qualified || qualification.status !== "qualified") {
-        throw new Error("An imported Entity Core Quant receipt failed historical artifact or Risk qualification.");
-      }
-    }
+    await validateEntityCoreRecoveryTaskBenchmarkReceipts(validated.state.taskBenchmarkReceipts ?? []);
     if (!inspectEntityPersistence().supported) {
       throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
     }
