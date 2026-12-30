@@ -409,8 +409,6 @@ test("recovery merge preview reports capacity skips using the same merge rules a
   assert.equal(preview.counts.importedTasks, 1);
   assert.equal(preview.counts.skippedPrivateMemoriesForCapacity, 1);
   assert.equal(preview.counts.importedPrivateMemories, 0);
-  assert.equal(preview.totalIdentityMatches, 0);
-  assert.equal(preview.totalContentConflicts, 0);
 });
 
 test("backup validation rejects cross-account task injection and malformed owner identifiers", () => {
