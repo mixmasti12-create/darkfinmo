@@ -1244,7 +1244,7 @@ test("keeps legitimate SearXNG results that mention Cloudflare and CAPTCHA", asy
 
   assert.equal(result.resultCount, 1,
     "ordinary search-result content about Cloudflare and CAPTCHA must not be classified as an access challenge");
-  assert.equal(result.results[0].title, "Cloudflare DNS configuration guide");
+  assert.equal(result.results[0].title, "Cloudflare Challenge Platform configuration guide");
   assert.equal(result.searchSources[0].status, "ok");
   assert.equal(jsonRequests, 0,
     "a healthy HTML result page must not trigger the JSON fallback");
