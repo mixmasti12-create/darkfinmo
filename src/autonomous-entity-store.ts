@@ -1,6 +1,6 @@
 import { createInitialEntityAgentOperationalState, createInitialEntityModelUsage, createInitialEntityState, normalizeEntityAgentWorkspaces, setEntityAgentOperationalStatus } from "./autonomous-entity-core";
-import { mergeEntityCoreRecoverySnapshot, validateEntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
-import type { EntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
+import { mergeEntityCoreRecoverySnapshot, summarizeEntityCoreRecoveryMerge, validateEntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
+import type { EntityCoreRecoveryMergeSummary, EntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
 import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-os/task-benchmark-receipt-contract.mjs";
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
@@ -316,6 +316,126 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
  * in other tabs while the read/merge/write occurs in one IndexedDB transaction.
  * Existing identities win; running tasks become interrupted.
  */
+/**
+ * Inspect the exact destination-side recovery merge under the same profile-wide
+ * lock and read the same Entity Core/evidence stores as restore, without writes.
+ * Restore still recomputes the merge under its own write transaction.
+ */
+export async function previewEntityCoreAccountRecoveryMerge(
+  snapshot: EntityCoreRecoverySnapshot,
+  options: { getCurrentAccountId: () => Promise<string | null> },
+): Promise<{
+  supported: true;
+  preview: EntityCoreRecoveryMergeSummary;
+  message: string;
+}> {
+  const previewLock = await acquireEntityTaskExecutionLock({
+    taskId: "entity-core-recovery-preview",
+    traceId: "entity-core-recovery-preview-" + Date.now().toString(36),
+  });
+  try {
+    if (!options || typeof options.getCurrentAccountId !== "function") {
+      throw new Error("Entity Core recovery preview requires a live authenticated-session account resolver.");
+    }
+    const accountId = typeof snapshot?.accountId === "string" ? snapshot.accountId.toLowerCase() : "";
+    const requireCurrentOwner = async () => {
+      let activeAccountId: string | null = null;
+      try { activeAccountId = await options.getCurrentAccountId(); } catch {
+        throw new Error("The current signed-in account could not be verified for Entity Core recovery preview.");
+      }
+      if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)
+        || activeAccountId.toLowerCase() !== accountId) {
+        throw new Error("Entity Core recovery preview is restricted to the account that created this backup.");
+      }
+    };
+
+    await requireCurrentOwner();
+    const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
+    if (!inspectEntityPersistence().supported) {
+      throw new Error("IndexedDB is unavailable. A destination merge preview cannot be calculated reliably.");
+    }
+    const db = await openDatabase();
+    await requireCurrentOwner();
+
+    const preview = await new Promise<EntityCoreRecoveryMergeSummary>((resolve, reject) => {
+      const transaction = db.transaction(
+        [STORE_NAME, MODEL_INVOCATION_STORE, TASK_BENCHMARK_RECEIPT_STORE],
+        "readonly",
+      );
+      const entityStore = transaction.objectStore(STORE_NAME);
+      const stateRequest = entityStore.get(PRIMARY_KEY);
+      const modelInvocationsRequest = transaction.objectStore(MODEL_INVOCATION_STORE).getAll();
+      const taskBenchmarkReceiptsRequest = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE).getAll();
+      let stateReady = false;
+      let modelInvocationsReady = false;
+      let taskBenchmarkReceiptsReady = false;
+      let calculated: EntityCoreRecoveryMergeSummary | null = null;
+      let failed = false;
+
+      const fail = (error: unknown, fallback: string) => {
+        if (failed) return;
+        failed = true;
+        try { transaction.abort(); } catch { /* Preserve the original read/validation error. */ }
+        reject(error instanceof Error ? error : new Error(fallback));
+      };
+      const calculate = () => {
+        if (!stateReady || !modelInvocationsReady || !taskBenchmarkReceiptsReady || failed || calculated) return;
+        try {
+          const persisted = (stateRequest.result as { state?: EntityState } | undefined)?.state;
+          const current = persisted?.schemaVersion === 1 && persisted.entityId === "darkfinmo-autonomous-entity"
+            ? {
+                ...persisted,
+                tasks: Array.isArray(persisted.tasks) ? persisted.tasks : [],
+                taskTrace: Array.isArray(persisted.taskTrace) ? persisted.taskTrace : [],
+                agentMemories: normalizeAgentMemories(persisted.agentMemories),
+                agentCheckpoints: normalizeAgentCheckpoints(persisted.agentCheckpoints),
+                agentWorkspaces: normalizeEntityAgentWorkspaces(persisted.agentWorkspaces),
+                modelUsage: { ...createInitialEntityModelUsage(), ...(persisted.modelUsage ?? {}) },
+              }
+            : createInitialEntityState();
+          const modelInvocations = Array.isArray(modelInvocationsRequest.result)
+            ? modelInvocationsRequest.result as EntityModelInvocationRecord[] : [];
+          const taskBenchmarkReceipts = Array.isArray(taskBenchmarkReceiptsRequest.result)
+            ? taskBenchmarkReceiptsRequest.result as EntityCoreTaskBenchmarkReceiptRecord[] : [];
+          calculated = summarizeEntityCoreRecoveryMerge({
+            ...current,
+            modelInvocations,
+            taskBenchmarkReceipts,
+          }, validated);
+        } catch (error) {
+          fail(error, "Entity Core recovery merge preview could not be calculated.");
+        }
+      };
+
+      stateRequest.onsuccess = () => { stateReady = true; calculate(); };
+      modelInvocationsRequest.onsuccess = () => { modelInvocationsReady = true; calculate(); };
+      taskBenchmarkReceiptsRequest.onsuccess = () => { taskBenchmarkReceiptsReady = true; calculate(); };
+      stateRequest.onerror = () => fail(stateRequest.error, "Could not read the current Entity Core state for recovery preview.");
+      modelInvocationsRequest.onerror = () => fail(modelInvocationsRequest.error, "Could not read Entity Core model invocation history for recovery preview.");
+      taskBenchmarkReceiptsRequest.onerror = () => fail(taskBenchmarkReceiptsRequest.error, "Could not read Entity Core Quant receipts for recovery preview.");
+      transaction.oncomplete = () => {
+        if (!failed && calculated) resolve(calculated);
+        else if (!failed) reject(new Error("Entity Core recovery preview transaction completed without a merge summary."));
+      };
+      transaction.onerror = () => {
+        if (!failed) reject(transaction.error ?? new Error("Entity Core recovery preview transaction failed."));
+      };
+      transaction.onabort = () => {
+        if (!failed) reject(transaction.error ?? new Error("Entity Core recovery preview transaction was aborted."));
+      };
+    });
+
+    await requireCurrentOwner();
+    return {
+      supported: true,
+      preview,
+      message: "Destination merge preview completed without changing local data. Restore recalculates the merge while holding its write lock.",
+    };
+  } finally {
+    try { await previewLock.release(); } catch { /* Browser-managed lock cleanup is best-effort. */ }
+  }
+}
+
 export async function restoreEntityCoreAccountRecoverySnapshot(
   snapshot: EntityCoreRecoverySnapshot,
   options: { getCurrentAccountId: () => Promise<string | null> },
