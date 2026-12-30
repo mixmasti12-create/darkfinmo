@@ -1219,7 +1219,7 @@ test("does not parse challenge-page headings as SearXNG search evidence", async 
 test("keeps legitimate SearXNG results that mention Cloudflare and CAPTCHA", async () => {
   let jsonRequests = 0;
   const resultHtml = '<html><head><title>Public search results</title></head><body>'
-    + '<h2><a href="https://docs.example.test/cloudflare-dns">Cloudflare DNS configuration guide</a></h2>'
+    + '<h2><a href="https://docs.example.test/cloudflare-dns">Cloudflare Challenge Platform configuration guide</a></h2>'
     + '<p class="content">Review CAPTCHA settings and Cloudflare Challenge Platform documentation when configuring the security dashboard.</p>'
     + '</body></html>';
   const service = createFreeWebSearchService({
