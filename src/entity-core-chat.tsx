@@ -7091,12 +7091,26 @@ export function EntityCoreChat() {
             ? report.evidenceRefs.filter((item): item is string => typeof item === "string") : [];
           const draftNeeds = Array.isArray(report.needs)
             ? report.needs.filter((item): item is string => typeof item === "string") : [];
+          const modelId = typeof report.modelId === "string" ? report.modelId : null;
+          const result = createEntityCorePublicResearchChatResult({
+            answer: report.reportText,
+            taskId: activeTask.taskId,
+            sources: publicResearchResult.sources,
+            evidenceRefs: evidenceMemoryIds,
+            searchRetrievedAt: publicResearchResult.retrievedAt ?? null,
+            synthesisMode: report.synthesisMode === "retrieval-only" ? "retrieval-only" : "local-model",
+            modelId,
+            warning: publicResearchResult.warning,
+            riskAuditPassed: true,
+            reportIntegrityPassed: true,
+          });
           const message = createEntityChatMessage({
             role: "assistant",
             content: report.reportText,
             needs: draftNeeds,
             sources: publicResearchResult.sources,
-            modelId: typeof report.modelId === "string" ? report.modelId : null,
+            result,
+            modelId,
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
