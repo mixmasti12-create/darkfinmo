@@ -89,6 +89,46 @@ async function expandDisclosure(disclosure) {
   if (!isOpen) await disclosure.locator("summary").click();
 }
 
+async function readPersistedPublicResearchResult() {
+  return page.evaluate(async () => {
+    const taskMessages = [...document.querySelectorAll(
+      '.entity-chat-message.is-assistant[data-task-id]:not([data-task-id=""])',
+    )];
+    const taskId = taskMessages.at(-1)?.getAttribute("data-task-id") ?? null;
+    if (!taskId) throw new Error("The published assistant chat message has no task identity.");
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-conversations", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("Could not open persisted chat history."));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(["conversations"], "readonly");
+        const request = transaction.objectStore("conversations").getAll();
+        request.onsuccess = () => {
+          const conversations = Array.isArray(request.result) ? request.result : [];
+          const matches = conversations.flatMap((conversation) => {
+            const messages = Array.isArray(conversation?.messages) ? conversation.messages : [];
+            return messages.filter((message) =>
+              message?.role === "assistant"
+              && message.taskId === taskId
+              && message?.result?.capabilityId === "general.public-web-research"
+            ).map((message) => message.result);
+          });
+          if (matches.length !== 1) {
+            reject(new Error("The task's canonical public-research result was not found exactly once in local conversation history."));
+            return;
+          }
+          resolve(matches[0]);
+        };
+        request.onerror = () => reject(request.error ?? new Error("Could not read persisted public-research result."));
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
@@ -178,6 +218,36 @@ try {
   await expandDisclosure(sourceDisclosure);
   assert.equal(await sourceDisclosure.locator("a").count(), 1,
     "The full source link remains available when the owner opens source inspection.");
+
+  const structuredResult = await readPersistedPublicResearchResult();
+  assert.ok(structuredResult, "The published research answer must persist a structured result envelope.");
+  assert.equal(structuredResult.schemaVersion, 1);
+  assert.equal(structuredResult.sourceStatus, "accepted");
+  assert.equal(structuredResult.evidence.status, "metadata_reviewed_claims_unverified");
+  assert.equal(structuredResult.evidence.verification.status, "passed");
+  assert.equal(structuredResult.evidence.verification.reviewerAgentId, "risk-auditor");
+  assert.equal(structuredResult.evidence.verification.sourceClaimsIndependentlyVerified, false,
+    "Risk Auditor metadata/report checks must not be misrepresented as verification of publisher claims.");
+  assert.equal(structuredResult.degradedMode, "retrieval_only");
+  assert.equal(structuredResult.timestamps.searchRetrievedAt, "2026-12-05T12:00:00.000Z");
+  assert.deepEqual(structuredResult.timestamps.pageRetrievedAt, ["2026-12-05T12:01:00.000Z"]);
+  assert.equal(structuredResult.sources[0].url, "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics");
+  const evidenceDisclosure = page.locator(".entity-chat-result-evidence");
+  assert.equal(await evidenceDisclosure.count(), 1,
+    "The evidence status and limitations must be surfaced in the originating chat transcript.");
+  assert.match(await evidenceDisclosure.locator("summary").innerText(), /source metadata reviewed · claims unverified · retrieval-only/i);
+  await expandDisclosure(evidenceDisclosure);
+  assert.match(await evidenceDisclosure.innerText(), /Publisher claims were not independently verified/i);
+  assert.match(await evidenceDisclosure.innerText(), /deterministic retrieval digest/i);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await page.locator('.entity-chat-message.is-assistant[data-task-id]:not([data-task-id=""])').last()
+    .waitFor({ state: "attached" });
+  const restoredStructuredResult = await readPersistedPublicResearchResult();
+  assert.deepEqual(restoredStructuredResult, structuredResult,
+    "The canonical result envelope and evidence boundary must survive conversation reload.");
+
   await expandDisclosure(trace);
   await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });

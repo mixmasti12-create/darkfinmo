@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "./entity-core-public-search-query.mjs";
+import { createEntityCorePublicResearchChatResult } from "./entity-core-chat-result.mjs";
 import { boundEntityCoreReportText } from "./entity-core-report-bounds.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
@@ -7090,12 +7091,26 @@ export function EntityCoreChat() {
             ? report.evidenceRefs.filter((item): item is string => typeof item === "string") : [];
           const draftNeeds = Array.isArray(report.needs)
             ? report.needs.filter((item): item is string => typeof item === "string") : [];
+          const modelId = typeof report.modelId === "string" ? report.modelId : null;
+          const result = createEntityCorePublicResearchChatResult({
+            answer: report.reportText,
+            taskId: activeTask.taskId,
+            sources: publicResearchResult.sources,
+            evidenceRefs: evidenceMemoryIds,
+            searchRetrievedAt: publicResearchResult.retrievedAt ?? null,
+            synthesisMode: report.synthesisMode === "retrieval-only" ? "retrieval-only" : "local-model",
+            modelId,
+            warning: publicResearchResult.warning,
+            riskAuditPassed: true,
+            reportIntegrityPassed: true,
+          });
           const message = createEntityChatMessage({
             role: "assistant",
             content: report.reportText,
             needs: draftNeeds,
             sources: publicResearchResult.sources,
-            modelId: typeof report.modelId === "string" ? report.modelId : null,
+            result,
+            modelId,
             taskId: activeTask.taskId,
             taskStatus: "completed",
           });
@@ -10633,7 +10648,12 @@ export function EntityCoreChat() {
             </div>
           )}
           {active?.messages.map((message) => (
-            <article className={"entity-chat-message is-" + message.role} key={message.messageId}>
+            <article
+              className={"entity-chat-message is-" + message.role}
+              key={message.messageId}
+              data-message-id={message.messageId}
+              data-task-id={message.taskId ?? ""}
+            >
               <div className="entity-chat-avatar">{message.role === "assistant" ? "D" : "You"}</div>
               <div className="entity-chat-message-body">
                 <div className="entity-chat-message-head">
@@ -10667,6 +10687,25 @@ export function EntityCoreChat() {
                     <strong>What I need from you</strong>
                     <ul>{message.needs.map((need, index) => <li key={index}>{need}</li>)}</ul>
                   </div>
+                ) : null}
+                {message.result ? (
+                  <details className="entity-chat-result-evidence">
+                    <summary>
+                      <strong>
+                        Evidence: {message.result.evidence.status === "metadata_reviewed_claims_unverified"
+                          ? "source metadata reviewed · claims unverified"
+                          : message.result.evidence.status === "unavailable"
+                            ? "unavailable"
+                            : "no usable sources"}
+                        {" · "}
+                        {message.result.synthesis.mode === "retrieval-only" ? "retrieval-only" : "local-model"}
+                      </strong>
+                    </summary>
+                    <small>Search retrieved: {message.result.timestamps.searchRetrievedAt || "not recorded"} · Result completed: {formatTime(message.result.completedAt)}</small>
+                    <small>Risk Auditor checked source metadata and report integrity only. Publisher claims were not independently verified.</small>
+                    <strong>Limitations</strong>
+                    <ul>{message.result.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>
+                  </details>
                 ) : null}
                 {message.sources?.length ? (
                   <details className="entity-chat-sources">

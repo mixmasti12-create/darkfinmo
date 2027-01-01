@@ -1082,3 +1082,29 @@ test("Finance & News child-plan splitter fails closed on altered specialist bind
   tampered.steps.find((step) => step.stepId === "audit-finance-evidence").executorId = "entity-core-finance-news";
   assert.throws(() => createEntityCoreFinanceNewsChildDispatchPlans(tampered), /unexpected Data Scout or Risk Auditor plan binding/i);
 });
+
+
+test("public-research Commander capability output preserves bounded synthesis mode", async () => {
+  for (const synthesisMode of ["retrieval-only", "local-model"]) {
+    const executor = createEntityCoreCapabilityExecutor({
+      executorId: "entity-core-public-research-synthesis",
+      capabilityId: "general.public-web-research",
+      executeCapability: async () => undefined,
+      readOutcome: () => ({
+        status: "completed",
+        summary: "Commander prepared a bounded report.",
+        commanderReport: {
+          reportText: "A bounded report with an explicit evidence boundary.",
+          evidenceRefs: ["public-research-evidence-1"],
+          synthesisMode,
+        },
+      }),
+    });
+    const result = await executor(invocation(
+      "general.public-web-research",
+      "entity-core-public-research-synthesis",
+    ));
+    assert.equal(result.taskDisposition, "completed");
+    assert.equal(result.commanderReport.synthesisMode, synthesisMode);
+  }
+});

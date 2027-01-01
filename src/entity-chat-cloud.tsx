@@ -7,6 +7,7 @@ import {
   setEntityChatSyncRuntimeOwner,
 } from "./entity-chat-sync-preferences.mjs";
 import { assertAuthenticatedUserId, readAuthenticatedUserId } from "./account-session-guard.mjs";
+import { isEntityCorePublicResearchChatResult } from "./entity-core-chat-result.mjs";
 import {
   listEntityChatConversations,
   loadEntityChatConversation,
@@ -116,6 +117,8 @@ function isConversation(value: unknown): value is EntityChatConversation {
       if (!validSources) return false;
     }
 
+    if (message.result !== undefined
+      && !isEntityCorePublicResearchChatResult(message.result, message.taskId)) return false;
     if (message.needs !== undefined
       && (!Array.isArray(message.needs) || message.needs.length > 5
         || !message.needs.every((need) => typeof need === "string" && need.length <= 500))) return false;

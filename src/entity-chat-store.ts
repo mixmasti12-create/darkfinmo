@@ -1,4 +1,5 @@
 import type { EntityTaskStatus } from "./autonomous-entity-core";
+import type { EntityCoreChatResult } from "./entity-core-chat-result.mjs";
 
 export type EntityChatRole = "user" | "assistant";
 export interface EntityChatSource {
@@ -37,6 +38,8 @@ export interface EntityChatMessage {
   taskStatus?: EntityTaskStatus;
   attachments?: Array<Pick<EntityChatAttachment, "fileName" | "kind" | "fileSize" | "preview" | "warnings">>;
   sources?: EntityChatSource[];
+  /** Versioned, machine-readable result envelope for Risk Auditor-reviewed public-research publications. */
+  result?: EntityCoreChatResult;
   needs?: string[];
   modelId?: string | null;
   usage?: { promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null } | null;

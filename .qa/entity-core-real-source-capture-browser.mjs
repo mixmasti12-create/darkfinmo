@@ -1321,7 +1321,7 @@ try {
   // finance-plan step: without an explicitly loaded local model, the UI must
   // expose only the disabled owner action and must not auto-run a review.
   assert.equal(afterReload.traceEvents.some((event) => event.agentId === "evolution-agent"), false);
-  const parentTaskCard = page.locator(`[data-task-id="${beforeReload.task.taskId}"]`);
+  const parentTaskCard = page.locator(`.entity-chat-recent-tasks [data-task-id="${beforeReload.task.taskId}"]`);
   await parentTaskCard.waitFor({ state: "visible" });
   const handoffPanel = parentTaskCard.locator('details[data-task-tree-parent]');
   await handoffPanel.waitFor({ state: "visible" });

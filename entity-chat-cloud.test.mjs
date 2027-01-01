@@ -40,6 +40,11 @@ test("Restored chat content validates attachment bounds and rejects non-HTTPS so
   assert.match(component, /validTimestamp\(message\.createdAt\)/);
 });
 
+test("Cloud conversation restore validates typed public research results against task identity", () => {
+  assert.match(component, /message\.result !== undefined/);
+  assert.match(component, /isEntityCorePublicResearchChatResult\(message\.result, message\.taskId\)/);
+});
+
 test("Restoring a cloud chat is additive and refuses local overwrites and capacity overflow", () => {
   assert.match(component, /loadEntityChatConversation\(row\.conversation_id\)/);
   assert.match(component, /if \(local\) throw new Error/);

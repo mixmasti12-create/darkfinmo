@@ -1040,6 +1040,8 @@ function capabilityOutput(outcome, capabilityId, executorId) {
         ? { needs: rawCommanderReport.needs } : {}),
       ...(typeof rawCommanderReport.modelId === "string" && rawCommanderReport.modelId.length <= 180
         ? { modelId: rawCommanderReport.modelId } : {}),
+      ...(rawCommanderReport.synthesisMode === "local-model" || rawCommanderReport.synthesisMode === "retrieval-only"
+        ? { synthesisMode: rawCommanderReport.synthesisMode } : {}),
       ...(normalizeConnectorEvidenceManifest(rawCommanderReport.connectorEvidenceManifest)
         ? { connectorEvidenceManifest: normalizeConnectorEvidenceManifest(rawCommanderReport.connectorEvidenceManifest) } : {}),
       ...(Array.isArray(rawCommanderReport.localDocumentManifest)
