@@ -10689,7 +10689,7 @@ export function EntityCoreChat() {
                   </div>
                 ) : null}
                 {message.result ? (
-                  <details className="entity-chat-sources entity-chat-result-evidence">
+                  <details className="entity-chat-result-evidence">
                     <summary>
                       <strong>
                         Evidence: {message.result.evidence.status === "metadata_reviewed_claims_unverified"
