@@ -10,16 +10,19 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 let server;
 let baseUrl;
 
-function postPublicSearch(base, query, timeRange, signal) {
-  return fetch(base + '/api/v1/research/search', {
+function postResearchJson(base, path, payload, signal) {
+  return fetch(base + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query,
-      ...(timeRange ? { timeRange } : {}),
-    }),
+    body: JSON.stringify(payload),
     ...(signal ? { signal } : {}),
   });
+}
+function postPublicSearch(base, query, timeRange, signal) {
+  return postResearchJson(base, '/api/v1/research/search', {
+    query,
+    ...(timeRange ? { timeRange } : {}),
+  }, signal);
 }
 test.before(async () => {
   server = createDarkFinmoServer({
@@ -431,7 +434,7 @@ test('source recovery endpoint streams a gzip archive only after authorization',
   )), 'source archive excludes Git internals, dependencies and environment files');
 });
 test('financial intelligence endpoint resolves AAPL, attaches the available derived summary and explicitly abstains', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=AAPL');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'AAPL' });
   const result = await response.json();
   assert.equal(response.status, 200);
   assert.equal(result.query, 'AAPL');
@@ -450,7 +453,7 @@ test('financial intelligence endpoint resolves AAPL, attaches the available deri
 });
 
 test('financial intelligence endpoint handles general money questions without requiring a ticker', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=RBI%20repo%20rate');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'RBI repo rate' });
   const result = await response.json();
   assert.equal(response.status, 200);
   assert.equal(result.queryType, 'financial_or_market_topic');
@@ -462,7 +465,7 @@ test('financial intelligence endpoint handles general money questions without re
 });
 
 test('financial intelligence endpoint requires an exchange disambiguation when ticker matches multiple markets', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=ABC');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'ABC' });
   const result = await response.json();
   assert.equal(response.status, 200);
   assert.equal(result.resolution.status, 'ambiguous');
@@ -471,7 +474,7 @@ test('financial intelligence endpoint requires an exchange disambiguation when t
 });
 
 test('financial intelligence endpoint keeps NSE data import-only and does not use the US history adapter', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=TCS');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'TCS' });
   const result = await response.json();
   assert.equal(response.status, 200);
   assert.equal(result.resolution.instrument.exchangeId, 'nse-equity');
@@ -481,7 +484,7 @@ test('financial intelligence endpoint keeps NSE data import-only and does not us
 });
 
 test('financial intelligence endpoint lets a user select the intended exchange for a duplicate symbol', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=ABC&exchange=nse-equity');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'ABC', exchange: 'nse-equity' });
   const result = await response.json();
   assert.equal(response.status, 200);
   assert.equal(result.query, 'ABC');
@@ -492,13 +495,13 @@ test('financial intelligence endpoint lets a user select the intended exchange f
 });
 
 test('financial intelligence endpoint rejects malformed exchange selectors', async () => {
-  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=AAPL&exchange=https%3A%2F%2Fexample.com');
+  const response = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'AAPL', exchange: 'https://example.com' });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error, 'invalid_exchange');
 });
 
 test('financial intelligence endpoint rejects invalid queries and exposes capability status', async () => {
-  const invalid = await fetch(baseUrl + '/api/v1/intelligence/search?q=x');
+  const invalid = await postResearchJson(baseUrl, '/api/v1/intelligence/search', { query: 'x' });
   assert.equal(invalid.status, 400);
   assert.equal((await invalid.json()).error, 'invalid_query');
   const status = await fetch(baseUrl + '/api/v1/intelligence/search/status');
@@ -700,6 +703,69 @@ test('HTTP disconnect cancels the real page-recovery DNS resolver before HTTPS',
     ]);
     assert.equal(cancelCalls, 1, 'the actual page service resolver must be cancelled exactly once');
     assert.equal(httpsCalls, 0, 'the pinned HTTPS fetch must not start after DNS cancellation');
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+  }
+});
+
+
+test('all external research query routes reject GET and preserve read-only status GET', async () => {
+  const providerCalls = [];
+  const telemetryEvents = [];
+  const isolatedServer = createDarkFinmoServer({
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    stockIntelligence: {
+      status: () => ({ feature: 'test-intelligence-status' }),
+      research: async () => { providerCalls.push('intelligence'); return {}; },
+    },
+    worldBankData: {
+      status: () => ({ provider: 'test-world-bank-status' }),
+      research: async () => { providerCalls.push('world-bank'); return {}; },
+    },
+    webSearch: {
+      status: () => ({ feature: 'test-public-search-status' }),
+      search: async () => { providerCalls.push('public-search'); return {}; },
+    },
+    socialResearch: {
+      status: () => ({ feature: 'test-social-status' }),
+      search: async () => { providerCalls.push('social'); return {}; },
+    },
+    scholarlyResearch: {
+      status: () => ({ feature: 'test-scholarly-status' }),
+      search: async () => { providerCalls.push('scholarly'); return {}; },
+    },
+    publicSearchTelemetry: (event) => telemetryEvents.push(event),
+  });
+  await new Promise((resolve, reject) => {
+    isolatedServer.once('error', reject);
+    isolatedServer.listen(0, '127.0.0.1', resolve);
+  });
+  const origin = 'http://127.0.0.1:' + isolatedServer.address().port;
+  try {
+    for (const route of [
+      '/api/v1/intelligence/search',
+      '/api/v1/research/world-bank',
+      '/api/v1/research/search',
+      '/api/v1/research/social/search',
+      '/api/v1/research/scholarly',
+    ]) {
+      const response = await fetch(origin + route + '?q=private%20research%20query');
+      assert.equal(response.status, 405, route + ' rejects URL-query transport.');
+      assert.equal(response.headers.get('allow'), 'POST', route + ' advertises POST.');
+      assert.equal((await response.json()).error, 'post_required', route + ' returns a stable error.');
+    }
+    for (const route of [
+      '/api/v1/intelligence/search/status',
+      '/api/v1/research/world-bank/status',
+      '/api/v1/research/search/status',
+      '/api/v1/research/social/status',
+      '/api/v1/research/scholarly/status',
+    ]) {
+      const response = await fetch(origin + route);
+      assert.equal(response.status, 200, route + ' remains a read-only GET endpoint.');
+    }
+    assert.deepEqual(providerCalls, [], 'Rejected GET requests must never reach a provider.');
+    assert.deepEqual(telemetryEvents, [], 'Rejected GET requests must not enter search provider telemetry.');
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
   }
@@ -918,7 +984,7 @@ test('World Bank macro research route exposes no-key source status', async () =>
 });
 
 test('World Bank macro research route returns structured annual observations', async () => {
-  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=India%20GDP%20growth');
+  const response = await postResearchJson(baseUrl, '/api/v1/research/world-bank', { query: 'India GDP growth' });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.provider, 'World Bank Indicators API v2');
@@ -928,7 +994,7 @@ test('World Bank macro research route returns structured annual observations', a
 });
 
 test('World Bank macro research route rejects short queries', async () => {
-  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=x');
+  const response = await postResearchJson(baseUrl, '/api/v1/research/world-bank', { query: 'x' });
   const body = await response.json();
   assert.equal(response.status, 400);
   assert.equal(body.error, 'invalid_query');
