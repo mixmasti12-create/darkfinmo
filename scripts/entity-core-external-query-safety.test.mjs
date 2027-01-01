@@ -214,14 +214,14 @@ test("server API query entry points apply the same privacy guard before provider
   for (const [name, call] of routeChecks) {
     const callIndex = server.indexOf(call);
     assert.ok(callIndex >= 0, name + " provider call must remain discoverable.");
-    const routeStart = server.lastIndexOf("if ((req.method === 'GET' || req.method === 'POST')", callIndex);
+    const routeStart = server.lastIndexOf("if (req.method === 'POST'", callIndex);
     const routeBlock = server.slice(routeStart, callIndex + call.length);
     assert.ok(routeBlock.includes("assertEntityCoreExternalResearchQuerySafe(query)"),
       name + " route must reject private query data.");
     assert.ok(routeBlock.indexOf("assertEntityCoreExternalResearchQuerySafe(query)") < routeBlock.indexOf(call),
       name + " route must guard before invoking its provider.");
   }
-  const socialRouteMarker = "if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/social/search')";
+  const socialRouteMarker = "if (req.method === 'POST' && path === '/api/v1/research/social/search')";
   const socialRouteStart = server.indexOf(socialRouteMarker);
   const socialRouteCall = server.indexOf("socialResearch.search(query, { hashtags, limit })", socialRouteStart);
   assert.ok(socialRouteStart >= 0 && socialRouteCall > socialRouteStart,
