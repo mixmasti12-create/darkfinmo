@@ -2,6 +2,14 @@
 
 The latest verified GitHub main SHA, merged work, exact-head CI results, Render production deployment, public-research quality findings, active pull requests, and production boundaries are recorded in [docs/CURRENT_LIVE_STATE_2026-12-28.md](docs/CURRENT_LIVE_STATE_2026-12-28.md). This snapshot supersedes earlier statements below that describe a then-current main SHA, PR status, workflow state, or Render deployment. Keep earlier dated records as historical evidence; re-query GitHub and Render before later merge, release, or commissioning decisions.
 
+## Plan amendment — automatic Blood engineering capability (1 January 2027)
+
+The current plan now includes a governed Blood evaluation inside the existing Entity Core and Universal Agent Runtime. The detailed implementation, automatic capability-selection policy, pinned-toolchain lifecycle, scheduler-verification pilot, sandbox boundaries and promotion criteria are in [docs/BLOOD_ENGINEERING_CAPABILITY_PLAN_2027-01-01.md](docs/BLOOD_ENGINEERING_CAPABILITY_PLAN_2027-01-01.md).
+
+**Automatic behavior intended:** Entity Core classifies each eligible task and selects a prequalified Blood module only when its capability, version, artifact digest, imports, data scope and resource budget satisfy the registry policy. Otherwise it uses the existing TypeScript/Node.js path or abstains. The Engineering Agent may monitor releases, test pinned upgrades in isolated branches and prepare PRs autonomously; it must not silently upgrade production or bypass release controls.
+
+**Priority and status:** evaluation is non-blocking and remains behind P0 originating-chat repair and current release gates. The first pilot is isolated scheduler model checking and differential/property testing. No Blood compiler, module, runtime dispatch path or production setting is enabled by this documentation change.
+
 ## Verified continuation update — 22 December 2026 (latest live state; supersedes older snapshots)
 
 
