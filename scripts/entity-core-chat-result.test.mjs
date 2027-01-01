@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createEntityCorePublicResearchChatResult } from "../src/entity-core-chat-result.mjs";
+import { createEntityCorePublicResearchChatResult, isEntityCorePublicResearchChatResult } from "../src/entity-core-chat-result.mjs";
 
 const source = {
   title: "Source one",
@@ -103,4 +103,19 @@ test("rejects malformed source URLs, timestamps and excessive source counts", ()
   assert.throws(() => createEntityCorePublicResearchChatResult(input({
     sources: Array.from({ length: 9 }, (_, index) => ({ ...source, title: "Source " + index })),
   })), /source limit/);
+});
+
+
+test("serialized result envelopes are task-bound and reject altered verification claims", () => {
+  const result = JSON.parse(JSON.stringify(createEntityCorePublicResearchChatResult(input())));
+  assert.equal(isEntityCorePublicResearchChatResult(result, "task-public-research-1"), true);
+  assert.equal(isEntityCorePublicResearchChatResult(result, "different-task"), false);
+  assert.equal(isEntityCorePublicResearchChatResult({ ...result, schemaVersion: 2 }, "task-public-research-1"), false);
+  assert.equal(isEntityCorePublicResearchChatResult({
+    ...result,
+    evidence: {
+      ...result.evidence,
+      verification: { ...result.evidence.verification, sourceClaimsIndependentlyVerified: true },
+    },
+  }, "task-public-research-1"), false);
 });
