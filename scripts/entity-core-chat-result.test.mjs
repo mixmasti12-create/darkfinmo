@@ -36,7 +36,7 @@ test("public research result preserves source and task provenance in a versioned
   assert.equal(result.evidence.status, "metadata_reviewed_claims_unverified");
   assert.deepEqual(result.evidence.refs, ["memory-source-1"]);
   assert.equal(result.evidence.verification.status, "passed");
-  assert.equal(result.evidence.verification.scope, "source_metadata_and_report_integrity");
+  assert.equal(result.evidence.verification.scope, "source_metadata_and_report_integrity_only");
   assert.equal(result.evidence.verification.sourceClaimsIndependentlyVerified, false);
   assert.equal(result.sources[0].url, source.url);
   assert.equal(result.timestamps.searchRetrievedAt, "2027-01-01T12:00:00.000Z");
@@ -98,8 +98,8 @@ test("rejects malformed source URLs, timestamps and excessive source counts", ()
     sources: [{ ...source, url: "http://example.org/source" }],
   })), /safe HTTPS/);
   assert.throws(() => createEntityCorePublicResearchChatResult(input({
-    sources: [{ ...source, retrievedAt: "not-a-date" }],
-  })), /valid ISO-compatible timestamp/);
+    sources: [{ ...source, retrievedAt: "2027-01-01T12:00:00" }],
+  })), /explicit timezone/);
   assert.throws(() => createEntityCorePublicResearchChatResult(input({
     sources: Array.from({ length: 9 }, (_, index) => ({ ...source, title: "Source " + index })),
   })), /source limit/);
