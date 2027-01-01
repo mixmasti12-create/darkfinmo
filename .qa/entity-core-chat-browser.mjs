@@ -89,6 +89,36 @@ async function expandDisclosure(disclosure) {
   if (!isOpen) await disclosure.locator("summary").click();
 }
 
+async function readActivePublicResearchResult() {
+  return page.evaluate(async () => {
+    const conversationId = document.querySelector(".entity-chat")
+      ?.getAttribute("data-active-conversation-id");
+    if (!conversationId) throw new Error("The active chat conversation identity is missing.");
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-conversations", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("Could not open persisted chat history."));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(["conversations"], "readonly");
+        const request = transaction.objectStore("conversations").get(conversationId);
+        request.onsuccess = () => {
+          const messages = Array.isArray(request.result?.messages) ? request.result.messages : [];
+          const message = messages.slice().reverse().find((item) =>
+            item?.role === "assistant"
+            && item?.result?.capabilityId === "general.public-web-research"
+            && typeof item.taskId === "string");
+          resolve(message?.result ?? null);
+        };
+        request.onerror = () => reject(request.error ?? new Error("Could not read persisted public-research result."));
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
@@ -178,6 +208,27 @@ try {
   await expandDisclosure(sourceDisclosure);
   assert.equal(await sourceDisclosure.locator("a").count(), 1,
     "The full source link remains available when the owner opens source inspection.");
+
+  const structuredResult = await readActivePublicResearchResult();
+  assert.ok(structuredResult, "The published research answer must persist a structured result envelope.");
+  assert.equal(structuredResult.schemaVersion, 1);
+  assert.equal(structuredResult.sourceStatus, "accepted");
+  assert.equal(structuredResult.evidence.status, "metadata_reviewed_claims_unverified");
+  assert.equal(structuredResult.evidence.verification.status, "passed");
+  assert.equal(structuredResult.evidence.verification.reviewerAgentId, "risk-auditor");
+  assert.equal(structuredResult.evidence.verification.sourceClaimsIndependentlyVerified, false,
+    "Risk Auditor metadata/report checks must not be misrepresented as verification of publisher claims.");
+  assert.equal(structuredResult.degradedMode, "retrieval_only");
+  assert.equal(structuredResult.timestamps.searchRetrievedAt, "2026-12-05T12:00:00.000Z");
+  assert.deepEqual(structuredResult.timestamps.pageRetrievedAt, ["2026-12-05T12:01:00.000Z"]);
+  assert.equal(structuredResult.sources[0].url, "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const restoredStructuredResult = await readActivePublicResearchResult();
+  assert.deepEqual(restoredStructuredResult, structuredResult,
+    "The canonical result envelope and evidence boundary must survive conversation reload.");
+
   await expandDisclosure(trace);
   await trace.getByText(/task completed/i).first().waitFor({ state: "visible" });
   await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });
