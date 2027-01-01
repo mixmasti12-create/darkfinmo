@@ -77,5 +77,5 @@ export function createEntityCorePublicResearchChatResult(
 
 export function isEntityCorePublicResearchChatResult(
   value: unknown,
-  expectedTaskId: string | undefined,
+  expectedTaskId: unknown,
 ): value is EntityCoreChatResult;
