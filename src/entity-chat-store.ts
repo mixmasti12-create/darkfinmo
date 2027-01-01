@@ -40,7 +40,7 @@ export interface EntityChatMessage {
   sources?: EntityChatSource[];
   /** Versioned, machine-readable result envelope for verified public-research publications. */
   result?: EntityCoreChatResult;
-  needs?: string;
+  needs?: string[];
   modelId?: string | null;
   usage?: { promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null } | null;
   status?: "complete" | "running" | "failed" | "needs-input" | "waiting-for-approval";
