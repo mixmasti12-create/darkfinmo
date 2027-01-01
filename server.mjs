@@ -40,6 +40,12 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.writeHead(status, { ...SECURITY_HEADERS, ...extraHeaders, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));
 }
+function rejectResearchGet(res) {
+  sendJson(res, 405, {
+    error: 'post_required',
+    message: 'Research queries must be sent in a POST JSON body, not URL query parameters.'
+  }, { Allow: 'POST' });
+}
 async function readJson(req) {
   const chunks = [];
   let size = 0;
@@ -1043,17 +1049,15 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, stockIntelligence.status());
         return;
       }
-      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/intelligence/search') {
-        const body = req.method === 'POST' ? await readJson(req) : null;
-        const query = req.method === 'POST'
-          ? (typeof body.query === 'string' ? body.query : '')
-          : requestUrl.searchParams.get('q') || '';
-        const timeRange = req.method === 'POST'
-          ? (typeof body.timeRange === 'string' ? body.timeRange : '')
-          : requestUrl.searchParams.get('time_range') || '';
-        const exchange = req.method === 'POST'
-          ? (typeof body.exchange === 'string' ? body.exchange : '')
-          : requestUrl.searchParams.get('exchange') || '';
+      if (req.method === 'GET' && path === '/api/v1/intelligence/search') {
+        rejectResearchGet(res);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/intelligence/search') {
+        const body = await readJson(req);
+        const query = typeof body.query === 'string' ? body.query : '';
+        const timeRange = typeof body.timeRange === 'string' ? body.timeRange : '';
+        const exchange = typeof body.exchange === 'string' ? body.exchange : '';
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await stockIntelligence.research(query, { timeRange, exchange }));
@@ -1075,11 +1079,13 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, worldBankData.status());
         return;
       }
-      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/world-bank') {
-        const body = req.method === 'POST' ? await readJson(req) : null;
-        const query = req.method === 'POST'
-          ? (typeof body.query === 'string' ? body.query : '')
-          : requestUrl.searchParams.get('q') || '';
+      if (req.method === 'GET' && path === '/api/v1/research/world-bank') {
+        rejectResearchGet(res);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/world-bank') {
+        const body = await readJson(req);
+        const query = typeof body.query === 'string' ? body.query : '';
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await worldBankData.research(query));
@@ -1106,10 +1112,7 @@ export function createDarkFinmoServer(options = {}) {
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/research/search') {
-        sendJson(res, 405, {
-          error: 'post_required',
-          message: 'Public search queries must be sent in a POST JSON body, not a URL query parameter.'
-        }, { Allow: 'POST' });
+        rejectResearchGet(res);
         return;
       }
       if (req.method === 'POST' && path === '/api/v1/research/search') {
@@ -1201,17 +1204,15 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, socialResearch.status());
         return;
       }
-      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/social/search') {
-        const body = req.method === 'POST' ? await readJson(req) : null;
-        const query = req.method === 'POST'
-          ? (typeof body.query === 'string' ? body.query : '')
-          : requestUrl.searchParams.get('q') || '';
-        const hashtags = req.method === 'POST'
-          ? (typeof body.hashtags === 'string' ? body.hashtags : '')
-          : requestUrl.searchParams.get('hashtags') || '';
-        const limit = req.method === 'POST'
-          ? (typeof body.limit === 'string' ? body.limit : undefined)
-          : requestUrl.searchParams.get('limit') || undefined;
+      if (req.method === 'GET' && path === '/api/v1/research/social/search') {
+        rejectResearchGet(res);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/social/search') {
+        const body = await readJson(req);
+        const query = typeof body.query === 'string' ? body.query : '';
+        const hashtags = typeof body.hashtags === 'string' ? body.hashtags : '';
+        const limit = typeof body.limit === 'string' ? body.limit : undefined;
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           assertEntityCoreExternalResearchHashtagsSafe(hashtags);
@@ -1281,14 +1282,14 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, scholarlyResearch.status());
         return;
       }
-      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/scholarly') {
-        const body = req.method === 'POST' ? await readJson(req) : null;
-        const query = req.method === 'POST'
-          ? (typeof body.query === 'string' ? body.query : '')
-          : requestUrl.searchParams.get('q') || '';
-        const rows = req.method === 'POST'
-          ? (typeof body.rows === 'string' ? body.rows : undefined)
-          : requestUrl.searchParams.get('rows') || undefined;
+      if (req.method === 'GET' && path === '/api/v1/research/scholarly') {
+        rejectResearchGet(res);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/scholarly') {
+        const body = await readJson(req);
+        const query = typeof body.query === 'string' ? body.query : '';
+        const rows = typeof body.rows === 'string' ? body.rows : undefined;
         try {
           assertEntityCoreExternalResearchQuerySafe(query);
           sendJson(res, 200, await scholarlyResearch.search(query, { rows }));
