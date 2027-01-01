@@ -813,3 +813,416 @@ The build-artifact branch still contains the manifest source `e4c18f17eb4d824937
 - Keep Render production, Neon production, workers, recurring schedules, queue pollers, owner sign-in commissioning and L3/L4 autonomy unchanged.
 
 **No production deployment, migration, bucket provisioning, credential change, task execution service activation or owner-authority change was performed during this parallel review.**
+
+
+---
+
+## Fresh continuation audit — 30 December 2026 (Asia/Kolkata)
+
+This entry supersedes earlier entries only for the live repository, open-PR, branch-protection, and Render production state. Earlier entries remain chronological history and must not be presented as current.
+
+### Live source and production baseline
+
+- GitHub `main`: `33e4f2cc4d48965e331fffcf831024753d11981f` (signed commit; message: interrupted Risk Auditor checkpoint regression).
+- The exact-main GitHub Actions push workflows `DarkFinMo CI` and `GitLab backup mirror` completed successfully.
+- Render service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) is configured on GitHub `main`, automatic deploy trigger `checksPass`.
+- Latest Render deployment `dep-dcp8meh5efls73fre8eg` is `live` on the same exact main SHA. Render's deployment detail records successful build/deploy.
+- Render log/metric queries for 29 December 2026 18:00–18:35 UTC returned no application logs, request logs, request/latency/CPU/memory metric datapoints, or service events. This is an observability gap, not evidence of zero user traffic or proof of search availability. Direct production health and research-status probes from this execution environment failed because DNS resolution was unavailable. Do not claim the production search path is verified or broken from these observations alone.
+- No deployment, service setting, environment variable, secret, database, migration, worker or scheduler change was performed during this audit.
+
+### Main-branch governance — release gate remains closed
+
+A fresh `GET /branches/main` response reports `protected: false`, `protection.enabled: false`, `required_status_checks.enforcement_level: off`, and empty required contexts/checks. The repository rulesets endpoint returns an empty array.
+
+Issue #844 specifies the required main ruleset: PR-only merges, one independent review, dismissal of stale approvals, most-recent-push approval by someone other than the pusher, resolved conversations, exact required check names, up-to-date base where safe, and no force-push or branch deletion. Main protection must be freshly read back after an administrator applies it.
+
+The connected GitHub integration exposes read-only branch-protection/ruleset inspection; it has no administrative write action. Repository metadata reports admin permission, but that does not change the connector's available operations. Do not attempt to bypass this boundary with an unscoped workflow or an unverified token. Keep issue #844 open.
+
+### Open pull-request validation snapshot
+
+At checkpoint creation the open PR search returned 13 PRs: 12 code PRs (#855–#866) plus stale draft documentation PR #808. This checkpoint update then opened PR #867, bringing the current open total to 14 (12 code PRs and two documentation PRs). PR #867 is this one-file documentation refresh; its exact-head CI must be rechecked after this reconciliation commit. The following exact current heads have completed their PR-event GitHub Actions workflows successfully and each reports a successful CircleCI `ci/circleci: verify` status:
+
+| PR | Current exact head | Scope |
+|---|---|---|
+| #855 | `fdfc60f066926e3dc720e2f1b0bb51aa54d4425d` | Same-run Risk checkpoint resume regression |
+| #856 | `43c8d53ca1d801750d614e0748e23ce3d914a4df` | External-query privacy preflight and POST transport |
+| #857 | `727ce1d13b8f82b490c0578258dfd2e8df1f9266` | Completed checkpoint replay protection |
+| #858 | `991f9e7cabc9f24b8294336d3b3e2db30257f7b8` | Expired-claim generation fencing |
+| #859 | `a5d97b2ff77c5c445f182cd15694b88eab92a0b6` | News-only RSS fallback after irrelevant HTML leads |
+| #860 | `cd064031468845237d0e1c0432c53c713e7b4f63` | Active Risk Auditor OS process-kill acceptance |
+| #861 | `7a8567f92ae7ce75acb1fe62072a06b14694f230` | Restore completed Data Scout output after process kill |
+| #862 | `fe8ac33cb1c8f051c6dc6f0b7703da38f1886702` | Fail-closed recovery after uncertain Node tool mutation |
+| #863 | `c48b2a6d57e21fb494ec0189600d2cf7f0ecf4c2` | Entity Core chat IndexedDB quota-failure acceptance |
+| #864 | `9354fb545f75e8b092e55abf8476342785ff30f7` | Atomic bounded chat-history retention under quota |
+| #865 | `4884add86ca3769cbf5f7a5491495673623af176` | Browser Agent OS IndexedDB seeding rollback/retry |
+| #866 | `944693ba04bd72866915b5f1acd5a9d4773af2b3` | Source-URL-bound evidence idempotency |
+
+The inspected PR #856 is cleanly mergeable against current main and has passed the current exact-head GitHub workflows (DarkFinMo CI, Data Studio/ML/Forecast browser smoke, PostgreSQL 18 scheduler conformance, Android Companion, real-source/Evolution, signed-in owner review, and scheduler OS sandbox qualification) plus CircleCI. The latest supplemental scoped security/data-flow review is tied to that exact head (review ID `6549348389`). It confirms the inspected current UI research routes use same-origin JSON POST bodies and server-side preflight before dispatch. Remaining limitations: heuristic detection is not comprehensive PII detection; legacy GET compatibility remains; downstream proxy/APM body logging has not been exhaustively audited; provider-specific privacy controls and approved user terms/age/access disclosures are still prerequisites.
+
+No PR has been merged. PR self-review comments are not independent GitHub approvals. Main protection remains unconfigured; do not merge or commission changes until the issue #844 gate is satisfied. After that gate, integrate #856 before overlapping Entity Core recovery work, then rebase/revalidate dependent heads instead of merging duplicate or stale branches.
+
+### Search provider and product-policy gate
+
+Issues #842 and #843 remain open.
+
+- The main general-web provider registry still uses public SearXNG HTML instances and DuckDuckGo HTML, with Google News RSS as a news-only fallback. RSS success does not satisfy general-web search acceptance.
+- Tavily's official keyless guide documents `POST /search` and `/extract` with `X-Tavily-Access-Mode: keyless`; it describes keyless usage as free, rate-limited and suitable for exploration/light use, but does not publish a numeric quota or production SLA. It says to switch to an API key for production/higher limits. The free Researcher account plan separately has 1,000 credits/month, no card, and no charges unless pay-as-you-go is enabled. Do not conflate that account quota with keyless traffic limits.
+- Tavily's official customer-application guidance permits commercial customer-facing applications and the free Researcher plan, subject to 18+ access, server-side key storage, and downstream AUP compliance. Its current privacy guidance directs the developer to screen sensitive inputs and enable PII Restrictions. Public docs reviewed do not establish that PII Restrictions is available/enforced for the free Researcher plan or keyless mode.
+- No Tavily/You.com provider, API key/account, billing setting, feature flag, user legal terms, privacy notice, consent or age gate was added. Obtain owner-approved product/legal policy and confirm provider controls before any integration. A bounded free-tier pilot must also pass Render-network connectivity, rate-limit, result-quality, timestamps, cancellation and exhaustion tests before exposure to users.
+
+Official Tavily sources reviewed 30 December 2026:
+- Keyless access: https://docs.tavily.com/documentation/keyless
+- Customer applications: https://help.tavily.com/articles/5880393096-permitted-use-customer-applications
+- Billing/quotas: https://help.tavily.com/articles/8298987937-billing-credits-usage-limits
+- PII restrictions guidance: https://help.tavily.com/articles/5154685404-restricted-uses-ai-functionality
+
+### Remaining acceptance sequence
+
+1. Have a repository administrator apply and verify issue #844's main protection/ruleset requirements. This integration cannot perform that administrative write.
+2. Integrate the exact-head validated privacy/query-transport correction #856 only after the governance gate, then verify resulting main CI and Render deployment separately.
+3. Rebase and revalidate overlapping recovery PRs; preserve no-replay semantics for uncertain tool mutations and exact Data Scout/Risk checkpoint provenance.
+4. Continue issue #555 with concurrent PostgreSQL lease/claim interleavings, per-tool durable output/reconciliation, owner-controlled cross-device restore integrity/schema/duplicate-import checks, native quota and free-tier acceptance.
+5. Continue search provider qualification under #842/#843; do not count RSS as general-web coverage and do not enable a provider without policy, quota, privacy and Render-network evidence.
+6. Resume the remaining Entity Core/Universal Agent Runtime and six-employee end-to-end cohorts only after the priority chat/search and persistence/recovery paths have passed production acceptance.
+
+**No claim of L3/L4 autonomy, always-on worker availability, production search restoration, fully privacy-certified input handling, or complete six-employee operational acceptance is made by this checkpoint.**
+
+
+---
+
+## Post-checkpoint continuation delta — 30 December 2026
+
+This note is later than the main dated checkpoint above and supersedes its open-PR count only. All earlier state remains historical.
+
+### Current open pull requests
+
+- The checkpoint above was last reconciled at 14 open PRs: 12 code PRs (#855–#866) and two documentation PRs (#808, #867).
+- PR #868 was subsequently opened for the browser model diagnostic revision mismatch. The current open count is therefore **15 PRs: 13 code PRs (#855–#866 and #868), plus two documentation PRs (#808 and #867)**.
+- PR #868 current head: `a8be393a47e2a7442604df06bb19a7705e21473c`. It replaces mutable Hugging Face `resolve/main` diagnostic URLs with the immutable `modelUrl` selected by the reviewed browser-model artifact manifest. Its no-network regression verifies the config and shard probes use that pinned revision and preserve the one-byte shard Range request.
+- The first push validation of PR #868 failed one pre-existing structural assertion that still required the removed `BROWSER_MODEL_CATALOG.map(...)` URL builder. The new diagnostic behavior test itself passed. The assertion was updated to require the pinned-manifest contract; the replacement exact-head validation is still in progress at this checkpoint delta. **Do not count #868 as fully validated until all replacement exact-head GitHub Actions and CircleCI checks complete successfully.**
+- This change aligns diagnostics with the approved immutable revision but does not verify the downloaded model weights. The artifact manifest still reports `weightsContentVerified: false` and `benchmarkEligible: false`; issues #558, #553 and #554 remain open.
+
+### Recovery concurrency acceptance
+
+PR #858 current exact head `440aabfbba354363dc03f978b2a07e2e05f56d1f` adds deterministic PostgreSQL 18 lock-wait interleavings:
+- Two independent claimants are observed waiting behind one held task-row lock; after release only one obtains generation 1.
+- An expired-lease takeover is queued ahead of an old-generation event write and checkpoint write on independent sessions; after generation 2 commits, both old-generation writes fail with SQLSTATE `42501`.
+- Exact-head push/PR DarkFinMo CI, isolated Agent OS Function package/standalone validation, PostgreSQL 18 canonical claim fencing, PostgreSQL scheduler conformance, Android Companion, scheduler OS sandbox qualification and CircleCI all passed on this exact head.
+- This is disposable PostgreSQL concurrency acceptance, not Neon production acceptance or proof of exactly-once behavior for arbitrary external side effects. Issue #555 remains open.
+
+### Search-provider contract follow-up
+
+Issue #842 now records two additional no-card candidates:
+- SearchApi.io advertises 100 free requests without a card. Its current Terms of Service prohibit reselling, redistributing or offering the Service to third parties without prior written consent. Its DPA describes processing searches on behalf of end users, but that does not override the service-offer restriction; written approval for the exact public DarkFinMo application and source-display/retention rights is required.
+- Serper advertises 2,500 free queries without a card. Its Terms describe a B2B service that does not provide consumer/end-user services and require attribution/source notices. Written permission for server-side public-app searches and the result-display/storage model is needed.
+- Neither candidate is approved or integrated. No key, account, billing toggle, feature flag, user query or production setting changed. Public RSS remains a news-only fallback, not general-web search.
+
+**Release boundary is unchanged:** main SHA remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render deployment `dep-dcp8meh5efls73fre8eg` remains live on that SHA; main branch protection remains disabled and rulesets empty. No PR was merged and no production change was made.
+
+
+---
+
+## Final continuation delta — 30 December 2026 (post PR #869)
+
+This note is later than the preceding continuation delta and supersedes the open-PR count and PR #868/#869 validation state only.
+
+### Current open pull requests
+
+The current open count is **16 PRs: 14 code PRs and two documentation PRs**:
+- Code: #855–#866 (12), #868 and #869 (2).
+- Documentation: stale draft #808 and continuation checkpoint PR #867.
+
+### Browser model diagnostic pin — PR #868
+
+PR #868 remains open at exact head `a8be393a47e2a7442604df06bb19a7705e21473c`. Exact-head push and PR DarkFinMo CI passed; the PR workflow included full tests/browser regression and isolated Agent OS Function package/standalone-entry validation. Data Studio/ML/Forecast browser smoke, Entity Core real-source/Evolution qualification and CircleCI passed. Scoped self-review COMMENT `6549767128` is tied to that exact head.
+
+The change makes diagnostics probe the same immutable artifact-manifest revision that the inference worker loads rather than mutable `resolve/main`. It does **not** verify downloaded weight bytes; `weightsContentVerified: false` and `benchmarkEligible: false` remain. Issues #558, #553 and #554 remain open.
+
+### SearXNG parser recovery — PR #869
+
+PR #869 is open, cleanly mergeable against main, at exact head `02a043606569e9eed0faf09b54d1a86397298186`. Exact-head validation:
+- Push DarkFinMo CI [52591836573](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52591836573) — passed.
+- PR DarkFinMo CI [52591841206](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52591841206) — passed typecheck, full repository tests/smoke, SQLite SIGKILL recovery, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed on the exact same head.
+- Scoped exact-head review COMMENT `6549930250`.
+
+The adapter keeps the existing registered SearXNG HTML request as the primary path, and only retries that same origin with documented `format=json` after an unparseable HTML response. It preserves the same query/time range/cancellation/deadline, uses a bounded 1 MB JSON response, requires safe result URLs, maintains a format-neutral source identity and normalizes the documented timezone-qualified `pubdate` string. It refuses JSON retry for explicit no-results and detected CAPTCHA/access challenges. Empty JSON arrays become `no_results`; non-empty arrays containing only unsafe/malformed rows become `unavailable`.
+
+This is CI qualification only. Individual SearXNG instances must explicitly enable JSON output; disabled instances remain unavailable. Render-network reachability, configured instance availability, result quality in production and general-web commercial/provider rights are still unverified. This is not production search restoration and does not close issue #842.
+
+### Validation chronology and release boundary
+
+The preceding checkpoint's statement that PR #868 validation was still running is historical and superseded by the passing results above. This checkpoint PR itself now has a new documentation commit; its earlier CI results do not automatically validate this new head. Re-run exact-head GitHub Actions and CircleCI before treating this updated document as validated.
+
+Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`; Render production remains live on that main SHA at deployment `dep-dcp8meh5efls73fre8eg`. Main protection is still disabled and repository rulesets remain empty. No PR was merged, no deployment triggered, and no provider, credential, database, worker, schedule, permission or billing setting changed.
+
+
+---
+
+## Final continuation delta — 30 December 2026 (after PR #870)
+
+This note is later than the previous checkpoint delta. It supersedes the prior open-PR count and records the exact final status of the newest recovery acceptance PR.
+
+### Current open PR inventory
+
+The current open inventory is **17 PRs: 15 code PRs and two documentation PRs**:
+- Code PRs #855–#866 (12) plus #868, #869 and #870 (3).
+- Documentation PRs #808 (stale draft) and #867 (continuation checkpoint).
+
+### Repeat-import recovery acceptance — PR #870
+
+PR #870 current exact head is `2be25fd076aa34fa905038a2b2e4f79216d4678f`. It is test-only and validates re-importing the same owner/account-bound recovery snapshot twice through the production snapshot/merge functions:
+- Full merged state after the second import equals the first import.
+- No additional tasks, trace events, evidence/private memories, checkpoints, workspace artifacts, tool invocations, Risk verifications, owner dispositions, model invocations or Quant receipts are added.
+- Task, trace, memory, invocation, verification and disposition IDs remain unique.
+- A task that was running in the source browser remains interrupted; repeat restore does not revive it.
+
+Exact-head validation:
+- Push DarkFinMo CI [52593878256](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52593878256) — passed.
+- PR DarkFinMo CI [52593899398](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52593899398) — passed full typecheck/tests/build/built-server smoke, full browser regression and isolated Agent OS Function bundle/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed.
+- Scoped exact-head COMMENT self-review `6550080210`.
+
+This closes a merge-layer repeat-import idempotency test gap only. It is not physical cross-device hardware acceptance or production persistence certification; issue #555 remains open for other device/storage/reconciliation gates.
+
+### Search PR integration dependency
+
+PRs #856 (external-query privacy and POST transport), #859 (news-only fallback) and #869 (SearXNG JSON parser recovery) all modify the shared `web-search.mjs` / search-test path. They must not be integrated as if independent stale branches. After the main protection gate is applied:
+1. Integrate #856 first to land the server-side query privacy guard and POST transport contract.
+2. Rebase #859 and #869 onto the resulting main head, resolve the shared search module/test changes together, and re-run all exact-head CI/CircleCI/browser checks.
+3. Keep #869's provider limitation explicit: JSON format must be enabled by each SearXNG instance; CI does not prove Render-network reachability, public-instance availability or production general-web restoration.
+
+### Current release boundary
+
+- Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Render `darkfinmo-production` remains live on that exact main SHA at deployment `dep-dcp8meh5efls73fre8eg`.
+- Fresh branch read continues to show main unprotected and repository rulesets empty. Issue #844 remains the merge gate; the connected integration has no administrative write action for branch protection.
+- No PR was merged; no production deployment, database migration, provider credential, billing, worker, schedule or permission setting changed.
+
+**Current production search, real network/provider quality and user-visible same-turn chat delivery remain unverified.** Code/CI validation is not production acceptance.
+
+
+---
+
+## Continuation audit — 30 December 2026 (search parser false-positive follow-up)
+
+This entry is newer than the preceding continuation delta and supersedes its PR #869 and #870 exact-head references. It also refreshes the current PR inventory and production-search evidence. Earlier entries remain chronological history.
+
+### Live release baseline
+
+- GitHub `main` remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Render `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) remains live on that exact SHA at deployment `dep-dcp8meh5efls73fre8eg`; its build and deploy completed successfully.
+- The fresh branch read still reports `main` unprotected, required-check enforcement `off`, and no required contexts. The repository rulesets endpoint returns an empty array. Issue #844 remains the release gate. The connected GitHub integration has no administrative action to change branch protection or rulesets.
+- Since the current Render deployment, the queried service-event range returned the successful build/deploy events and no `server_failed` or `server_restarted` event. This is not an end-to-end uptime probe.
+- The production app-log query for `public_search_request` and request-log query for `/api/v1/research/search` returned no records between 28 December 2026 16:17 UTC and 30 December 2026 10:45 UTC. Direct requests to the public search endpoint and its status route could not be resolved from this execution environment (DNS failure). These observations do **not** prove zero user traffic, and do not prove the search service is either healthy or broken. Production general-web retrieval remains unverified.
+
+### Current PR inventory
+
+The latest open-PR inventory contains **17 PRs: 15 code PRs and two documentation PRs**. The exact-head checks and current branch SHA must be read independently; PR-body validation sections can lag behind late commits. In particular, the current #869 and #870 entries below replace older SHAs recorded in the preceding delta.
+
+### General-web search parser recovery — PR #869
+
+PR #869 remains open against current main at exact head `70313b74f99c0fe3e9b775cc61e1802915376d66`. This head includes the final false-positive correction:
+
+- The existing configured SearXNG HTML request remains first; healthy parsed HTML returns without another request.
+- Explicit no-results HTML remains `no_results`; a detected access challenge remains unavailable and does not trigger a format change.
+- Only an otherwise successful but unparseable HTML page receives one `format=json` retry against the **same registered SearXNG origin**, using the same query, time range, cancellation signal and source deadline. JSON content type and the existing 1 MB response bound are required; only safe HTTP(S) result links are accepted.
+- The challenge detector previously treated any occurrence of the words “Cloudflare” or “CAPTCHA” as an access challenge. The current head now requires challenge-specific markup or challenge phrases; a regression ensures legitimate Cloudflare DNS/CAPTCHA search-result content still passes through the ordinary HTML parser. Existing challenge-page tests continue to check that challenge destinations cannot become evidence and that no JSON retry is attempted.
+- SearXNG's timezone-qualified `pubdate` format is normalized without inventing dates. Empty JSON result arrays are distinguished from non-empty arrays containing only unsafe/malformed rows.
+
+Exact current-head validation status at this audit:
+- Push DarkFinMo CI [52733848075](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52733848075) — in progress.
+- PR DarkFinMo CI [52733855576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52733855576) — in progress.
+- CircleCI `ci/circleci: verify` — passed on the exact head.
+- The earlier exact-head comments and GitHub Actions results for `02a0436`, `a4d2220` and earlier commits do not validate this newly amended head. Add a fresh scoped self-review only after the new CI completes.
+
+This remains a narrow parser recovery. It does not prove any configured public SearXNG instance enables JSON, does not qualify Render-network reachability, and does not restore general-web production acceptance. No provider, credential, environment variable, user query, database, worker or deployment setting was changed.
+
+### External-query privacy and POST transport — PR #856
+
+PR #856 remains open at exact head `43c8d53ca1d801750d614e0748e23ce3d914a4df`, based on current main. Exact current-head evidence:
+- Push DarkFinMo CI [52522728397](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522728397) — passed.
+- PR DarkFinMo CI [52522737226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737226) — passed.
+- Data Studio/ML/Forecast browser smoke [52522737176](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737176), PostgreSQL scheduler conformance [52522737319](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737319), Android Companion [52522737292](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737292), real-source/Evolution [52522737327](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737327), signed-in owner review [52522737244](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737244), and scheduler sandbox [52522737113](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52522737113) — passed.
+- CircleCI `ci/circleci: verify` — passed on the same SHA.
+
+The PR moves inspected in-app query-bearing research requests into same-origin JSON POST bodies and screens likely private or authentication data before third-party provider dispatch. It also screens the separate Social Research hashtag field at the HTTP boundary and service layer. This is heuristic data-loss prevention, not complete PII detection, consent/lawful-basis enforcement, or privacy certification. Legacy GET compatibility remains and downstream proxy/APM body logging has not been exhaustively audited. Issues #842 and #843 remain provider/legal gates.
+
+### Repeat-import recovery acceptance — PR #870
+
+PR #870 remains open and mergeable at exact head `abfaf39fcdf84d5f9632e610f41747b01251cfb3`. Its PR description was reconciled to this actual head after identifying a stale SHA. The change is test-only and checks that importing the same encrypted account backup twice leaves the merged state unchanged, adds no duplicate ledger records, preserves unique identities, and does not revive a task that was running in the source browser.
+
+Exact current-head evidence:
+- Push DarkFinMo CI [52594864834](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594864834) — passed.
+- PR DarkFinMo CI [52594873405](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594873405) — passed.
+- PR browser/data-workspace checks [52594873654](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52594873654) — passed.
+- CircleCI `ci/circleci: verify` — passed on the same SHA.
+- Scoped self-review COMMENT `6559020839` is anchored to this exact head; it is not an independent approval.
+
+This closes a test gap in repeat-import idempotency only. It is not physical cross-device acceptance or production persistence certification; issue #555 remains open.
+
+### Integration order and release boundary
+
+- Keep PR #856 as the first search-path integration candidate because its privacy preflight and POST transport changes overlap `web-search.mjs` and related research surfaces.
+- Rebase/reconcile #859 and #869 after #856 is integrated; do not treat their shared search module/test changes as independent branches. Run full exact-head CI, browser acceptance and CircleCI on the reconciled result.
+- Keep #870 separate as test-only recovery acceptance; revalidate it after any future main change that affects recovery code or its test dependencies.
+- No PR was merged and no production deployment was triggered during this continuation. Main protection remains disabled, so the merge gate is not satisfied. No database migration, provider credential, billing setting, worker, scheduler, recurring job or autonomy permission was changed.
+- P0 acceptance remains open: live public-source reachability and result quality, originating-chat same-turn delivery on the deployed service, durable result/source evidence, and independently verified user-facing production behavior must be demonstrated before claiming search restoration.
+
+**No production deployment, merge, migration, provider enablement, credential change, worker/schedule activation or autonomy-level increase was performed during this audit.**
+
+
+---
+
+## Search parser finalization — 30 December 2026
+
+This update supersedes the earlier #869 intermediate-head/pending status in the preceding continuation audit. The current open-PR inventory was reread after CI completion: 17 open PRs (15 code and two documentation PRs).
+
+### PR #869 final exact head
+
+- Current branch head: `71e9f222306fa764d555f0259b8265f8db64d9dd`, based on main `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- Scope remains two files: `web-search.mjs` and `web-search.test.mjs`.
+- Push DarkFinMo CI [52735757224](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52735757224) — passed.
+- PR DarkFinMo CI [52735764262](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52735764262) — passed typecheck, full tests/smoke checks, production build, built-server/API smoke, full browser regression, and isolated Agent OS Function package/standalone-entry validation.
+- CircleCI `ci/circleci: verify` — passed on the same exact SHA.
+- Scoped exact-head COMMENT self-review: `6559182752`; this is not an independent approval.
+
+The parser still requests HTML first; explicit no-results and access challenges are not retried; only a successful unparseable HTML page gets one JSON retry against the same configured SearXNG origin. The final challenge detector uses provider-specific challenge markup or access-check phrases from page titles/prominent headings, avoiding ordinary Cloudflare/CAPTCHA documentation false positives. Tests cover both legitimate documentation and actual challenge/anomaly fixtures.
+
+The earlier attempts are intentionally retained in the PR's history. They exposed and corrected an overbroad phrase match, a malformed escaped heading-regex delimiter and a stale expected fixture title. The final SHA above is the only currently valid exact-head acceptance evidence. The JSON retry still depends on each SearXNG operator enabling JSON; it does not establish production provider availability or real-world source quality.
+
+### Current production and release boundary
+
+- Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`.
+- The latest Render production deploy remains `dep-dcp8meh5efls73fre8eg` live on that exact SHA.
+- Fresh branch read: `main.protected=false`, required status check enforcement `off`, contexts/checks empty; repository rulesets were previously read as an empty array. Issue #844 remains open.
+- Production search requests/logs were not observed in the inspected Render query window and the production research endpoint could not be DNS-resolved from this execution environment. This does not prove absence of user traffic or prove production search healthy/broken. General-web production retrieval remains unverified.
+- No PR merged and no production deployment occurred. No external provider was enabled, no key/account/billing/secret changed, and no DB/worker/scheduler/permission state changed.
+
+Next integration dependency remains: review and merge #856 privacy/POST transport only after #844 protection is enforced; then reconcile the shared `web-search.mjs` changes from #859 and #869 together and rerun exact-head GitHub Actions, browser regression and CircleCI. Preserve #842/#843 provider/legal controls; Tavily is a documented candidate only, not enabled or approved. #870 remains a separate test-only repeat-import acceptance PR; it does not close physical cross-device recovery issue #555.
+
+
+---
+
+## Additional recovery, evidence and model review — 30 December 2026
+
+This update records a further exact-head review pass after the search parser and checkpoint validation. It does not change the 17-open-PR inventory or release boundary.
+
+### Source-bound evidence identity — PR #866
+
+Current head `944693ba04bd72866915b5f1acd5a9d4773af2b3`; exact-head push [52572549561](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572549561), PR [52572564011](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572564011), Data Studio/ML/Forecast browser [52572563872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52572563872), and CircleCI all passed. Scoped self-review COMMENT `6559267301`.
+
+The helper binds task/purpose scope to a canonical HTTPS source URL, ignores fragments but preserves query identity, and hashes the identity with SHA-256. All reviewed Browser Agent OS public-evidence write paths use source-based keys rather than result indices. The evidence ledger verifies the source URL before returning an existing idempotent record and rejects reuse against a different publisher URL. Result-order reversal tests assert that fact IDs remain bound to their own URLs. This is not a system-wide exactly-once guarantee; opaque query-string variants can remain distinct.
+
+### Immutable model diagnostic revision — PR #868
+
+Current head `a8be393a47e2a7442604df06bb19a7705e21473c`; exact-head push [52589411744](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589411744), PR [52589423191](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589423191), Real-source/Evolution [52589422647](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589422647), Data Studio/ML/Forecast browser [52589422879](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52589422879), and CircleCI all passed. Scoped self-review COMMENT `6559267583`.
+
+Diagnostics now probe the same immutable model revision used by the inference worker, not mutable `resolve/main`. Shard checks use a one-byte range and abort after headers. The manifest continues to declare model weights unverified, digest null and benchmark eligibility false; this does not certify loaded model weights or implement the later backend-first model-loading architecture.
+
+### IndexedDB conversation retention — PR #864
+
+Current head `9354fb545f75e8b092e55abf8476342785ff30f7`; exact-head push [52567559510](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567559510), PR [52567568178](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567568178), Data Studio/ML/Forecast browser [52567568089](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52567568089), and CircleCI all passed. Scoped self-review COMMENT `6559267912`.
+
+The local chat history read, oldest-first pruning and new conversation put occur in one IndexedDB transaction. Updates do not consume an additional history slot; inserts remove only the excess rows. A failed put aborts the transaction and restores the pruned record. A browser acceptance exercises both success and rollback through the real new-chat action. The injected quota fault is deterministic test coverage, not physical-device storage qualification.
+
+### Completed checkpoint replay — PR #857
+
+Current head `727ce1d13b8f82b490c0578258dfd2e8df1f9266`; exact-head push [52518263469](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518263469), PR [52518271498](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271498), owner-review [52518271444](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271444), Real-source/Evolution [52518271582](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271582), Data Studio/browser [52518271474](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52518271474), and CircleCI all passed. A scoped exact-head self-review COMMENT is recorded as `6559274234`.
+
+The full-record adapter scopes checkpoints by agent/task/step/run/account and rejects trace mismatch. Completed replay requires explicit matching run identity, matching outer/embedded attempt, executor/agent identity, bounded persisted output and current memory/workspace permissions. It returns cached output without repeating the handler or memory/workspace side effects. Started/failed records continue through the handler path. This protects completed agent-step replay, not arbitrary external side effects.
+
+### Additional process-kill and same-run recovery coverage
+
+- PR #860 at `cd064031468845237d0e1c0432c53c713e7b4f63` has successful push CI [52529308761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529308761), [52529308874](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529308874), PR matrix [52529390014](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390014), [52529390091](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390091), [52529390019](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390019), [52529390043](https://github.com/mixmasti12-create/darkfinmo/actions/runs/52529390043), and CircleCI. Its existing scoped review covers the real Node process-kill boundary while a Risk Auditor review is durably started.
+- PR #855 same-run Risk Auditor restart is test-only; its exact-head push/PR/CircleCI checks and existing scoped review passed. It complements #857's completed-output replay and #860's process-kill acceptance.
+
+### Release and production boundary unchanged
+
+Main remains `33e4f2cc4d48965e331fffcf831024753d11981f`, unprotected with required-check enforcement off and no repository rulesets. Render remains live on that SHA at `dep-dcp8meh5efls73fre8eg`. All PRs remain open. No merge, deployment, schema migration, provider activation, credential/billing change, worker/schedule activation or autonomy permission change was made. Keep #844 open until required main protection is applied and freshly read back.
+
+
+---
+
+## Provider qualification addendum — 30 December 2026
+
+Issue #842 now has an additional official-source comparison comment (`8219033916`). The provider ranking is unchanged, but the retention and tier constraints are now explicit:
+
+- **Tavily Researcher remains the leading candidate:** official pricing lists 1,000 monthly credits with no card; current official terms explicitly permit commercial/customer-facing backend-triggered use on the free plan. Its output-retention guidance permits long-term storage of search metadata/snippets and derived facts/summaries, while underlying web-page rights remain subject to publishers. PII Restrictions must be enabled per Tavily's own privacy guidance, but its availability/enforcement on free Researcher is not established by the reviewed public docs. Sources: `https://www.tavily.com/pricing`, `https://help.tavily.com/articles/8298987937-billing-credits-usage-limits`, `https://help.tavily.com/articles/5880393096-permitted-use-customer-applications`, `https://help.tavily.com/articles/1612400809-storing-caching-retaining-output`, `https://help.tavily.com/articles/5154685404-restricted-uses-ai-functionality`.
+- **Brave Search API is not a direct fit for durable Entity Core evidence:** the current API plan includes $5 monthly credits, but its terms restrict storage/caching of Search Results to transient operational use and prohibit training/improving AI models with the results. Standard request logging retains query parameters and headers for 90 days. A separate retention/flow design and explicit legal review would be needed before any use. Sources: `https://brave.com/search/api/`, `https://api-dashboard.search.brave.com/documentation/resources/terms-of-service`, `https://api-dashboard.search.brave.com/documentation/resources/help-feedback`.
+- **Exa Starter is not yet qualified for this commercial product:** official pricing advertises $10 monthly free credits without a payment method but labels the tier `For Individuals`; Exa says ZDR is only on paid Growth/Enterprise. Current evidence does not prove a no-card commercial customer-facing use right or appropriate retention control for the Starter tier. Sources: `https://exa.ai/pricing/`, `https://exa.ai/enterprise`.
+- **SearXNG JSON remains instance-controlled:** official SearXNG docs say formats are configurable and many public instances disable JSON; PR #869's fallback stays on the same registered instance and reports disabled JSON as unavailable, without bypassing controls. Source: `https://docs.searxng.org/dev/search_api.html`.
+
+No provider was enabled, no account/key/billing change occurred, and no external request was sent. Tavily remains an unapproved candidate until the free-tier PII Restrictions gate, server-side key isolation (if keyed mode is selected), hard no-pay-as-you-go limit, owner-approved terms/18+ disclosures, quotas, and Render production acceptance are resolved. Do not route user queries to any provider on the basis of this documentation-only research.
+
+
+### Tavily query-data handling qualification — 30 December 2026
+
+A further official-source review is recorded in issue #842 comment `8219060354`. Tavily's published Privacy Policy (last updated 24 November 2025) states that portions of query data may be used to improve future responses unless the contract says otherwise, and that query data may be shared with third-party search-index providers when Tavily's own index cannot retrieve requested content. Tavily's Platform Terms (last updated 4 May 2026) require the Customer to provide privacy notices and obtain legally required consents for personal data in Customer Input. Tavily's DPA guidance says a DPA is available to Enterprise and self-serve customers subject to GDPR; infrastructure is primarily US-based, with EU data region potentially Enterprise-only. Public support guidance continues to require application-side sensitive-query filtering and recommends turning on PII Restrictions, but does not confirm Researcher/free-tier availability. Sources: `https://www.tavily.com/privacy`, `https://www.tavily.com/terms` (sections 3.4–3.8), `https://help.tavily.com/articles/5154685404-restricted-uses-ai-functionality`, `https://help.tavily.com/articles/8202749643-gdpr-dpa-security-documentation`.
+
+Therefore, DarkFinMo's client/server heuristic screening is not a sufficient Tavily qualification by itself. Before activation, confirm PII Restrictions on the free tier, query-retention/training/index-subprocessor handling for Search/Extract, applicable DPA/data-location terms, and owner-approved user disclosures/consent. Do not send user-originated real queries to any external provider before those gates. Tavily remains an unapproved candidate. No API account/key, provider, terms acceptance, external query, or production setting was changed.
+
+---
+
+## Source-verified continuation — 1 January 2027
+
+### Main, production and release controls
+
+- GitHub `main` remains `33e4f2cc4d48965e331fffcf831024753d11981f`. Its latest recorded DarkFinMo CI run `52333849611` passed; the GitLab mirror run `52333849573` also passed. The repository has not advanced since the 28 December main commit in this audit.
+- Render `darkfinmo-production` remains live on that exact main SHA in deployment `dep-dcp8meh5efls73fre8eg` (deployment succeeded on 28 December 2026). Auto-deploy remains checks-pass. No merge, manual deployment, rollback, configuration change, migration or production write was performed.
+- A Render request-log query for public-research/search paths over the inspected 25 December–1 January window returned no matching rows. This does not establish that no requests occurred, and it is not evidence that the production search path is healthy or broken. No live external search query was sent during this audit.
+- The repository rulesets endpoint currently returns an empty list. The classic branch-protection endpoint returned 403 to the integration; issue #844's last verified read recorded `protected=false`, protection disabled and no required status-check enforcement. Treat main governance as unresolved; do not describe the protection gate as fixed.
+
+### P0 chat/search trace and acceptance boundary
+
+- The main chat path was traced from `runPublicResearch` through source normalization/page retrieval, Data Scout evidence capture, Risk Auditor provenance/report-integrity checks, Commander's retrieval-only or local-model report draft, and `persistTaskResult` back to the originating conversation. The no-model path deliberately produces a deterministic retrieval summary rather than fabricating an answer.
+- `.qa/entity-core-chat-browser.mjs` exercises the originating transcript with deterministic search/page fixtures. It checks source title/link, separately preserved search and page retrieval timestamps, an explicit unverified evidence boundary, collapsed source/trace disclosures, Data Scout and Risk Auditor task events, duplicate-submit suppression, storage-failure fail-closed behavior and interrupted-task recovery. This is automated synthetic/browser evidence, not a live-provider or real-owner-task acceptance.
+- The production request-log query returned no search rows, and public-source terms/network qualification remains open. Therefore P0 has meaningful implementation and synthetic browser coverage, but real production-source usefulness and owner-task acceptance remain unverified.
+
+### Search/privacy integration review — PR #871
+
+- PR #871 exact head `690d2ea9f8a0eba959210075c5ff6edb5483caf1` passed its DarkFinMo CI, the isolated Agent OS Function bundle/standalone validation, CircleCI `ci/circleci: verify`, and the dedicated PostgreSQL, scheduler sandbox, Android, signed-in owner-review, real-source/Evolution and Data Studio/ML/Scientist Lab/Forecast browser workflows.
+- A scoped COMMENT self-review was added to the exact head (review ID `6584649835`). The reviewed changes move updated first-party research callers to same-origin POST bodies, apply conservative query screening before third-party dispatch, avoid query text in the added bounded telemetry, add a same-instance SearXNG JSON parser fallback without challenge bypass, and restrict Google News RSS fallback to news-intent/date-window cases after the general relevance gate.
+- Limitations remain explicit: the DLP is heuristic rather than comprehensive; the compatibility GET route still accepts query text in URLs; upstream public search requests transmit the allowed query to third-party hosts; terms/operator permission and Render network reachability are not established. Issues #842 and #843 remain open. No user query or provider activation is claimed.
+
+### Date-fixture correction and adaptive intelligence plan — PR #873
+
+- PR #873 adds `docs/ENTITY_CORE_ADAPTIVE_INTELLIGENCE_ECAI_EXTENSION_2027-01-01.md` as a planned/adopted direction only. It preserves the controlling P0–P9 sequence, the single DarkFinMo/Entity Core architecture, six permanent employees, runtime separation and P9 final owner-verification gate. No ECAI stage is claimed as implemented or accepted.
+- The original exact-head CI failure was isolated to a hard-coded future timestamp in `scripts/entity-core-quant-source-candidates.test.mjs`: `2027-01-01T00:00:00Z` was no longer in the future when CI ran on 1 January 2027. The production capture-validation rule was not changed. The test now computes `Date.now() + 24 hours` for the future fixture.
+- Corrected exact PR head: `2118118a1a4344b77e3fe4f59b3630134bc9b2e1`. CircleCI `ci/circleci: verify` passed. Fresh push DarkFinMo CI run `53166192252` and PR DarkFinMo CI run `53166200934` were in progress at this checkpoint observation; do not claim either passed until both finish successfully.
+
+### Open pull-request inventory — 1 January 2027
+
+The following 17 PRs were open in the live search. All except #808 targeted main SHA `33e4f2cc4d48965e331fffcf831024753d11981f`; #808 was based on older main SHA `8245680f96f34c11d5dbdb88e392d21aebd1c684` and GitHub reported it not cleanly mergeable. CI status below is for the exact head shown, not a later branch tip.
+
+| PR | Exact head | Exact-head checks observed | Scope / disposition |
+|---:|---|---|---|
+| #873 | `2118118a1a4344b77e3fe4f59b3630134bc9b2e1` | CircleCI passed; push and PR DarkFinMo CI in progress | ECAI plan + dynamic future-date test fixture; keep open pending both CI runs. |
+| #871 | `690d2ea9f8a0eba959210075c5ff6edb5483caf1` | DarkFinMo CI, Agent OS bundle, CircleCI and dedicated browser/sandbox/PostgreSQL/Android/owner-review/real-source workflows passed | Search/privacy/news/SearXNG integration; scoped COMMENT review recorded; #842/#843 and main governance remain open. |
+| #872 | `18d180412fd1eec8841ba3dad0af790e45c9e3df` | DarkFinMo CI, CircleCI, Data Studio/ML/Scientist Lab/Forecast, owner-review and real-source/Evolution workflows passed | Read-only destination-aware recovery preview; synthetic acceptance only, not coordinated multi-runtime restore. |
+| #867 | `88f5aee3e2ba64f028c78ec13a11b35630b58533` (before this append) | Push/PR DarkFinMo CI, isolated Agent OS bundle and CircleCI passed on this prior head | Continuation checkpoint documentation; this append creates a new head requiring fresh exact-head checks. |
+| #857 | `727ce1d13b8f82b490c0578258dfd2e8df1f9266` | DarkFinMo CI, CircleCI, owner-review, real-source/Evolution and Data Studio browser workflows passed | Completed Entity Core checkpoint replay without duplicate execution. |
+| #864 | `9354fb545f75e8b092e55abf8476342785ff30f7` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Chat history pruning before quota-constrained writes. |
+| #868 | `a8be393a47e2a7442604df06bb19a7705e21473c` | DarkFinMo CI, CircleCI, real-source/Evolution and Data Studio workflows passed | Model diagnostics bound to the same immutable artifact revision used for loading; actual model-weight verification remains separate. |
+| #866 | `944693ba04bd72866915b5f1acd5a9d4773af2b3` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Agent OS evidence idempotency bound to source URL. |
+| #870 | `abfaf39fcdf84d5f9632e610f41747b01251cfb3` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Repeated backup import idempotency test. |
+| #858 | `440aabfbba354363dc03f978b2a07e2e05f56d1f` | DarkFinMo CI, CircleCI, PostgreSQL claim-fencing, scheduler sandbox and Android workflows passed | Expired-claim generation fencing; not Neon production acceptance. |
+| #863 | `c48b2a6d57e21fb494ec0189600d2cf7f0ecf4c2` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Entity Core IndexedDB quota failure coverage. |
+| #865 | `4884add86ca3769cbf5f7a5491495673623af176` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Atomic Browser Agent OS IndexedDB seed abort after quota errors. |
+| #862 | `fe8ac33cb1c8f051c6dc6f0b7703da38f1886702` | DarkFinMo CI and CircleCI passed | Prevent Node Agent OS replay after uncertain tool mutations. |
+| #861 | `7a8567f92ae7ce75acb1fe62072a06b14694f230` | DarkFinMo CI, CircleCI, owner-review, real-source/Evolution and Data Studio workflows passed | Restore completed Data Scout output after process kill. |
+| #860 | `cd064031468845237d0e1c0432c53c713e7b4f63` | DarkFinMo CI, CircleCI, scheduler sandbox, PostgreSQL and Android workflows passed | SIGKILL an active Risk Auditor review. |
+| #855 | `fdfc60f066926e3dc720e2f1b0bb51aa54d4425d` | DarkFinMo CI and CircleCI passed | Same-run Risk Auditor checkpoint-resume coverage. |
+| #808 | `00404c882f647fa9ad57fbf31248dab11fafb9d9` | DarkFinMo CI and CircleCI passed on its recorded head | Backend-first plan is stale-base and not cleanly mergeable; rebase and revalidate before any consideration. |
+
+All listed PRs remain open and unmerged in this snapshot. Green exact-head CI is not a production deployment, owner acceptance, provider-rights approval or branch-protection proof. Do not merge a stale head or infer that checks on one head validate a later commit.
+
+### Next dependency-ordered work
+
+1. Confirm both exact-head #873 DarkFinMo CI runs finish green; investigate any new failure from logs before updating the checkpoint again.
+2. Keep P0 first: close the #842/#843 provider and user-disclosure gates, then qualify the current public-search path from the actual Render network using a permitted synthetic test before claiming production usefulness. Continue to distinguish transcript fixture acceptance from live source/owner acceptance.
+3. Review exact-head code changes in the recovery/retention/Agent OS queue (#872, #857, #864, #858, #862, #861, #860, #855, #870, #863, #865, #866) and maintain dependency ordering; do not merge stale or insufficiently reviewed heads.
+4. Resolve #844 by configuring and freshly verifying required main governance through an appropriately authorized repository-administration path. The current integration has no branch-protection write action; no setting was changed here.
+5. Preserve backend-first model-loading work later in the parent roadmap. Keep production, database, worker, schedule, provider credentials and autonomy levels unchanged until their separate release gates pass.
+
+**Boundary for this observation:** no merge, deployment, database migration, provider/account/key activation, external user query, worker/schedule activation, permission expansion or owner-authority change was performed.
