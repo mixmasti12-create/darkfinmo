@@ -1161,3 +1161,68 @@ No provider was enabled, no account/key/billing change occurred, and no external
 A further official-source review is recorded in issue #842 comment `8219060354`. Tavily's published Privacy Policy (last updated 24 November 2025) states that portions of query data may be used to improve future responses unless the contract says otherwise, and that query data may be shared with third-party search-index providers when Tavily's own index cannot retrieve requested content. Tavily's Platform Terms (last updated 4 May 2026) require the Customer to provide privacy notices and obtain legally required consents for personal data in Customer Input. Tavily's DPA guidance says a DPA is available to Enterprise and self-serve customers subject to GDPR; infrastructure is primarily US-based, with EU data region potentially Enterprise-only. Public support guidance continues to require application-side sensitive-query filtering and recommends turning on PII Restrictions, but does not confirm Researcher/free-tier availability. Sources: `https://www.tavily.com/privacy`, `https://www.tavily.com/terms` (sections 3.4–3.8), `https://help.tavily.com/articles/5154685404-restricted-uses-ai-functionality`, `https://help.tavily.com/articles/8202749643-gdpr-dpa-security-documentation`.
 
 Therefore, DarkFinMo's client/server heuristic screening is not a sufficient Tavily qualification by itself. Before activation, confirm PII Restrictions on the free tier, query-retention/training/index-subprocessor handling for Search/Extract, applicable DPA/data-location terms, and owner-approved user disclosures/consent. Do not send user-originated real queries to any external provider before those gates. Tavily remains an unapproved candidate. No API account/key, provider, terms acceptance, external query, or production setting was changed.
+
+---
+
+## Source-verified continuation — 1 January 2027
+
+### Main, production and release controls
+
+- GitHub `main` remains `33e4f2cc4d48965e331fffcf831024753d11981f`. Its latest recorded DarkFinMo CI run `52333849611` passed; the GitLab mirror run `52333849573` also passed. The repository has not advanced since the 28 December main commit in this audit.
+- Render `darkfinmo-production` remains live on that exact main SHA in deployment `dep-dcp8meh5efls73fre8eg` (deployment succeeded on 28 December 2026). Auto-deploy remains checks-pass. No merge, manual deployment, rollback, configuration change, migration or production write was performed.
+- A Render request-log query for public-research/search paths over the inspected 25 December–1 January window returned no matching rows. This does not establish that no requests occurred, and it is not evidence that the production search path is healthy or broken. No live external search query was sent during this audit.
+- The repository rulesets endpoint currently returns an empty list. The classic branch-protection endpoint returned 403 to the integration; issue #844's last verified read recorded `protected=false`, protection disabled and no required status-check enforcement. Treat main governance as unresolved; do not describe the protection gate as fixed.
+
+### P0 chat/search trace and acceptance boundary
+
+- The main chat path was traced from `runPublicResearch` through source normalization/page retrieval, Data Scout evidence capture, Risk Auditor provenance/report-integrity checks, Commander's retrieval-only or local-model report draft, and `persistTaskResult` back to the originating conversation. The no-model path deliberately produces a deterministic retrieval summary rather than fabricating an answer.
+- `.qa/entity-core-chat-browser.mjs` exercises the originating transcript with deterministic search/page fixtures. It checks source title/link, separately preserved search and page retrieval timestamps, an explicit unverified evidence boundary, collapsed source/trace disclosures, Data Scout and Risk Auditor task events, duplicate-submit suppression, storage-failure fail-closed behavior and interrupted-task recovery. This is automated synthetic/browser evidence, not a live-provider or real-owner-task acceptance.
+- The production request-log query returned no search rows, and public-source terms/network qualification remains open. Therefore P0 has meaningful implementation and synthetic browser coverage, but real production-source usefulness and owner-task acceptance remain unverified.
+
+### Search/privacy integration review — PR #871
+
+- PR #871 exact head `690d2ea9f8a0eba959210075c5ff6edb5483caf1` passed its DarkFinMo CI, the isolated Agent OS Function bundle/standalone validation, CircleCI `ci/circleci: verify`, and the dedicated PostgreSQL, scheduler sandbox, Android, signed-in owner-review, real-source/Evolution and Data Studio/ML/Scientist Lab/Forecast browser workflows.
+- A scoped COMMENT self-review was added to the exact head (review ID `6584649835`). The reviewed changes move updated first-party research callers to same-origin POST bodies, apply conservative query screening before third-party dispatch, avoid query text in the added bounded telemetry, add a same-instance SearXNG JSON parser fallback without challenge bypass, and restrict Google News RSS fallback to news-intent/date-window cases after the general relevance gate.
+- Limitations remain explicit: the DLP is heuristic rather than comprehensive; the compatibility GET route still accepts query text in URLs; upstream public search requests transmit the allowed query to third-party hosts; terms/operator permission and Render network reachability are not established. Issues #842 and #843 remain open. No user query or provider activation is claimed.
+
+### Date-fixture correction and adaptive intelligence plan — PR #873
+
+- PR #873 adds `docs/ENTITY_CORE_ADAPTIVE_INTELLIGENCE_ECAI_EXTENSION_2027-01-01.md` as a planned/adopted direction only. It preserves the controlling P0–P9 sequence, the single DarkFinMo/Entity Core architecture, six permanent employees, runtime separation and P9 final owner-verification gate. No ECAI stage is claimed as implemented or accepted.
+- The original exact-head CI failure was isolated to a hard-coded future timestamp in `scripts/entity-core-quant-source-candidates.test.mjs`: `2027-01-01T00:00:00Z` was no longer in the future when CI ran on 1 January 2027. The production capture-validation rule was not changed. The test now computes `Date.now() + 24 hours` for the future fixture.
+- Corrected exact PR head: `2118118a1a4344b77e3fe4f59b3630134bc9b2e1`. CircleCI `ci/circleci: verify` passed. Fresh push DarkFinMo CI run `53166192252` and PR DarkFinMo CI run `53166200934` were in progress at this checkpoint observation; do not claim either passed until both finish successfully.
+
+### Open pull-request inventory — 1 January 2027
+
+The following 17 PRs were open in the live search. All except #808 targeted main SHA `33e4f2cc4d48965e331fffcf831024753d11981f`; #808 was based on older main SHA `8245680f96f34c11d5dbdb88e392d21aebd1c684` and GitHub reported it not cleanly mergeable. CI status below is for the exact head shown, not a later branch tip.
+
+| PR | Exact head | Exact-head checks observed | Scope / disposition |
+|---:|---|---|---|
+| #873 | `2118118a1a4344b77e3fe4f59b3630134bc9b2e1` | CircleCI passed; push and PR DarkFinMo CI in progress | ECAI plan + dynamic future-date test fixture; keep open pending both CI runs. |
+| #871 | `690d2ea9f8a0eba959210075c5ff6edb5483caf1` | DarkFinMo CI, Agent OS bundle, CircleCI and dedicated browser/sandbox/PostgreSQL/Android/owner-review/real-source workflows passed | Search/privacy/news/SearXNG integration; scoped COMMENT review recorded; #842/#843 and main governance remain open. |
+| #872 | `18d180412fd1eec8841ba3dad0af790e45c9e3df` | DarkFinMo CI, CircleCI, Data Studio/ML/Scientist Lab/Forecast, owner-review and real-source/Evolution workflows passed | Read-only destination-aware recovery preview; synthetic acceptance only, not coordinated multi-runtime restore. |
+| #867 | `88f5aee3e2ba64f028c78ec13a11b35630b58533` (before this append) | Push/PR DarkFinMo CI, isolated Agent OS bundle and CircleCI passed on this prior head | Continuation checkpoint documentation; this append creates a new head requiring fresh exact-head checks. |
+| #857 | `727ce1d13b8f82b490c0578258dfd2e8df1f9266` | DarkFinMo CI, CircleCI, owner-review, real-source/Evolution and Data Studio browser workflows passed | Completed Entity Core checkpoint replay without duplicate execution. |
+| #864 | `9354fb545f75e8b092e55abf8476342785ff30f7` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Chat history pruning before quota-constrained writes. |
+| #868 | `a8be393a47e2a7442604df06bb19a7705e21473c` | DarkFinMo CI, CircleCI, real-source/Evolution and Data Studio workflows passed | Model diagnostics bound to the same immutable artifact revision used for loading; actual model-weight verification remains separate. |
+| #866 | `944693ba04bd72866915b5f1acd5a9d4773af2b3` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Agent OS evidence idempotency bound to source URL. |
+| #870 | `abfaf39fcdf84d5f9632e610f41747b01251cfb3` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Repeated backup import idempotency test. |
+| #858 | `440aabfbba354363dc03f978b2a07e2e05f56d1f` | DarkFinMo CI, CircleCI, PostgreSQL claim-fencing, scheduler sandbox and Android workflows passed | Expired-claim generation fencing; not Neon production acceptance. |
+| #863 | `c48b2a6d57e21fb494ec0189600d2cf7f0ecf4c2` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Entity Core IndexedDB quota failure coverage. |
+| #865 | `4884add86ca3769cbf5f7a5491495673623af176` | DarkFinMo CI, CircleCI and Data Studio browser workflow passed | Atomic Browser Agent OS IndexedDB seed abort after quota errors. |
+| #862 | `fe8ac33cb1c8f051c6dc6f0b7703da38f1886702` | DarkFinMo CI and CircleCI passed | Prevent Node Agent OS replay after uncertain tool mutations. |
+| #861 | `7a8567f92ae7ce75acb1fe62072a06b14694f230` | DarkFinMo CI, CircleCI, owner-review, real-source/Evolution and Data Studio workflows passed | Restore completed Data Scout output after process kill. |
+| #860 | `cd064031468845237d0e1c0432c53c713e7b4f63` | DarkFinMo CI, CircleCI, scheduler sandbox, PostgreSQL and Android workflows passed | SIGKILL an active Risk Auditor review. |
+| #855 | `fdfc60f066926e3dc720e2f1b0bb51aa54d4425d` | DarkFinMo CI and CircleCI passed | Same-run Risk Auditor checkpoint-resume coverage. |
+| #808 | `00404c882f647fa9ad57fbf31248dab11fafb9d9` | DarkFinMo CI and CircleCI passed on its recorded head | Backend-first plan is stale-base and not cleanly mergeable; rebase and revalidate before any consideration. |
+
+All listed PRs remain open and unmerged in this snapshot. Green exact-head CI is not a production deployment, owner acceptance, provider-rights approval or branch-protection proof. Do not merge a stale head or infer that checks on one head validate a later commit.
+
+### Next dependency-ordered work
+
+1. Confirm both exact-head #873 DarkFinMo CI runs finish green; investigate any new failure from logs before updating the checkpoint again.
+2. Keep P0 first: close the #842/#843 provider and user-disclosure gates, then qualify the current public-search path from the actual Render network using a permitted synthetic test before claiming production usefulness. Continue to distinguish transcript fixture acceptance from live source/owner acceptance.
+3. Review exact-head code changes in the recovery/retention/Agent OS queue (#872, #857, #864, #858, #862, #861, #860, #855, #870, #863, #865, #866) and maintain dependency ordering; do not merge stale or insufficiently reviewed heads.
+4. Resolve #844 by configuring and freshly verifying required main governance through an appropriately authorized repository-administration path. The current integration has no branch-protection write action; no setting was changed here.
+5. Preserve backend-first model-loading work later in the parent roadmap. Keep production, database, worker, schedule, provider credentials and autonomy levels unchanged until their separate release gates pass.
+
+**Boundary for this observation:** no merge, deployment, database migration, provider/account/key activation, external user query, worker/schedule activation, permission expansion or owner-authority change was performed.
