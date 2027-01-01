@@ -170,3 +170,62 @@ export function createEntityCorePublicResearchChatResult(input = {}) {
     limitations: Object.freeze(uniqueLimitations),
   });
 }
+
+
+/** Validate a persisted public-research envelope and bind it to its chat task. */
+export function isEntityCorePublicResearchChatResult(value, expectedTaskId) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  try {
+    if (value.schemaVersion !== 1
+      || value.capabilityId !== "general.public-web-research"
+      || typeof value.answer !== "string" || !value.answer.trim() || value.answer.length > MAX_ANSWER_CHARS
+      || !value.taskRef || typeof value.taskRef !== "object" || Array.isArray(value.taskRef)
+      || typeof value.taskRef.taskId !== "string" || !value.taskRef.taskId.trim()
+      || value.taskRef.taskId.length > 180
+      || typeof expectedTaskId !== "string" || expectedTaskId !== value.taskRef.taskId
+      || !["local-model", "retrieval-only"].includes(value.synthesis?.mode)
+      || !(value.synthesis.modelId === null
+        || (typeof value.synthesis.modelId === "string" && value.synthesis.modelId.length <= 180))
+      || !Array.isArray(value.sources) || value.sources.length > MAX_SOURCES
+      || !value.timestamps || typeof value.timestamps !== "object"
+      || !Array.isArray(value.timestamps.sourceRetrievedAt)
+      || !Array.isArray(value.timestamps.pageRetrievedAt)
+      || !value.evidence || typeof value.evidence !== "object"
+      || !Array.isArray(value.evidence.refs) || value.evidence.refs.length > MAX_EVIDENCE_REFS
+      || !value.evidence.refs.every((ref) => typeof ref === "string" && ref.trim() && ref.length <= 180)
+      || !value.evidence.verification || typeof value.evidence.verification !== "object"
+      || value.evidence.verification.status !== "passed"
+      || value.evidence.verification.scope !== "source_metadata_and_report_integrity_only"
+      || value.evidence.verification.reviewerAgentId !== "risk-auditor"
+      || value.evidence.verification.sourceClaimsIndependentlyVerified !== false
+      || !Array.isArray(value.limitations) || value.limitations.length > MAX_LIMITATIONS
+      || !value.limitations.every((item) => typeof item === "string" && item.trim() && item.length <= 1_000)) {
+      return false;
+    }
+    normalizeTimestamp(value.completedAt, "Result completion timestamp");
+    const searchRetrievedAt = normalizeTimestamp(value.timestamps.searchRetrievedAt, "Search retrieval timestamp", true);
+    const sources = value.sources.map(normalizeSource);
+    if (JSON.stringify(value.timestamps.sourceRetrievedAt)
+      !== JSON.stringify(sources.map((source) => source.retrievedAt))) return false;
+    if (JSON.stringify(value.timestamps.pageRetrievedAt)
+      !== JSON.stringify(sources.flatMap((source) => source.pageRetrievedAt ? [source.pageRetrievedAt] : []))) return false;
+    if (value.sourceStatus === "accepted" && sources.length > 0) {
+      const expectedDegraded = value.synthesis.mode === "retrieval-only" ? "retrieval_only" : "none";
+      return value.evidence.status === "metadata_reviewed_claims_unverified"
+        && value.degradedMode === expectedDegraded
+        && Boolean(searchRetrievedAt);
+    }
+    if (value.sourceStatus === "unavailable" && sources.length === 0) {
+      return value.evidence.status === "unavailable"
+        && value.degradedMode === "provider_unavailable"
+        && searchRetrievedAt === null;
+    }
+    if (value.sourceStatus === "no_usable_sources" && sources.length === 0) {
+      return value.evidence.status === "none"
+        && value.degradedMode === "no_usable_sources";
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
