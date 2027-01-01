@@ -10648,7 +10648,12 @@ export function EntityCoreChat() {
             </div>
           )}
           {active?.messages.map((message) => (
-            <article className={"entity-chat-message is-" + message.role} key={message.messageId}>
+            <article
+              className={"entity-chat-message is-" + message.role}
+              key={message.messageId}
+              data-message-id={message.messageId}
+              data-task-id={message.taskId ?? ""}
+            >
               <div className="entity-chat-avatar">{message.role === "assistant" ? "D" : "You"}</div>
               <div className="entity-chat-message-body">
                 <div className="entity-chat-message-head">
