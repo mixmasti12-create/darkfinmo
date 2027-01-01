@@ -383,3 +383,10 @@
 .entity-chat-mission-handoff>small{color:var(--muted);font-size:8px;line-height:1.4;overflow-wrap:anywhere}
 
 @media(max-width:680px){.entity-chat-model-loading{padding:8px 12px}}
+
+.entity-chat-result-evidence{display:grid;gap:7px;margin-top:4px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.entity-chat-result-evidence>summary{color:var(--text);font-size:9px;text-transform:uppercase;letter-spacing:.04em;cursor:pointer}
+.entity-chat-result-evidence>small{color:var(--muted);font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+.entity-chat-result-evidence>strong{color:var(--text);font-size:9px}
+.entity-chat-result-evidence>ul{display:grid;gap:4px;margin:0;padding-left:18px}
+.entity-chat-result-evidence>ul li{color:var(--muted);font-size:9px;line-height:1.45}
