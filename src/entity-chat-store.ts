@@ -38,7 +38,7 @@ export interface EntityChatMessage {
   taskStatus?: EntityTaskStatus;
   attachments?: Array<Pick<EntityChatAttachment, "fileName" | "kind" | "fileSize" | "preview" | "warnings">>;
   sources?: EntityChatSource[];
-  /** Versioned, machine-readable result envelope for verified public-research publications. */
+  /** Versioned, machine-readable result envelope for Risk Auditor-reviewed public-research publications. */
   result?: EntityCoreChatResult;
   needs?: string[];
   modelId?: string | null;
