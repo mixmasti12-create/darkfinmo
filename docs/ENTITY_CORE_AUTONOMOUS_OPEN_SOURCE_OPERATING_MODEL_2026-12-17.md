@@ -78,6 +78,18 @@ The Engineering Agent must be able to:
 
 The Engineering Agent may not read repository or Actions secrets, change its own permissions, edit workflow credentials, disable tests, rewrite Risk policy, hide failed checks, merge an unverified change or deploy around release controls.
 
+## 5.1 Blood engineering capability and automatic selection
+
+Blood is an optional, experimental engineering capability within the existing Entity Core/Universal Agent Runtime and Business Capability Layer. It does not create another agent, runtime, repository or application, and it does not replace TypeScript/Node.js.
+
+Entity Core should eventually select a Blood module automatically for a routine task only when a versioned registry confirms that the exact module is qualified for the task's capability, execution surface, data classification, imports, resource budget and verification contract. The module must be prebuilt, pinned and digest-verified. The runtime records engine choice, toolchain version, artifact digest, inputs/outputs digests, budgets, fallback and independent Risk Auditor result. If any qualification check fails, it uses the established TypeScript path or abstains.
+
+The first evaluation is isolated scheduler-state model checking and differential/property testing against the existing TypeScript contract. Blood source compilation and release upgrades occur in disposable CI/engineering workspaces, not inside the production web process. The Engineering Agent may automatically monitor releases, verify pinned artifacts, run the qualification suite and prepare an upgrade PR. It may not silently move production to an unpinned/latest compiler or bypass existing change/release gates.
+
+The initial scope excludes production queue mutation, private data, credentials, auth, crypto/TLS, native FFI and arbitrary model-generated code execution. A later WebAssembly runtime must have a narrow import allowlist and enforce memory, fuel, time, input/output and concurrency limits; WebAssembly alone is not a security boundary. Failed or unqualified execution must fail closed and preserve an explicit TypeScript fallback or blocked result.
+
+The detailed policy, staged acceptance criteria and current implementation status are maintained in [docs/BLOOD_ENGINEERING_CAPABILITY_PLAN_2027-01-01.md](BLOOD_ENGINEERING_CAPABILITY_PLAN_2027-01-01.md). Blood is currently an evaluation plan only; no production runtime is authorized.
+
 ## 6. Persistent operation and recovery
 
 The operating loop belongs inside the existing Entity Core/Universal Agent Runtime architecture:
