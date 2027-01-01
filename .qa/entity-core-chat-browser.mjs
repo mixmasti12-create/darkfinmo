@@ -232,6 +232,13 @@ try {
   assert.equal(structuredResult.timestamps.searchRetrievedAt, "2026-12-05T12:00:00.000Z");
   assert.deepEqual(structuredResult.timestamps.pageRetrievedAt, ["2026-12-05T12:01:00.000Z"]);
   assert.equal(structuredResult.sources[0].url, "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics");
+  const evidenceDisclosure = page.locator(".entity-chat-result-evidence");
+  assert.equal(await evidenceDisclosure.count(), 1,
+    "The evidence status and limitations must be surfaced in the originating chat transcript.");
+  assert.match(await evidenceDisclosure.locator("summary").innerText(), /source metadata reviewed · claims unverified · retrieval-only/i);
+  await expandDisclosure(evidenceDisclosure);
+  assert.match(await evidenceDisclosure.innerText(), /Publisher claims were not independently verified/i);
+  assert.match(await evidenceDisclosure.innerText(), /deterministic retrieval digest/i);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
