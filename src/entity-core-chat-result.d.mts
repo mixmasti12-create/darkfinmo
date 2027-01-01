@@ -74,3 +74,8 @@ export interface CreateEntityCorePublicResearchChatResultInput {
 export function createEntityCorePublicResearchChatResult(
   input: CreateEntityCorePublicResearchChatResultInput,
 ): EntityCoreChatResult;
+
+export function isEntityCorePublicResearchChatResult(
+  value: unknown,
+  expectedTaskId: string | undefined,
+): value is EntityCoreChatResult;
