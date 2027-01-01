@@ -920,7 +920,7 @@ test('legacy GET public-search queries are rejected before provider dispatch', a
     assert.equal(response.headers.get('allow'), 'POST');
     assert.deepEqual(await response.json(), {
       error: 'post_required',
-      message: 'Public search queries must be sent in a POST JSON body, not a URL query parameter.',
+      message: 'Research queries must be sent in a POST JSON body, not URL query parameters.',
     });
     assert.equal(searchCalls, 0, 'A query-bearing GET must never reach a public search provider.');
     assert.deepEqual(telemetryEvents, [], 'Rejected legacy GET requests must not enter provider telemetry.');
