@@ -1,6 +1,6 @@
 const MAX_ANSWER_CHARS = 16_000;
 const MAX_SOURCES = 8;
-const MAX_EVIDENCE_REFS = 256;
+const MAX_EVIDENCE_REFS = 32;
 const MAX_LIMITATIONS = 8;
 
 const PUBLIC_RESEARCH_LIMITATION =
@@ -30,8 +30,10 @@ function normalizeHttpsUrl(value) {
 
 function normalizeTimestamp(value, field, optional = false) {
   if (optional && (value === null || value === undefined || value === "")) return null;
-  if (typeof value !== "string" || value.length > 80 || !Number.isFinite(Date.parse(value))) {
-    throw new TypeError(field + " must be a valid ISO-compatible timestamp.");
+  const explicitZone = typeof value === "string"
+    && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value);
+  if (!explicitZone || value.length > 80 || !Number.isFinite(Date.parse(value))) {
+    throw new TypeError(field + " must be an ISO timestamp with an explicit timezone.");
   }
   return new Date(value).toISOString();
 }
@@ -76,11 +78,17 @@ export function createEntityCorePublicResearchChatResult(input = {}) {
     : null;
   if (!synthesisMode) throw new TypeError("Public research synthesis mode is unsupported.");
 
+  if (input.sources !== undefined && !Array.isArray(input.sources)) {
+    throw new TypeError("Public research sources must be an array.");
+  }
   const rawSources = Array.isArray(input.sources) ? input.sources : [];
   if (rawSources.length > MAX_SOURCES) {
     throw new RangeError("Public research result exceeds the accepted source limit.");
   }
   const sources = rawSources.map(normalizeSource);
+  if (input.evidenceRefs !== undefined && !Array.isArray(input.evidenceRefs)) {
+    throw new TypeError("Public research evidence references must be an array.");
+  }
   const rawEvidenceRefs = Array.isArray(input.evidenceRefs) ? input.evidenceRefs : [];
   if (rawEvidenceRefs.length > MAX_EVIDENCE_REFS) {
     throw new RangeError("Public research result exceeds the evidence-reference limit.");
@@ -153,7 +161,7 @@ export function createEntityCorePublicResearchChatResult(input = {}) {
       refs: Object.freeze(evidenceRefs),
       verification: Object.freeze({
         status: "passed",
-        scope: "source_metadata_and_report_integrity",
+        scope: "source_metadata_and_report_integrity_only",
         reviewerAgentId: "risk-auditor",
         sourceClaimsIndependentlyVerified: false,
       }),
