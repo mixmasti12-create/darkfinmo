@@ -41,7 +41,7 @@ export interface EntityCoreChatResult {
     refs: readonly string[];
     verification: {
       status: "passed";
-      scope: "source_metadata_and_report_integrity";
+      scope: "source_metadata_and_report_integrity_only";
       reviewerAgentId: "risk-auditor";
       sourceClaimsIndependentlyVerified: false;
     };
