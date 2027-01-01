@@ -89,11 +89,13 @@ async function expandDisclosure(disclosure) {
   if (!isOpen) await disclosure.locator("summary").click();
 }
 
-async function readActivePublicResearchResult() {
+async function readPersistedPublicResearchResult() {
   return page.evaluate(async () => {
-    const conversationId = document.querySelector(".entity-chat")
-      ?.getAttribute("data-active-conversation-id");
-    if (!conversationId) throw new Error("The active chat conversation identity is missing.");
+    const taskMessages = [...document.querySelectorAll(
+      '.entity-chat-message.is-assistant[data-task-id]:not([data-task-id=""])',
+    )];
+    const taskId = taskMessages.at(-1)?.getAttribute("data-task-id") ?? null;
+    if (!taskId) throw new Error("The published assistant chat message has no task identity.");
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("darkfinmo-conversations", 1);
       request.onsuccess = () => resolve(request.result);
@@ -102,14 +104,22 @@ async function readActivePublicResearchResult() {
     try {
       return await new Promise((resolve, reject) => {
         const transaction = db.transaction(["conversations"], "readonly");
-        const request = transaction.objectStore("conversations").get(conversationId);
+        const request = transaction.objectStore("conversations").getAll();
         request.onsuccess = () => {
-          const messages = Array.isArray(request.result?.messages) ? request.result.messages : [];
-          const message = messages.slice().reverse().find((item) =>
-            item?.role === "assistant"
-            && item?.result?.capabilityId === "general.public-web-research"
-            && typeof item.taskId === "string");
-          resolve(message?.result ?? null);
+          const conversations = Array.isArray(request.result) ? request.result : [];
+          const matches = conversations.flatMap((conversation) => {
+            const messages = Array.isArray(conversation?.messages) ? conversation.messages : [];
+            return messages.filter((message) =>
+              message?.role === "assistant"
+              && message.taskId === taskId
+              && message?.result?.capabilityId === "general.public-web-research"
+            ).map((message) => message.result);
+          });
+          if (matches.length !== 1) {
+            reject(new Error("The task's canonical public-research result was not found exactly once in local conversation history."));
+            return;
+          }
+          resolve(matches[0]);
         };
         request.onerror = () => reject(request.error ?? new Error("Could not read persisted public-research result."));
       });
@@ -209,7 +219,7 @@ try {
   assert.equal(await sourceDisclosure.locator("a").count(), 1,
     "The full source link remains available when the owner opens source inspection.");
 
-  const structuredResult = await readActivePublicResearchResult();
+  const structuredResult = await readPersistedPublicResearchResult();
   assert.ok(structuredResult, "The published research answer must persist a structured result envelope.");
   assert.equal(structuredResult.schemaVersion, 1);
   assert.equal(structuredResult.sourceStatus, "accepted");
@@ -225,7 +235,7 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
-  const restoredStructuredResult = await readActivePublicResearchResult();
+  const restoredStructuredResult = await readPersistedPublicResearchResult();
   assert.deepEqual(restoredStructuredResult, structuredResult,
     "The canonical result envelope and evidence boundary must survive conversation reload.");
 
