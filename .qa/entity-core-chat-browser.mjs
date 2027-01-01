@@ -235,6 +235,8 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await page.locator('.entity-chat-message.is-assistant[data-task-id]:not([data-task-id=""])').last()
+    .waitFor({ state: "attached" });
   const restoredStructuredResult = await readPersistedPublicResearchResult();
   assert.deepEqual(restoredStructuredResult, structuredResult,
     "The canonical result envelope and evidence boundary must survive conversation reload.");
