@@ -1,4 +1,12 @@
 import assert from "node:assert/strict";
+async function postScholarlySearch(base, payload) {
+  return fetch(base + "/api/v1/research/scholarly", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 import test from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -161,7 +169,7 @@ test("HTTP endpoint exposes scholarly metadata and explicit provider status", as
     assert.equal(status.provider, "Crossref REST API");
     assert.equal(status.fullTextFetched, false);
 
-    const response = await fetch(origin + "/api/v1/research/scholarly?q=research%20methods&rows=5");
+    const response = await postScholarlySearch(origin, { query: "research methods", rows: "5" });
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.provider, "Crossref");
@@ -169,7 +177,7 @@ test("HTTP endpoint exposes scholarly metadata and explicit provider status", as
     assert.equal(body.results[0].doi, "10.1234/example.2026.01");
     assert.equal(body.results[0].retrievedAt, body.retrievedAt);
 
-    const invalid = await fetch(origin + "/api/v1/research/scholarly?q=x");
+    const invalid = await postScholarlySearch(origin, { query: "x" });
     const invalidBody = await invalid.json();
     assert.equal(invalid.status, 400);
     assert.equal(invalidBody.error, "invalid_query");
