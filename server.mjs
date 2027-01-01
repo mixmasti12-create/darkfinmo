@@ -1105,14 +1105,17 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, webSearch.status());
         return;
       }
-      if ((req.method === 'GET' || req.method === 'POST') && path === '/api/v1/research/search') {
-        const body = req.method === 'POST' ? await readJson(req) : null;
-        const query = req.method === 'POST'
-          ? (typeof body.query === 'string' ? body.query : '')
-          : requestUrl.searchParams.get('q') || '';
-        const timeRange = req.method === 'POST'
-          ? (typeof body.timeRange === 'string' ? body.timeRange : '')
-          : requestUrl.searchParams.get('time_range') || '';
+      if (req.method === 'GET' && path === '/api/v1/research/search') {
+        sendJson(res, 405, {
+          error: 'post_required',
+          message: 'Public search queries must be sent in a POST JSON body, not a URL query parameter.'
+        }, { Allow: 'POST' });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/search') {
+        const body = await readJson(req);
+        const query = typeof body.query === 'string' ? body.query : '';
+        const timeRange = typeof body.timeRange === 'string' ? body.timeRange : '';
         const searchController = new AbortController();
         const requestStartedAt = Date.now();
         const requestId = randomBytes(8).toString('hex');
