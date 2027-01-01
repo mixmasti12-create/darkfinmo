@@ -6,6 +6,14 @@ let server;
 let baseUrl;
 let lastQuery;
 
+function postSocialSearch(base, payload) {
+  return fetch(base + "/api/v1/research/social/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 test.before(async () => {
   const socialResearch = {
     status: () => ({ feature: "public_social_research_v1", apiKeyRequired: false, paidProviderRequired: false }),
@@ -58,7 +66,7 @@ test("social collector status route reports public read-only mode", async () => 
 });
 
 test("social collection route forwards topic, tags and result limit", async () => {
-  const response = await fetch(baseUrl + "/api/v1/research/social/search?q=market%20risk&hashtags=finance%2Cinvesting&limit=12");
+  const response = await postSocialSearch(baseUrl, { query: "market risk", hashtags: "finance,investing", limit: "12" });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(lastQuery.query, "market risk");
@@ -67,7 +75,7 @@ test("social collection route forwards topic, tags and result limit", async () =
 });
 
 test("social collection route returns controlled validation errors", async () => {
-  const response = await fetch(baseUrl + "/api/v1/research/social/search?q=x");
+  const response = await postSocialSearch(baseUrl, { query: "x" });
   const body = await response.json();
   assert.equal(response.status, 400);
   assert.equal(body.error, "invalid_query");
@@ -76,7 +84,7 @@ test("social collection route returns controlled validation errors", async () =>
 
 
 test("social collection route returns HTTP 429 for local throttling", async () => {
-  const response = await fetch(baseUrl + "/api/v1/research/social/search?q=rate%20limited");
+  const response = await postSocialSearch(baseUrl, { query: "rate limited" });
   const body = await response.json();
   assert.equal(response.status, 429);
   assert.equal(body.error, "social_rate_limited");
