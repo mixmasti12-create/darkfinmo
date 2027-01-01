@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { normalizeEntityCorePublicSearchQuery } from "./entity-core-public-search-query.mjs";
+import { createEntityCorePublicResearchChatResult } from "./entity-core-chat-result.mjs";
 import { boundEntityCoreReportText } from "./entity-core-report-bounds.mjs";
 import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
 import type { EntityDocumentAnalysis } from "./entity-core-documents";
