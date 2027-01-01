@@ -10688,6 +10688,25 @@ export function EntityCoreChat() {
                     <ul>{message.needs.map((need, index) => <li key={index}>{need}</li>)}</ul>
                   </div>
                 ) : null}
+                {message.result ? (
+                  <details className="entity-chat-sources entity-chat-result-evidence">
+                    <summary>
+                      <strong>
+                        Evidence: {message.result.evidence.status === "metadata_reviewed_claims_unverified"
+                          ? "source metadata reviewed · claims unverified"
+                          : message.result.evidence.status === "unavailable"
+                            ? "unavailable"
+                            : "no usable sources"}
+                        {" · "}
+                        {message.result.synthesis.mode === "retrieval-only" ? "retrieval-only" : "local-model"}
+                      </strong>
+                    </summary>
+                    <small>Search retrieved: {message.result.timestamps.searchRetrievedAt || "not recorded"} · Result completed: {formatTime(message.result.completedAt)}</small>
+                    <small>Risk Auditor checked source metadata and report integrity only. Publisher claims were not independently verified.</small>
+                    <strong>Limitations</strong>
+                    <ul>{message.result.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>
+                  </details>
+                ) : null}
                 {message.sources?.length ? (
                   <details className="entity-chat-sources">
                     <summary><strong>Sources ({message.sources.length}) · unverified leads</strong></summary>
