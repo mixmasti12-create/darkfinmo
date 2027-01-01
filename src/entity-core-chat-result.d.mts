@@ -53,7 +53,14 @@ export interface EntityCoreChatResult {
 export interface CreateEntityCorePublicResearchChatResultInput {
   answer: string;
   taskId: string;
-  sources?: readonly Record<string, unknown>[];
+  sources?: readonly {
+    title: string;
+    url: string;
+    publishedAt?: string | null;
+    retrievedAt: string;
+    pageRetrievedAt?: string | null;
+    pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;
+  }[];
   evidenceRefs?: readonly string[];
   searchRetrievedAt?: string | null;
   completedAt?: string;
