@@ -31,7 +31,7 @@ function normalizeHttpsUrl(value) {
 function normalizeTimestamp(value, field, optional = false) {
   if (optional && (value === null || value === undefined || value === "")) return null;
   const explicitZone = typeof value === "string"
-    && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value);
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
   if (!explicitZone || value.length > 80 || !Number.isFinite(Date.parse(value))) {
     throw new TypeError(field + " must be an ISO timestamp with an explicit timezone.");
   }
