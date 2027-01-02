@@ -260,7 +260,7 @@ assert.ok(webSearchSource.includes("Promise.allSettled"), "Search aggregates eve
 assert.ok(webSearchSource.includes("MAX_QUERY_LENGTH"), "Search query size is bounded");
 assert.ok(webSearchSource.includes("time_range"), "Metasearch provider receives time-range filter");
 assert.ok(webSearchSource.includes("invalid_time_range"), "Unsupported time-range filters are rejected");
-assert.ok(serverSource.includes("requestUrl.searchParams.get('time_range')"), "HTTP route accepts time-range filtering");
+assert.ok(serverSource.includes("typeof body.timeRange === 'string' ? body.timeRange : ''"), "HTTP POST route accepts time-range filtering in its JSON body");
 assert.ok(html.includes('id="researchTimeRange"'), "Research Desk exposes a result time window");
 
 assert.ok(webSearchSource.includes("publicationDateStatus"), "Search publication-date certainty is recorded");
