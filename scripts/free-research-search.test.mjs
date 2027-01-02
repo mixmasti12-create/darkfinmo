@@ -30,12 +30,13 @@ test("targeted Data Scout search uses only the same-origin no-key research route
     });
   });
   assert.equal(calls.length, 1);
-  assert.match(calls[0].url, /^\/api\/v1\/research\/search\?q=/);
-  assert.equal(new URL(calls[0].url, "https://darkfinmo.example").searchParams.get("q"), "RBI policy circular source update");
-  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].url, "/api/v1/research/search");
+  assert.equal(new URL(calls[0].url, "https://darkfinmo.example").search, "");
+  assert.equal(calls[0].options.method, "POST");
   assert.equal(calls[0].options.credentials, "same-origin");
   assert.equal(calls[0].options.cache, "no-store");
-  assert.deepEqual(calls[0].options.headers, { accept: "application/json" });
+  assert.deepEqual(calls[0].options.headers, { "content-type": "application/json", accept: "application/json" });
+  assert.deepEqual(JSON.parse(calls[0].options.body), { query: "RBI policy circular source update" });
   assert.ok(calls[0].options.signal instanceof AbortSignal);
   assert.equal(calls[0].options.signal.aborted, false);
   assert.equal(result.provider, "Free public HTML search");
@@ -133,4 +134,22 @@ test("targeted Data Scout search rejects invalid timeout budgets before making a
   await assert.rejects(searchFreeResearch("issuer update", fetchImpl, { timeoutMs: 0 }), /timeout must be an integer/);
   await assert.rejects(searchFreeResearch("issuer update", fetchImpl, { timeoutMs: 60_001 }), /timeout must be an integer/);
   assert.equal(calls, 0);
+});
+
+
+test("targeted Data Scout search never places private query text in its request URL", async () => {
+  let observed;
+  await searchFreeResearch("Synthetic personal contact screening probe", async (url, options) => {
+    observed = { url, options };
+    return response({
+      status: "ok",
+      query: "Synthetic personal contact screening probe",
+      retrievedAt: "2026-12-08T09:30:00.000Z",
+      results: [],
+    });
+  });
+  assert.equal(observed.url, "/api/v1/research/search");
+  assert.equal(new URL(observed.url, "https://darkfinmo.example").search, "");
+  assert.equal(observed.options.method, "POST");
+  assert.equal(JSON.parse(observed.options.body).query, "Synthetic personal contact screening probe");
 });

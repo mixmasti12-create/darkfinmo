@@ -65,8 +65,12 @@ try {
     Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: AcceptanceWorker });
   }, { source: workerSource });
 
-  await context.route("**/api/v1/research/search*", async (route) => {
-    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+  await context.route("**/api/v1/research/search", async (route) => {
+    const request = route.request();
+    const requestBody = request.method() === "POST" ? request.postDataJSON() : null;
+    const query = typeof requestBody?.query === "string"
+      ? requestBody.query
+      : new URL(request.url()).searchParams.get("q") ?? "";
     const retrievedAt = new Date().toISOString();
     await route.fulfill({
       status: 200,

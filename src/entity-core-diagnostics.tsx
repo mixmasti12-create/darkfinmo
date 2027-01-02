@@ -72,7 +72,7 @@ export function EntityCoreDiagnostics() {
       try{
         const controller=new AbortController();
         const {response,payload}=await runWithTimeout(async()=>{
-          const response=await fetch("/api/v1/intelligence/search?q=RBI%20repo%20rate&deviceDiagnostic="+encodeURIComponent(startedAt),{cache:"no-store",headers:{accept:"application/json"},credentials:"same-origin",signal:controller.signal});
+          const response=await fetch("/api/v1/intelligence/search",{method:"POST",cache:"no-store",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({query:"RBI repo rate",deviceDiagnostic:startedAt}),credentials:"same-origin",signal:controller.signal});
           const payload=await response.json();
           return {response,payload};
         },{timeoutMs:45_000,errorMessage:"Public research diagnostic timed out after 45 seconds.",onTimeout:()=>controller.abort()});

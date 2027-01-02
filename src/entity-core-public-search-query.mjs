@@ -1,3 +1,5 @@
+import { assertEntityCoreExternalResearchQuerySafe } from "./entity-core-external-query-safety.mjs";
+
 export const MAX_ENTITY_CORE_PUBLIC_SEARCH_QUERY_CHARS = 220;
 
 /**
@@ -12,6 +14,7 @@ export function normalizeEntityCorePublicSearchQuery(value) {
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  assertEntityCoreExternalResearchQuerySafe(normalized);
   if (normalized.length < 2) {
     throw new Error("Public research query must contain at least two characters.");
   }

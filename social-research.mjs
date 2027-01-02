@@ -1,4 +1,5 @@
 import { readLimitedResponseText } from "./upstream-response-limits.mjs";
+import { assertEntityCoreExternalResearchQuerySafe, assertEntityCoreExternalResearchHashtagsSafe } from "./src/entity-core-external-query-safety.mjs";
 
 const DEFAULT_BLUESKY_HOSTS = Object.freeze([
   "https://public.api.bsky.app",
@@ -261,7 +262,11 @@ export function createSocialResearchService(options = {}) {
     if (query.length < 2 || query.length > MAX_QUERY) {
       throw fail("invalid_query", "Topic must contain between 2 and " + MAX_QUERY + " characters.");
     }
+    assertEntityCoreExternalResearchQuerySafe(query);
     const hashtags = normalizeHashtags(searchOptions.hashtags);
+    assertEntityCoreExternalResearchHashtagsSafe(
+      typeof searchOptions.hashtags === "string" ? searchOptions.hashtags : "",
+    );
     const terms = topicTerms(query);
     const limit = normalizeLimit(searchOptions.limit);
     const cacheKey = JSON.stringify([query.toLowerCase(), hashtags, limit]);

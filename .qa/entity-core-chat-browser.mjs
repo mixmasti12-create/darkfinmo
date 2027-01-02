@@ -15,9 +15,13 @@ const pageErrors = [];
 let researchSearchCalls = 0;
 let researchPageCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
-await page.route("**/api/v1/research/search*", async (route) => {
+await page.route("**/api/v1/research/search", async (route) => {
   researchSearchCalls += 1;
-  const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+  const request = route.request();
+  const requestBody = request.method() === "POST" ? request.postDataJSON() : null;
+  const query = typeof requestBody?.query === "string"
+    ? requestBody.query
+    : new URL(request.url()).searchParams.get("q") ?? "";
   if (query.includes("provider-unavailable")) {
     await route.fulfill({
       status: 503,

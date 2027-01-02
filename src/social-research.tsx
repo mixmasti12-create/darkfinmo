@@ -116,13 +116,12 @@ export function SocialResearch() {
     setResult(null);
     setNotice("Collecting public posts from available sources…");
     try {
-      const params = new URLSearchParams({ q: topic, limit: "15" });
-      if (hashtags.trim()) params.set("hashtags", hashtags.trim());
       const { response, body } = await runWithTimeout(async () => {
-        const response = await fetch("/api/v1/research/social/search?" + params.toString(), {
-          method: "GET",
+        const response = await fetch("/api/v1/research/social/search", {
+          method: "POST",
           cache: "no-store",
-          headers: { accept: "application/json" },
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ query: topic, hashtags: hashtags.trim(), limit: "15" }),
           signal: controller.signal,
         });
         const body = await response.json() as SocialResponse & { message?: string };

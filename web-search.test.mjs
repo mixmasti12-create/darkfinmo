@@ -101,8 +101,8 @@ test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-
   assert.ok(policy);
   assert.equal(policy.searchProviderCount, 3);
   assert.deepEqual(policy.searchProviders, [
-    "alpha.example.test (SearXNG HTML)",
-    "beta.example.test (SearXNG HTML)",
+    "alpha.example.test (SearXNG public search)",
+    "beta.example.test (SearXNG public search)",
     "DuckDuckGo HTML",
   ]);
   assert.ok(result.results.every(item => item.retrievedAt === result.retrievedAt));
@@ -468,7 +468,7 @@ test("reports an empty news-only fallback when no usable web pages or RSS storie
   assert.equal(result.resultCount, 0);
   assert.deepEqual(result.results, []);
   assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "no_results");
-  assert.match(result.warning, /no usable general web pages or news-only Google News RSS stories/i);
+  assert.match(result.warning, /no general-web or news-only RSS story passed the relevance and publication-date checks/i);
 });
 
 test("default anonymous metasearch pool includes the independently healthy BareSearch instance", () => {
@@ -476,7 +476,7 @@ test("default anonymous metasearch pool includes the independently healthy BareS
   const status = service.status();
   const bareSearch = status.sourceRegistry.find((item) => item.id === "searxng-baresearch-org");
   assert.equal(status.metasearchNodesConfigured, 5);
-  assert.equal(bareSearch?.name, "baresearch.org (SearXNG HTML)");
+  assert.equal(bareSearch?.name, "baresearch.org (SearXNG public search)");
   assert.equal(bareSearch?.type, "public_metasearch_node");
   assert.equal(bareSearch?.accessMode, "anonymous_public_http");
   assert.equal(bareSearch?.requiresApiKey, false);
@@ -1099,6 +1099,7 @@ test("does not treat an abbreviation embedded in a longer word as an exact phras
 });
 
 test("withholds every low-relevance result when no provider returns a strong candidate", async () => {
+  let rssRequests = 0;
   const service = createFreeWebSearchService({
     sourceAdapters: [{
       id: "single-public-search", name: "Single public search",
@@ -1109,7 +1110,10 @@ test("withholds every low-relevance result when no provider returns a strong can
         snippet: "Apply for available jobs and review recruitment eligibility.",
       }],
     }],
-    fetchImpl: async () => { throw new Error("RSS fallback should not be used when a public adapter returns results"); },
+    fetchImpl: async (rawUrl) => {
+      if (new URL(rawUrl).hostname === "news.google.com") rssRequests += 1;
+      throw new Error("RSS fallback should not be used for an ordinary research query.");
+    },
   });
 
   const result = await service.search("RBI repo rate policy India");
@@ -1119,9 +1123,140 @@ test("withholds every low-relevance result when no provider returns a strong can
   assert.equal(result.withheldLowRelevanceCount, 1);
   assert.match(result.warning, /no public result met the relevance threshold/i);
   assert.match(result.warning, /no search lead was passed to Entity Core/i);
+  assert.equal(rssRequests, 0, "ordinary research with no news intent and no date window must not invoke news RSS");
 });
 
 
+
+test("uses the news-only RSS fallback for explicit news intent when all HTML leads fail relevance", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI monetary policy latest news - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/rbi-news-update</link>'
+    + '<pubDate>Mon, 28 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>RBI monetary policy latest news and official central bank update.</description>'
+    + '<source url="https://finance.example.test/">Example Finance</source>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      assert.equal(new URL(rawUrl).hostname, "news.google.com");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml,
+      };
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI monetary policy latest news");
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.provider, "Free public RSS search");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/rbi-news-update");
+  assert.equal(result.results[0].engine, "Example Finance");
+  assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "ok");
+  assert.match(result.warning, /News-only fallback/);
+});
+
+test("uses news-only RSS after irrelevant HTML leads when an explicit publication window is requested", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI repo rate policy unchanged - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/rbi-repo-rate</link>'
+    + '<pubDate>Tue, 15 Dec 2026 09:00:00 GMT</pubDate>'
+    + '<description>India RBI repo rate policy update from the central bank.</description>'
+    + '<source url="https://finance.example.test/">Example Finance</source>'
+    + '</item></channel></rss>';
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      const url = new URL(rawUrl);
+      assert.equal(url.hostname, "news.google.com");
+      assert.match(url.searchParams.get("q"), /when:1m/);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml,
+      };
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI repo rate policy India", { timeRange: "month" });
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].url, "https://news.google.com/rss/articles/rbi-repo-rate");
+  assert.equal(result.results[0].timeRangeStatus, "within_requested_range");
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.match(result.warning, /News-only fallback/);
+});
+
+test("keeps news search completed when second-stage RSS fallback is unavailable", async () => {
+  const fixedNow = Date.parse("2026-12-29T12:00:00.000Z");
+  const requestedUrls = [];
+  const service = createFreeWebSearchService({
+    sourceAdapters: [{
+      id: "irrelevant-html-index", name: "Irrelevant HTML index",
+      type: "public_metasearch_node", accessMode: "anonymous_public_http", requiresApiKey: false,
+      run: async () => [{
+        title: "Campus recruitment and career opportunities",
+        url: "https://careers.example.test/openings",
+        snippet: "Apply for available jobs and review recruitment eligibility.",
+      }],
+    }],
+    fetchImpl: async (rawUrl) => {
+      requestedUrls.push(rawUrl);
+      assert.equal(new URL(rawUrl).hostname, "news.google.com");
+      throw new Error("Google News RSS is temporarily unavailable.");
+    },
+    now: () => fixedNow,
+  });
+
+  const result = await service.search("RBI monetary policy latest news");
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.status, "ok",
+    "an unavailable second-stage RSS fallback must not turn a completed low-relevance search into a 503");
+  assert.equal(result.newsOnlyFallback, false);
+  assert.equal(result.resultCount, 0);
+  assert.deepEqual(result.results, [],
+    "the irrelevant HTML candidate must remain withheld when RSS is unavailable");
+  assert.equal(result.withheldLowRelevanceCount, 1);
+  assert.equal(result.searchSources.find((source) => source.id === "google-news-rss")?.status, "unavailable");
+  assert.match(result.warning, /no public result met the relevance threshold/i);
+  assert.match(result.warning, /Google News RSS was unavailable during the news-only fallback/i);
+  assert.match(result.warning, /low-relevance general-web leads remained withheld/i);
+});
 
 test("cancelling while public search response bodies are streaming aborts active readers and skips RSS fallback", async () => {
   const controller = new AbortController();
@@ -1180,6 +1315,169 @@ test("cancelling while public search response bodies are streaming aborts active
   assert.equal(rssRequests, 0, "news fallback must not start after cancellation during body streaming");
 });
 
+
+test("does not parse challenge-page headings as SearXNG search evidence", async () => {
+  let jsonRequests = 0;
+  const challengeHtml = '<html><head><title>Cloudflare security check</title></head><body>'
+    + '<h1>Checking your browser</h1>'
+    + '<h2><a href="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/">'
+    + 'Continue after human verification</a></h2>'
+    + '<p>Complete the security challenge to continue.</p></body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonRequests += 1;
+        return textResponse(challengeHtml);
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      if (url.hostname === "news.google.com") {
+        return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("Reserve Bank of India policy");
+
+  assert.equal(result.searchSources[0].status, "unavailable",
+    "challenge markup containing a heading/link must not be mistaken for a public result");
+  assert.equal(result.results.length, 0,
+    "an access-check destination must never become a research source");
+  assert.equal(jsonRequests, 0,
+    "a CAPTCHA/access challenge must not trigger a response-format retry");
+});
+
+test("keeps legitimate SearXNG results that mention Cloudflare and CAPTCHA", async () => {
+  let jsonRequests = 0;
+  const resultHtml = '<html><head><title>Public search results</title></head><body>'
+    + '<h2><a href="https://docs.example.test/cloudflare-dns">Cloudflare Challenge Platform configuration guide</a></h2>'
+    + '<p class="content">Review CAPTCHA settings and Cloudflare Challenge Platform documentation when configuring the security dashboard.</p>'
+    + '</body></html>';
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonRequests += 1;
+        return textResponse(resultHtml);
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      if (url.hostname === "news.google.com") {
+        return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+      }
+      throw new Error("Unexpected upstream host: " + url.hostname);
+    },
+  });
+
+  const result = await service.search("Cloudflare DNS CAPTCHA configuration");
+
+  assert.equal(result.resultCount, 1,
+    "ordinary search-result content about Cloudflare and CAPTCHA must not be classified as an access challenge");
+  assert.equal(result.results[0].title, "Cloudflare Challenge Platform configuration guide");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(jsonRequests, 0,
+    "a healthy HTML result page must not trigger the JSON fallback");
+});
+
+test("retries an unparseable SearXNG HTML page through that same instance's enabled JSON API", async () => {
+  const requests = [];
+  const unrecognizedHtml = '<html><head><title>Updated search theme</title></head>'
+    + '<body><main><div class="web-result"><a href="https://publisher.example.test/rbi-policy">'
+    + 'Result markup no longer matches the supported HTML selectors.</a></div></main></body></html>';
+  const jsonPayload = {
+    results: [{
+      title: "Reserve Bank of India monetary policy decision",
+      url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=policy",
+      content: "Reserve Bank of India monetary policy decision and repo rate statement.",
+      pubdate: "2026-12-29 10:30:00+0000",
+      engines: ["google"],
+    }],
+  };
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async (rawUrl, options = {}) => {
+      const url = new URL(rawUrl);
+      requests.push({ url, headers: options.headers ?? {} });
+      if (url.hostname === "search.example.test" && !url.searchParams.has("format")) {
+        return textResponse(unrecognizedHtml);
+      }
+      if (url.hostname === "search.example.test" && url.searchParams.get("format") === "json") {
+        assert.equal(options.headers?.accept, "application/json");
+        return textResponse(JSON.stringify(jsonPayload), "application/json; charset=utf-8");
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+      }
+      throw new Error("Unexpected upstream request: " + url.toString());
+    },
+    now: () => Date.parse("2026-12-30T12:00:00.000Z"),
+  });
+
+  const result = await service.search("Reserve Bank of India monetary policy");
+
+  const htmlRequest = requests.find(item => item.url.hostname === "search.example.test" && !item.url.searchParams.has("format"));
+  const jsonRequest = requests.find(item => item.url.hostname === "search.example.test" && item.url.searchParams.get("format") === "json");
+  assert.ok(htmlRequest, "the ordinary public SearXNG HTML request remains first");
+  assert.ok(jsonRequest, "the JSON retry is used only after the HTML parser cannot extract results");
+  assert.equal(jsonRequest.url.searchParams.get("q"), "Reserve Bank of India monetary policy");
+  assert.equal(jsonRequest.url.searchParams.get("time_range"), null);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "Reserve Bank of India monetary policy decision");
+  assert.equal(result.results[0].snippet, "Reserve Bank of India monetary policy decision and repo rate statement.");
+  assert.equal(result.results[0].engine, "search.example.test JSON results");
+  assert.equal(result.results[0].publishedDate, "2026-12-29T10:30:00.000Z");
+  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.searchSources[0].status, "ok");
+  assert.equal(result.searchSources[0].name, "search.example.test (SearXNG public search)");
+  assert.deepEqual(result.results[0].searchProviders, ["search.example.test (SearXNG public search)"]);
+  assert.equal(result.searchSources[1].status, "no_results");
+  assert.equal(result.newsOnlyFallback, false);
+});
+
+test("classifies an empty SearXNG JSON array as no-results but unsafe-only rows as unavailable", async () => {
+  async function searchWithJsonResults(results) {
+    const service = createFreeWebSearchService({
+      instances: ["https://search.example.test"],
+      fetchImpl: async (rawUrl) => {
+        const url = new URL(rawUrl);
+        if (url.hostname === "search.example.test" && url.searchParams.get("format") !== "json") {
+          return textResponse('<html><body><main class="new-theme"><p>Theme changed.</p></main></body></html>');
+        }
+        if (url.hostname === "search.example.test" && url.searchParams.get("format") === "json") {
+          return textResponse(JSON.stringify({ results }), "application/json; charset=utf-8");
+        }
+        if (url.hostname === "html.duckduckgo.com") {
+          return textResponse('<html><body><div class="no-results__message">No results found for this query.</div></body></html>');
+        }
+        if (url.hostname === "news.google.com") {
+          return textResponse("<rss><channel></channel></rss>", "application/rss+xml; charset=utf-8");
+        }
+        throw new Error("Unexpected upstream host: " + url.hostname);
+      },
+    });
+    return service.search("RBI public monetary policy");
+  }
+
+  const empty = await searchWithJsonResults([]);
+  assert.equal(empty.searchSources[0].status, "no_results");
+
+  const unsafeOnly = await searchWithJsonResults([
+    { title: "Unsafe destination", url: "javascript:alert(1)", content: "RBI policy" },
+    { title: "Missing URL", content: "RBI policy" },
+  ]);
+  assert.equal(unsafeOnly.searchSources[0].status, "unavailable",
+    "malformed or unsafe-only results must not be reported as a legitimate empty search");
+  assert.equal(unsafeOnly.searchSources[1].status, "no_results");
+  assert.equal(unsafeOnly.newsOnlyFallback, true);
+  assert.match(unsafeOnly.warning, /No general-web or news-only RSS story passed the relevance and publication-date checks/i);
+});
+
 test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no results", async () => {
   const searxNoResultsPage = '<html><body><div class="dialog-error" role="alert">'
     + '<p><strong>Sorry!</strong></p>'
@@ -1188,11 +1486,15 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
   const duckDuckGoNoResultsPage = '<html><body><div class="no-results__message">'
     + 'No results found for this query.</div></body></html>';
   const emptyRss = '<rss><channel></channel></rss>';
+  let jsonFallbackRequests = 0;
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
-      if (url.hostname === "search.example.test") return textResponse(searxNoResultsPage);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonFallbackRequests += 1;
+        return textResponse(searxNoResultsPage);
+      }
       if (url.hostname === "html.duckduckgo.com") return textResponse(duckDuckGoNoResultsPage);
       if (url.hostname === "news.google.com") {
         return textResponse(emptyRss, "application/rss+xml; charset=utf-8");
@@ -1206,6 +1508,8 @@ test("SearXNG and DuckDuckGo explicit empty-result pages are recorded as no resu
   assert.deepEqual(result.searchSources.map((source) => source.status), ["no_results", "no_results", "no_results"]);
   const status = service.status();
   assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "no_results"), true);
+  assert.equal(jsonFallbackRequests, 0,
+    "an explicit no-results HTML page must not trigger an unnecessary JSON retry");
   assert.equal(status.fallbackAdapters[0].health.lastStatus, "no_results");
 });
 
@@ -1215,11 +1519,15 @@ test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-res
     + '<p>Help: an ordinary page may contain the words "No results found".</p></body></html>';
   const duckDuckGoAnomalyPage = '<html><body><div class="anomaly-modal__box">'
     + 'Bots use DuckDuckGo too. Please try again later.</div></body></html>';
+  let jsonFallbackRequests = 0;
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (rawUrl) => {
       const url = new URL(rawUrl);
-      if (url.hostname === "search.example.test") return textResponse(accessPage);
+      if (url.hostname === "search.example.test") {
+        if (url.searchParams.get("format") === "json") jsonFallbackRequests += 1;
+        return textResponse(accessPage);
+      }
       if (url.hostname === "html.duckduckgo.com") return textResponse(duckDuckGoAnomalyPage, "text/html; charset=utf-8", 202);
       if (url.hostname === "news.google.com") {
         throw new Error("The news fallback is unavailable in this test.");
@@ -1236,6 +1544,8 @@ test("unrecognized HTML and DuckDuckGo anomaly pages are unavailable, not no-res
   assert.equal(status.sourceRegistry.every((source) => source.health.lastStatus === "unavailable"), true);
   assert.equal(status.sourceRegistry.some((source) => source.health.lastStatus === "no_results"), false);
   assert.equal(status.fallbackAdapters[0].health.lastStatus, "unavailable");
+  assert.equal(jsonFallbackRequests, 0,
+    "an access-check page must not trigger a JSON request that could bypass an operator challenge");
 });
 
 test("parses scoped result-title class links outside h2 and h3 headings", async () => {

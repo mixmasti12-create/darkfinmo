@@ -81,6 +81,29 @@ function formatInferenceTime(value: number): string {
   return value >= 1000 ? (value / 1000).toFixed(1) + " s" : Math.round(value) + " ms";
 }
 
+async function postJson(path: string, payload: JsonObject): Promise<JsonObject> {
+  const controller = new AbortController();
+  const { response, body } = await runWithTimeout(async () => {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { response, body };
+  }, {
+    timeoutMs: 45_000,
+    errorMessage: "DarkFinMo research request timed out after 45 seconds.",
+    onTimeout: () => controller.abort(),
+  });
+  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("DarkFinMo endpoint returned HTTP " + response.status + ".");
+  }
+  return body as JsonObject;
+}
+
 async function getJson(path: string): Promise<JsonObject> {
   const controller = new AbortController();
   const { response, body } = await runWithTimeout(async () => {
@@ -175,7 +198,7 @@ async function executeGoal(goal: EntityGoal, state: EntityState): Promise<Entity
   }
   if (goal.action === "search-public-web") {
     if (!goal.query) throw new Error("No approved AI research query was provided.");
-    const data = await getJson("/api/v1/research/search?q=" + encodeURIComponent(goal.query));
+    const data = await postJson("/api/v1/research/search", { query: goal.query });
     const results = Array.isArray(data.results) ? data.results.slice(0, 5) : [];
     const memories = results.flatMap((raw) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
@@ -437,7 +460,7 @@ export function AutonomousEntityConsole() {
         return;
       }
 
-      const data = await getJson("/api/v1/research/search?q=" + encodeURIComponent(query));
+      const data = await postJson("/api/v1/research/search", { query });
       const rawResults = Array.isArray(data.results) ? data.results.slice(0, 8) : [];
       const retrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
         ? new Date(data.retrievedAt).toISOString()

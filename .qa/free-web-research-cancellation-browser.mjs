@@ -44,8 +44,12 @@ const searchPayload = {
   warning: "Deterministic browser fixture; not live publisher evidence.",
 };
 
-await page.route("**/api/v1/research/search**", async (route) => {
-  const interceptedQuery = new URL(route.request().url()).searchParams.get("q");
+await page.route("**/api/v1/research/search", async (route) => {
+  const request = route.request();
+  const requestBody = request.method() === "POST" ? request.postDataJSON() : null;
+  const interceptedQuery = typeof requestBody?.query === "string"
+    ? requestBody.query
+    : new URL(request.url()).searchParams.get("q");
   if (interceptedQuery !== "Free Web Research cancellation regression") {
     await route.fulfill({
       status: 200,

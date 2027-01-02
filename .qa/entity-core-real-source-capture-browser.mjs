@@ -238,9 +238,13 @@ page.on("console", (message) => {
 });
 page.on("requestfailed", (request) => {
   const failedUrl = new URL(request.url());
+  let failedQuery = failedUrl.searchParams.get("q") ?? "";
+  if (request.method() === "POST") {
+    try { failedQuery = request.postDataJSON()?.query ?? ""; } catch { failedQuery = ""; }
+  }
   const expectedOwnerCancellationAbort = cancellationSearchAbortExpected
     && failedUrl.pathname === "/api/v1/research/search"
-    && /offshore wind permitting policy/i.test(failedUrl.searchParams.get("q") ?? "");
+    && /offshore wind permitting policy/i.test(failedQuery);
   if (expectedOwnerCancellationAbort) return;
   if (pageErrors.length < 20) {
     pageErrors.push("requestfailed: " + failedUrl.pathname + " · "
@@ -572,9 +576,12 @@ async function readSpecialistMission(queryFragment = "renewable hydrogen tax pol
 }
 
 try {
-  await page.route("**/api/v1/research/search*", async (route) => {
-    const requestUrl = new URL(route.request().url());
-    const searchQuery = requestUrl.searchParams.get("q") ?? "";
+  await page.route("**/api/v1/research/search", async (route) => {
+    const searchRequest = route.request();
+    const searchBody = searchRequest.method() === "POST" ? searchRequest.postDataJSON() : null;
+    const searchQuery = typeof searchBody?.query === "string"
+      ? searchBody.query
+      : new URL(searchRequest.url()).searchParams.get("q") ?? "";
     if (/source-free public test evidence/i.test(searchQuery)) {
       emptyResultsMissionCalls.search += 1;
       emptyResultsMissionCalls.queries.push(searchQuery);
@@ -837,9 +844,12 @@ try {
     });
   });
 
-  await page.route("**/api/v1/intelligence/search*", async (route) => {
-    const requestUrl = new URL(route.request().url());
-    assert.match(requestUrl.searchParams.get("q") || "", /AAPL|Apple/i);
+  await page.route("**/api/v1/intelligence/search", async (route) => {
+    const searchBody = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+    const searchQuery = typeof searchBody?.query === "string"
+      ? searchBody.query
+      : new URL(route.request().url()).searchParams.get("q") || "";
+    assert.match(searchQuery, /AAPL|Apple/i);
     const retrievedAt = new Date().toISOString();
     await route.fulfill({
       status: 200,

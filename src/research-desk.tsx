@@ -101,12 +101,12 @@ export function ResearchDesk() {
     setNotice("Searching Crossref metadata…");
     setHasSearched(true);
     try {
-      const params = new URLSearchParams({ q: cleanQuery, rows: "10" });
       const { response, body } = await runWithTimeout(async () => {
-        const response = await fetch("/api/v1/research/scholarly?" + params.toString(), {
-          method: "GET",
+        const response = await fetch("/api/v1/research/scholarly", {
+          method: "POST",
           cache: "no-store",
-          headers: { accept: "application/json" },
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ query: cleanQuery, rows: "10" }),
           signal: controller.signal,
         });
         const body = await response.json() as Partial<ResearchResponse> & { error?: string; message?: string };

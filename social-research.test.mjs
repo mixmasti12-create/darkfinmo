@@ -102,6 +102,31 @@ test("does not query Mastodon unless the user supplies hashtags", async () => {
   assert.equal(calls.length, 1);
 });
 
+test("rejects sensitive topics and hashtags before any public provider request", async () => {
+  let calls = 0;
+  const service = createSocialResearchService({
+    blueskyHosts: ["https://public.api.bsky.app"],
+    mastodonInstances: ["https://mastodon.social"],
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({ posts: [] });
+    },
+  });
+  for (const options of [
+    { query: "Research my diabetes records", hashtags: "finance" },
+    { query: "market policy", hashtags: "9876543210" },
+    { query: "market policy", hashtags: "myHIVstatus" },
+    { query: "market policy", hashtags: "ABCDE1234F" },
+  ]) {
+    await assert.rejects(
+      service.search(options.query, { hashtags: options.hashtags }),
+      (error) => error.code === "external_research_query_privacy_blocked"
+        && error.statusCode === 400,
+    );
+  }
+  assert.equal(calls, 0, "Sensitive topic or hashtag values must be blocked before Bluesky/Mastodon fetch.");
+});
+
 test("validates query, hashtags and result limits", async () => {
   const service = createSocialResearchService({ blueskyHosts: [], mastodonInstances: [] });
   await assert.rejects(service.search("x"), (error) => error.code === "invalid_query");

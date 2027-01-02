@@ -1417,7 +1417,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
   let pageCaptureCalls = 0;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    if (url === "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update") {
+    if (url === "/api/v1/research/search") {
+      assert.equal(options?.method, "POST");
+      assert.deepEqual(JSON.parse(options.body), { query: "RBI policy circular official source update" });
       timeline.push("search");
       searchCalls += 1;
       assert.equal(options?.credentials, "same-origin");
